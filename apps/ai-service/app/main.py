@@ -1,0 +1,64 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.api.routes import health
+from app.core.config import settings
+from app.schemas.health import RootResponse
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifecycle events for FastAPI application."""
+    print("===============================================")
+    print(f"NyayaAI Python FastAPI AI Service")
+    print(f"Environment: {settings.APP_ENV}")
+    print(f"Listening on: http://{settings.HOST}:{settings.PORT}")
+    print(f"Health check: http://localhost:{settings.PORT}/api/v1/health")
+    print("===============================================")
+    yield
+    print("NyayaAI AI Service shutting down.")
+
+
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    description="NyayaAI AI Engine - Fast, scalable Python intelligence layer for legal workflows",
+    lifespan=lifespan,
+)
+
+# CORS Middleware - configure for allowed internal and frontend clients
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5000",
+        "http://127.0.0.1:5000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Root endpoint
+@app.get("/", response_model=RootResponse, tags=["Root"])
+def root():
+    return RootResponse(
+        success=True,
+        message="NyayaAI AI service is running",
+    )
+
+
+# Mount API v1 routers
+app.include_router(health.router, prefix="/api/v1")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        "app.main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=settings.APP_ENV == "development",
+    )

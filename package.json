@@ -1,0 +1,23 @@
+{
+  "name": "nyaya-ai",
+  "version": "0.1.0",
+  "description": "NyayaAI - AI-Powered Indian Legal Intelligence Platform",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "apps/server"
+  ],
+  "scripts": {
+    "dev": "concurrently -n \"WEB,SERVER\" -c \"cyan,green\" \"npm run dev:web\" \"npm run dev:server\"",
+    "dev:all": "concurrently -n \"WEB,SERVER,AI\" -c \"cyan,green,magenta\" \"npm run dev:web\" \"npm run dev:server\" \"npm run dev:ai\"",
+    "dev:web": "npm --prefix apps/web run dev",
+    "dev:server": "npm --prefix apps/server run dev",
+    "dev:ai": "apps\\ai-service\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir apps/ai-service --reload --port 8000",
+    "build:web": "npm --prefix apps/web run build",
+    "start:server": "npm --prefix apps/server start",
+    "start:ai": "apps\\ai-service\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir apps/ai-service --port 8000"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
