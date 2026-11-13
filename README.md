@@ -332,3 +332,5 @@ Once all three services are running:
   apps\ai-service\.venv\Scripts\python.exe
   ```
   This bypasses execution policy restrictions completely.
+#   N y a y a A i  
+ 
