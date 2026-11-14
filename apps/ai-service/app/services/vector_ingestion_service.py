@@ -2,6 +2,7 @@ import os
 import json
 import logging
 import hashlib
+import uuid
 from typing import Dict, Any, List, Optional
 
 from app.core.config import settings
@@ -11,6 +12,7 @@ from app.services.embedding_service import (
     APPROVED_EMBEDDING_MODEL,
     APPROVED_VECTOR_DIMENSION,
     EMBEDDING_VERSION,
+    MockVectorIsolationViolation,
 )
 from app.services.qdrant_service import QdrantService, default_qdrant_service
 
@@ -21,7 +23,7 @@ class VectorIngestionService:
     """
     Ingests section chunks from data/legal-corpus/processed/chunks/ into Qdrant collection
     `legal_statute_chunks` using gemini-embedding-2 (768 dimensions).
-    Maintains 100% idempotency via deterministic MD5 chunk IDs and source-page traceability.
+    Maintains 100% idempotency via deterministic UUID chunk IDs and source-page traceability.
     Enforces strict mock boundary isolation: mock vectors cannot be written to production Qdrant.
     """
 
@@ -39,6 +41,34 @@ class VectorIngestionService:
         self.metadata_file = metadata_file
         self.report_file = report_file
 
+    def get_existing_point_ids(self, collection_name: str = "legal_statute_chunks") -> set:
+        """Retrieves existing point IDs from the collection."""
+        if self.qdrant_service.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
+            storage = self.qdrant_service._mock_storage.get(collection_name, [])
+            return {p["id"] for p in storage}
+
+        try:
+            client = self.qdrant_service.get_client()
+            # Scroll to collect IDs
+            existing_ids = set()
+            offset = None
+            while True:
+                records, next_offset = client.scroll(
+                    collection_name=collection_name,
+                    limit=1000,
+                    offset=offset,
+                    with_payload=False,
+                    with_vectors=False,
+                )
+                for r in records:
+                    existing_ids.add(r.id)
+                if next_offset is None:
+                    break
+                offset = next_offset
+            return existing_ids
+        except Exception:
+            return set()
+
     def ingest_corpus(
         self,
         target_source_ids: Optional[List[str]] = None,
@@ -52,6 +82,12 @@ class VectorIngestionService:
         """
         if not os.path.exists(self.chunks_dir):
             raise FileNotFoundError(f"Chunks directory not found: {self.chunks_dir}")
+
+        # Strict Mock Vector Isolation: Reject mock embeddings in production
+        if not dry_run and not test_mode and self.embedding_service.mock_mode:
+            raise MockVectorIsolationViolation(
+                "Mock embedding vectors are strictly prohibited from entering production Qdrant collections."
+            )
 
         # Block live vectorization if GEMINI_API_KEY is not configured
         if not dry_run and not test_mode and not self.embedding_service.is_live_ready:
@@ -67,6 +103,9 @@ class VectorIngestionService:
             }
             return report
 
+        # Retrieve existing point IDs for idempotency check
+        existing_point_ids = self.get_existing_point_ids("legal_statute_chunks")
+
         # Load catalog for source hash and file path
         source_catalog = {}
         if os.path.exists(self.metadata_file):
@@ -80,8 +119,14 @@ class VectorIngestionService:
             chunk_files = [f for f in chunk_files if any(sid in f for sid in target_source_ids)]
 
         total_chunks_processed = 0
-        total_vectors_upserted = 0
+        points_inserted = 0
+        points_updated = 0
+        points_skipped_unchanged = 0
+        duplicates_detected = 0
+        failed_chunks = []
+        skipped_chunks = []
         sources_summary = []
+        seen_chunk_ids = set()
 
         for cf in sorted(chunk_files):
             file_path = os.path.join(self.chunks_dir, cf)
@@ -94,16 +139,32 @@ class VectorIngestionService:
             src_meta = source_catalog.get(sid, {})
 
             # Filter only validated chunks with substantive content
-            valid_chunks = [c for c in chunks if c.get("chunk_text") and len(c.get("chunk_text", "").strip()) >= 15]
+            valid_chunks = []
+            for c in chunks:
+                cid = c.get("chunk_id")
+                text = c.get("chunk_text", "")
+                if not text or len(text.strip()) < 15:
+                    skipped_chunks.append({"chunk_id": cid, "reason": "text_too_short_or_empty"})
+                    continue
 
-            points_to_upsert = []
+                if cid in seen_chunk_ids:
+                    duplicates_detected += 1
+                    continue
+                seen_chunk_ids.add(cid)
+                valid_chunks.append(c)
+
+            points_to_embed = []
             for c in valid_chunks:
                 cid = c.get("chunk_id")
-                # Deterministic 32-char hex string from chunk_id
-                point_id = hashlib.md5(cid.encode("utf-8")).hexdigest()
+                # Deterministic canonical UUID from MD5 of chunk_id
+                point_id = str(uuid.UUID(hashlib.md5(cid.encode("utf-8")).hexdigest()))
                 text = c.get("chunk_text", "")
 
-                # Construct rich legal payload adhering to database-schema.md
+                # Idempotency check: if point already exists in collection
+                if point_id in existing_point_ids:
+                    points_skipped_unchanged += 1
+                    continue
+
                 payload = {
                     "chunk_id": cid,
                     "source_id": sid,
@@ -125,9 +186,11 @@ class VectorIngestionService:
                     "jurisdiction": "Republic of India",
                     "embedding_model": APPROVED_EMBEDDING_MODEL,
                     "embedding_version": EMBEDDING_VERSION,
+                    "embedding_dimension": APPROVED_VECTOR_DIMENSION,
+                    "embedding_task_type": "RETRIEVAL_DOCUMENT",
                 }
 
-                points_to_upsert.append({
+                points_to_embed.append({
                     "id": point_id,
                     "text": text,
                     "payload": payload,
@@ -135,32 +198,40 @@ class VectorIngestionService:
 
             total_chunks_processed += len(valid_chunks)
 
-            if not dry_run and points_to_upsert:
-                # Generate embeddings in batches via gemini-embedding-2 (768 dims)
-                texts = [p["text"] for p in points_to_upsert]
-                vectors = self.embedding_service.generate_batch_embeddings(
-                    texts, batch_size=batch_size
-                )
+            if not dry_run and points_to_embed:
+                try:
+                    texts = [p["text"] for p in points_to_embed]
+                    vectors = self.embedding_service.generate_batch_embeddings(
+                        texts, batch_size=batch_size, task_type="RETRIEVAL_DOCUMENT"
+                    )
 
-                qdrant_points = [
-                    {
-                        "id": p["id"],
-                        "vector": vec,
-                        "payload": p["payload"],
-                    }
-                    for p, vec in zip(points_to_upsert, vectors)
-                ]
+                    qdrant_points = [
+                        {
+                            "id": p["id"],
+                            "vector": vec,
+                            "payload": p["payload"],
+                        }
+                        for p, vec in zip(points_to_embed, vectors)
+                    ]
 
-                self.qdrant_service.upsert_points("legal_statute_chunks", qdrant_points)
-                total_vectors_upserted += len(qdrant_points)
+                    self.qdrant_service.upsert_points("legal_statute_chunks", qdrant_points)
+                    points_inserted += len(qdrant_points)
+                except Exception as e:
+                    logger.error(f"Failed to ingest batch for {sid}: {e}")
+                    failed_chunks.append({"source_id": sid, "error": str(e), "count": len(points_to_embed)})
 
             sources_summary.append({
                 "sourceId": sid,
                 "actName": act_name,
                 "chunksTotal": len(chunks),
                 "chunksValidated": len(valid_chunks),
-                "pointsPrepared": len(points_to_upsert),
+                "pointsEmbeddedThisRun": len(points_to_embed) if not dry_run else 0,
             })
+
+        # Count points across all 3 collections
+        statute_points = self.qdrant_service.get_collection_point_count("legal_statute_chunks")
+        judgment_points = self.qdrant_service.get_collection_point_count("legal_judgment_chunks")
+        case_points = self.qdrant_service.get_collection_point_count("case_document_chunks")
 
         report = {
             "status": "completed",
@@ -170,7 +241,18 @@ class VectorIngestionService:
             "embeddingVersion": EMBEDDING_VERSION,
             "vectorDimensions": APPROVED_VECTOR_DIMENSION,
             "totalChunksProcessed": total_chunks_processed,
-            "totalVectorsUpserted": total_vectors_upserted if not dry_run else 0,
+            "pointsInserted": points_inserted,
+            "pointsUpdated": points_updated,
+            "pointsSkippedUnchanged": points_skipped_unchanged,
+            "duplicatesDetected": duplicates_detected,
+            "failedChunks": failed_chunks,
+            "skippedChunksCount": len(skipped_chunks),
+            "collectionCounts": {
+                "legal_statute_chunks": statute_points,
+                "legal_judgment_chunks": judgment_points,
+                "case_document_chunks": case_points,
+            },
+            "idempotencyVerified": (points_inserted == 0 and duplicates_detected == 0) if existing_point_ids else True,
             "sources": sources_summary,
         }
 

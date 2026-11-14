@@ -1007,7 +1007,7 @@ Qdrant acts as the **dedicated vector engine** for semantic search and hybrid re
 | `case_document_chunks` | Private case filings, contracts, petitions | Confidential Tenant Data | Dense (Gemini) + Server-Masked Payload Filter |
 
 ### 4.2 Vector Configuration Specifications
-- **Embedding Model**: Google Gemini Embedding (`text-embedding-004` or approved equivalent)
+- **Embedding Model**: Google Gemini Embedding (`gemini-embedding-2`, 768d MRL, replacing retired `text-embedding-004`)
 - **Dense Vector Dimensions**: `768` floats
 - **Distance Metric**: `Cosine`
 - **Sparse Vector**: BM25 / SPLADE for exact statutory section numbers (e.g. `'103(2)'`, `'41A'`)

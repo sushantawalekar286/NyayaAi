@@ -49,7 +49,7 @@ We selected **Qdrant (v1.9+)** as the dedicated vector search engine.
 
 ---
 
-## 3. ADR 003: Decoupled Private Object Storage for Unstructured Binaries
+## ADR 003: Decoupled Private Object Storage for Unstructured Binaries
 
 ### Context
 Legal cases involve multi-page contracts, affidavits, charge sheets, and Supreme Court paperbooks ranging from 2 MB to 25 MB in size.
@@ -65,7 +65,7 @@ We separated file storage from database persistence, mandating an **S3-compatibl
 
 ---
 
-## 4. ADR 004: Explicit Separation of Node.js Gateway and Python AI Microservice
+## ADR 004: Explicit Separation of Node.js Gateway and Python AI Microservice
 
 ### Context
 A unified single-language stack (either 100% Node.js or 100% Python) was evaluated.
@@ -82,7 +82,7 @@ We locked the architecture into two strictly segregated backends:
 
 ---
 
-## 5. ADR 005: Prohibition of Additional Relational or Search Databases
+## ADR 005: Prohibition of Additional Relational or Search Databases
 
 ### Context
 Suggestions to introduce PostgreSQL, MySQL, or Elasticsearch were reviewed.
@@ -94,3 +94,31 @@ Suggestions to introduce PostgreSQL, MySQL, or Elasticsearch were reviewed.
 1. **Zero Dual-Write Distributed Transactions**: Keeping all application entities in MongoDB avoids distributed two-phase commits across relational and document stores.
 2. **Operational Simplicity**: Two specialized databases (MongoDB for application documents, Qdrant for vectors) provide 100% of required capabilities.
 3. **Search Completeness**: MongoDB provides compound, text, and geo indexing for structural queries; Qdrant provides dense and sparse hybrid retrieval for semantic legal queries. Elasticsearch is entirely redundant.
+
+---
+
+## ADR 006: Matryoshka Representation Learning (MRL) and 768-Dimension Dense Vectors
+
+### Context
+Default dense embeddings from `gemini-embedding-2` produce 3072-dimensional vectors. Indexing 3,657+ statutory chunks and millions of future judicial precedents at 3072 dimensions requires $4\times$ the memory and disk footprint in Qdrant with negligible precision benefits for statutory retrieval.
+
+### Decision
+We locked vector output dimensionality to **768 dimensions** using Google's native Matryoshka Representation Learning (MRL) via `output_dimensionality=768` in `google-genai` SDK.
+
+### Rationale & Benefits
+1. **$4\times$ Storage & Memory Efficiency**: Drops per-vector footprint from 12.28 KB to 3.07 KB, dramatically reducing Qdrant RAM consumption and accelerating HNSW indexing.
+2. **Native Auto-Normalization**: `gemini-embedding-2` automatically normalizes truncated MRL vectors, preserving exact Cosine similarity metrics without client-side math.
+3. **Consistent Dimension Metric**: All 3 collections (`legal_statute_chunks`, `legal_judgment_chunks`, `case_document_chunks`) maintain an identical 768d Cosine standard.
+
+---
+
+## ADR 007: Migration to Gemini 3.8 Flash and Gemini-Embedding-2 with Strict Mock Isolation
+
+### Context
+Legacy models `gemini-1.5-flash`, `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3.5-flash`, and `text-embedding-004` reached end-of-life or scheduled deprecation by Google in 2026. Phase 6 required aligning generation and embedding models with official Google AI production standards.
+
+### Decision
+1. **Generation Model**: Upgraded to **`gemini-3.8-flash`** as the default workhorse model (with environment override), providing 1M token context, high reasoning depth, structured outputs, and low latency.
+2. **Embedding Model**: Standardized on **`gemini-embedding-2`** (768d MRL, Cosine).
+3. **Task Type Rule**: In `gemini-embedding-2`, `task_type` must NOT be passed to `EmbedContentConfig` (as verified via official Google API documentation). Task types are tracked in metadata.
+4. **Mock Vector Isolation**: Deterministic SHA-256 vectors are quarantined exclusively to automated test suites (`mock_mode=True`). Production ingestion and live retrieval reject mock vectors via `MockVectorIsolationViolation` and report missing credentials as `BLOCKED`.

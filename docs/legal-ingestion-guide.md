@@ -147,4 +147,4 @@ Available for authenticated users (Lawyer, Law Student, Citizen):
 3. Vector specifications locked in architecture:
    - Collection 1: `legal_statute_chunks` (768 dimensions, Cosine distance)
    - Collection 2: `legal_judgment_chunks` (768 dimensions, Cosine distance)
-   - Dense Embedding Model: Google Gemini `text-embedding-004`
+   - Dense Embedding Model: Google Gemini `gemini-embedding-2` (768d MRL, replacing retired `text-embedding-004`)

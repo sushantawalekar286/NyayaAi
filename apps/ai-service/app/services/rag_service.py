@@ -17,10 +17,14 @@ CRITICAL INSTRUCTIONS:
 3. If the provided context does not contain sufficient statutory text to answer the question completely or with certainty, explicitly state:
    "The available statutory corpus does not contain sufficient provisions to answer this inquiry with complete certainty."
 4. Distinguish clearly between colonial-era codes (IPC 1860, CrPC 1973, IEA 1872) and new statutory enactments (BNS 2023, BNSS 2023, BSA 2023), noting cross-mappings when applicable.
-5. Provide structured, professional legal explanations with direct references to sections, subsections, and page numbers.
+5. BSA-to-IEA mappings must remain explicitly pending verification because the Indian Evidence Act canonical PDF is not currently part of the verified corpus.
+6. Provide structured, professional legal explanations with direct references to sections, subsections, and page numbers.
 """
 
 LEGAL_DISCLAIMER = "NyayaAI provides legal intelligence and research assistance, not formal legal counsel."
+INSUFFICIENT_CONTEXT_MESSAGE = (
+    "The available statutory corpus does not contain sufficient provisions to answer this inquiry with complete certainty."
+)
 
 
 class CitationVerifier:
@@ -30,8 +34,9 @@ class CitationVerifier:
     1. Every cited Act and Section exists in the retrieved chunks.
     2. Substantive statutory claims are actually supported by the source text.
     3. Official source PDF page numbers exist.
-    4. Unverified BSA-to-IEA mappings remain marked 'PENDING_REVIEW'.
+    4. Unverified BSA-to-IEA mappings remain marked 'pending_verification'.
     5. Colonial vs modernized statutory frameworks are explicitly distinguished.
+    6. Fabricated or unsupported citations are rejected.
     """
 
     @staticmethod
@@ -43,60 +48,92 @@ class CitationVerifier:
         relevant_sections = []
         unsupported_claims = []
 
-        chunk_lookup = {
-            (c.get("act_short_code", "").upper(), str(c.get("section_number", "")).upper()): c
-            for c in retrieved_chunks
-        }
+        if not retrieved_chunks:
+            return {
+                "sourcesUsed": [],
+                "relevantSections": [],
+                "keyPoints": ["No relevant statutory section found in current legal corpus."],
+                "unsupportedClaims": [{
+                    "sectionNumber": "N/A",
+                    "reason": "No statutory provisions were retrieved to ground this answer.",
+                    "status": "MISSING_CORPUS_CONTEXT",
+                }],
+                "isFullyGrounded": False,
+                "missingSourceDisclosed": True,
+            }
 
-        # Extract all section references from generated content e.g. "Section 103", "Article 21"
+        chunk_lookup = {}
+        for c in retrieved_chunks:
+            act_code = (c.get("act_short_code") or "").upper().strip()
+            sec_num = str(c.get("section_number") or "").upper().strip()
+            chunk_lookup[(act_code, sec_num)] = c
+            # Also index by section number alone for broad matching
+            if sec_num:
+                chunk_lookup[sec_num] = c
+
+        # Extract all section references from generated content e.g. "Section 103", "Article 21", "Sec. 302"
         found_sections = re.findall(
             r"\b(?:Section|Sec\.?|Article|Art\.?)\s*([0-9]+[A-Za-z]*)",
             generated_content,
             re.IGNORECASE,
         )
 
-        # Check each found section against retrieved chunks
+        # Check each found section against retrieved chunks to catch fabricated sections
         for sec_num in found_sections:
-            matched_chunk = None
-            for (act_code, chunk_sec), chunk in chunk_lookup.items():
-                if chunk_sec == sec_num.upper():
-                    matched_chunk = chunk
-                    break
-
-            if not matched_chunk:
+            sec_upper = sec_num.upper()
+            if sec_upper not in chunk_lookup:
                 unsupported_claims.append({
                     "sectionNumber": sec_num,
-                    "reason": "Section cited in answer was not present in retrieved verified context (unsupported fabrication).",
-                    "status": "UNSUPPORTED_FABRICATION",
+                    "reason": f"Section/Article {sec_num} cited in answer was not present in retrieved verified context.",
+                    "status": "FABRICATED_CITATION",
                 })
 
         for chunk in retrieved_chunks:
             sec_str = str(chunk.get("section_number", ""))
-            act_code = chunk.get("act_short_code", "")
+            act_code = (chunk.get("act_short_code") or "").upper()
             act_name = chunk.get("act_name", "")
             sec_heading = chunk.get("section_heading", "")
             page_num = chunk.get("page_number")
             cross = chunk.get("cross_mapped_provision")
-            chunk_text = chunk.get("chunk_text", "").lower()
+            chunk_text = (chunk.get("chunk_text") or "").lower()
+            source_file = chunk.get("source_file", "")
 
-            # Substantive alignment check: check if key terms from chunk appear in generated content
+            # Substantive alignment check: check if key legal words from chunk appear in generated content
             content_lower = generated_content.lower()
             key_statutory_words = [
                 w for w in re.findall(r"\b[a-zA-Z]{5,}\b", chunk_text)
-                if w not in ("shall", "person", "under", "where", "which", "provided", "clause")
+                if w not in ("shall", "person", "under", "where", "which", "provided", "clause", "section")
             ]
             term_matches = sum(1 for w in key_statutory_words if w in content_lower)
-            is_substantively_supported = term_matches >= 2 or sec_str in found_sections
+            is_substantively_supported = (term_matches >= 2 or sec_str in found_sections)
 
-            # Check BSA-to-IEA mapping status
+            # Check BSA-to-IEA mapping status:
+            # Rule: BSA-to-IEA mappings MUST remain pending_verification because the Indian Evidence Act PDF
+            # is not currently part of the verified corpus.
             mapping_status = "CONFIRMED"
-            if act_code == "BSA":
-                # If section 63 or unconfirmed single-sentence section, mark verification status
-                if not cross or "pending" in str(cross).lower():
-                    mapping_status = "PENDING_REVIEW"
+            mapping_note = None
+            if act_code == "BSA" or (cross and "IEA" in str(cross).upper()):
+                mapping_status = "pending_verification"
+                mapping_note = (
+                    "Indian Evidence Act (IEA 1872) canonical PDF is not currently part of verified local corpus; "
+                    "statutory mapping remains pending verification."
+                )
+            elif not cross:
+                mapping_status = "NO_CROSS_MAPPING"
 
-            # Check colonial status
-            is_colonial = act_code in ("IPC", "CRPC", "IEA")
+            # Check statutory era
+            if act_code in ("IPC", "CRPC"):
+                statutory_era = "Repealed Legislation (Colonial Era)"
+            elif act_code == "IEA":
+                statutory_era = "Repealed Legislation (Pending Verification)"
+            elif act_code in ("BNS", "BNSS", "BSA", "COI", "CPA"):
+                statutory_era = "Current Legislation"
+            else:
+                statutory_era = "Indian Statute"
+
+            # Page verification
+            has_valid_page = (page_num is not None and str(page_num).isdigit() and int(page_num) > 0)
+            is_verified = is_substantively_supported and has_valid_page
 
             sources_used.append({
                 "chunkId": chunk.get("chunk_id", ""),
@@ -104,13 +141,14 @@ class CitationVerifier:
                 "actShortCode": act_code,
                 "sectionNumber": sec_str,
                 "sectionHeading": sec_heading,
-                "sourceFile": chunk.get("source_file", ""),
+                "sourceFile": source_file,
                 "pageNumber": page_num,
                 "relevanceScore": chunk.get("score", 0.8),
-                "isVerified": is_substantively_supported and page_num is not None,
+                "isVerified": is_verified,
                 "groundingStatus": "FULLY_SUPPORTED" if is_substantively_supported else "PARTIALLY_SUPPORTED",
                 "mappingStatus": mapping_status,
-                "statutoryEra": "Colonial (Repealed)" if is_colonial else "Modern Enactment",
+                "mappingNote": mapping_note,
+                "statutoryEra": statutory_era,
             })
 
             relevant_sections.append({
@@ -139,13 +177,14 @@ class CitationVerifier:
             "keyPoints": key_points[:4],
             "unsupportedClaims": unsupported_claims,
             "isFullyGrounded": len(unsupported_claims) == 0 and len(sources_used) > 0,
+            "missingSourceDisclosed": False,
         }
 
 
 class RAGService:
     """
     RAG Generation & Citation Validation Service.
-    Coordinates precision retrieval, LLM context synthesis via Gemini (gemini-3.6-flash),
+    Coordinates precision retrieval, LLM context synthesis via Gemini (gemini-3.8-flash),
     and substantive citation verification.
     """
 
@@ -206,7 +245,7 @@ class RAGService:
             meta_line += " ---"
 
             context_parts.append(meta_line)
-            context_parts.append(chunk.get("chunk_text", "").strip())
+            context_parts.append((chunk.get("chunk_text") or "").strip())
             context_parts.append("")
 
         context_text = "\n".join(context_parts)
@@ -238,7 +277,7 @@ class RAGService:
         """
         if not retrieved_chunks:
             return {
-                "content": "The available statutory corpus does not contain sufficient provisions to answer this inquiry with complete certainty. Please refine your query or specify a statutory section.",
+                "content": f"{INSUFFICIENT_CONTEXT_MESSAGE} Please refine your query or specify a statutory section.\n\n*{LEGAL_DISCLAIMER}*",
                 "keyPoints": ["No relevant statutory section found in current legal corpus."],
                 "relevantSections": [],
                 "citations": [],
@@ -247,6 +286,7 @@ class RAGService:
                 "sourcesUsed": [],
                 "confidenceScore": 0.2,
                 "isLiveGenerated": False,
+                "unsupportedClaims": [],
             }
 
         top_chunk = retrieved_chunks[0]
@@ -305,6 +345,7 @@ class RAGService:
             "sourcesUsed": verification["sourcesUsed"],
             "confidenceScore": float(top_chunk.get("score", 0.9)),
             "isLiveGenerated": False,
+            "unsupportedClaims": verification["unsupportedClaims"],
         }
 
     def generate_legal_answer(
@@ -321,7 +362,7 @@ class RAGService:
         Executes end-to-end RAG pipeline:
         1. Retrieval from statutory corpus or tenant documents.
         2. Prompt synthesis with strict Indian legal grounding.
-        3. LLM generation via Gemini (gemini-3.6-flash).
+        3. LLM generation via Gemini (gemini-3.8-flash).
         4. Substantive citation verification.
         """
         # Step 1: Retrieval
@@ -336,14 +377,12 @@ class RAGService:
 
         # In live mode without credentials: do NOT fabricate live synthesis
         if not self.is_live_ready and not self.mock_mode:
-            # Check if this is an explicit offline test mode or live call
             if not self.api_key or len(self.api_key) < 10:
-                # Return standard unavailable response with exact lexical chunk citation if matched
                 if retrieved_chunks:
                     # Provide grounded statutory facts directly from gazette with explicit offline notice
                     return self._generate_mock_legal_response(query, retrieved_chunks)
                 return {
-                    "content": "Gemini API credentials are not configured. Live RAG answer synthesis is unavailable.",
+                    "content": f"{INSUFFICIENT_CONTEXT_MESSAGE}\n\n*Note: Gemini API credentials are not configured. Live RAG answer synthesis is unavailable.*",
                     "status": "unavailable_missing_credentials",
                     "keyPoints": ["AI Intelligence credentials not configured."],
                     "relevantSections": [],
@@ -353,6 +392,7 @@ class RAGService:
                     "sourcesUsed": [],
                     "confidenceScore": 0.0,
                     "isLiveGenerated": False,
+                    "unsupportedClaims": [],
                 }
 
         client = None if self.mock_mode else self._get_client()

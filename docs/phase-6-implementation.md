@@ -15,25 +15,28 @@ Phase 6 implements the complete intelligence foundation and RAG legal research p
 ## 2. Completed Milestones
 
 ### 2.1 Embedding & Vector Infrastructure
-- Installed official `google-genai` (v3.3.0) and `qdrant-client` (v1.20.0).
-- Configured approved embedding model `text-embedding-004` (768 dimensions, Cosine distance).
-- Implemented `EmbeddingService` in `apps/ai-service/app/services/embedding_service.py` with deterministic offline mock mode for zero API quota consumption during CI/CD testing.
+- Installed official `google-genai` (v3.3.0) and `qdrant-client` (v1.20.0) under Python 3.14.
+- Configured verified embedding model `gemini-embedding-2` with 768 dimensions (Matryoshka Representation Learning) and Cosine distance metric across all 3 collections, replacing retired `text-embedding-004`.
+- Implemented `EmbeddingService` in `apps/ai-service/app/services/embedding_service.py` with strict mock vector isolation (`mock_mode=True` strictly quarantined to unit tests).
 - Initialized Qdrant collections: `legal_statute_chunks`, `legal_judgment_chunks`, and `case_document_chunks` with keyword indexes on statutory codes, section numbers, and multi-tenant filters.
-- Implemented `VectorIngestionService` in `apps/ai-service/app/services/vector_ingestion_service.py` to batch-vectorize and upsert legal corpus chunks with idempotent MD5 identifiers.
+- Implemented `VectorIngestionService` in `apps/ai-service/app/services/vector_ingestion_service.py` with 100% idempotency, deterministic UUID chunk IDs, and duplicate detection.
 
 ### 2.2 Semantic & Hybrid Retrieval Engine
 - Implemented `RetrievalService` in `apps/ai-service/app/services/retrieval_service.py`:
-  - Legal entity parsing for Act aliases (BNS, BNSS, BSA, IPC, CRPC, COI, CPA) and Section numbers.
-  - Hybrid re-ranking formula: $S_{\text{hybrid}} = 0.65 \cdot S_{\text{dense}} + 0.35 \cdot S_{\text{sparse}}$ with exact section match bonuses ($+0.25$).
-  - Built-in local corpus fallback ensuring 100% test reliability and offline support.
-  - Strict multi-tenant case document isolation by `owner_user_id` and `case_id`.
+  - Compound legal entity parsing for Act aliases (BNS, BNSS, BSA, IPC, CRPC, COI, CPA), Section/Article numbers, and multi-statute comparative queries (e.g. IPC 302 vs BNS 103).
+  - Exact statutory section prioritization with scores from 0.95 to 1.00 (`lexical_exact_section`), ensuring exact sections always outrank loose keyword matches (capped at 0.70).
+  - Strict differentiation between live dense vector search and local corpus lexical retrieval (no fake dense scores).
+  - Multi-tenant case document isolation by `owner_user_id` and `case_id`.
 
 ### 2.3 Gemini RAG Synthesis & Citation Validation
 - Implemented `RAGService` in `apps/ai-service/app/services/rag_service.py`:
+  - Configured verified generation model `gemini-3.8-flash` (replacing retired `gemini-1.5-flash` / `gemini-2.5-flash`).
   - System prompt enforcing strict grounding in Indian statutory law with zero hallucination tolerance.
   - Explicit uncertainty messaging when queries exceed corpus scope.
   - Automatic cross-mapping detection between modernized codes and colonial predecessors.
-  - Citation verification engine matching generated sections against retrieved chunk metadata (`isVerified: true`).
+  - Substantive citation verification engine (`CitationVerifier`) validating chunk presence, gazette page existence, and substantive term overlap.
+  - Mandated `pending_verification` status for BSA-to-IEA mappings because the canonical IEA 1872 PDF is not in the active verified corpus.
+  - Rejection of ungrounded or fabricated citations (`FABRICATED_CITATION`).
   - Mandatory legal research disclaimer on all generated intelligence outputs.
 
 ### 2.4 Internal Microservice API Gateway

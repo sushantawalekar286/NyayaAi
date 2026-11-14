@@ -17,48 +17,77 @@ STATUTE_MAP = {
     "BSA": ["BSA", "BHARATIYA SAKSHYA ADHINIYAM", "SAKSHYA ADHINIYAM"],
     "IPC": ["IPC", "INDIAN PENAL CODE"],
     "CRPC": ["CRPC", "CODE OF CRIMINAL PROCEDURE", "CRIMINAL PROCEDURE CODE"],
-    "COI": ["CONSTITUTION", "COI", "CONSTITUTION OF INDIA"],
-    "CPA": ["CPA", "CONSUMER PROTECTION ACT", "CONSUMER PROTECTION"],
+    "COI": ["CONSTITUTION OF INDIA", "CONSTITUTION", "COI"],
+    "CPA": ["CONSUMER PROTECTION ACT", "CONSUMER PROTECTION", "CPA"],
 }
 
 STOP_WORDS = {
     "a", "an", "the", "in", "on", "of", "for", "to", "by", "with", "is", "are",
     "was", "were", "what", "which", "who", "whom", "how", "under", "about",
     "and", "or", "not", "any", "all", "can", "could", "would", "should", "does",
-    "explain", "tell", "me", "give", "provision", "provisions", "act", "law"
+    "explain", "tell", "me", "give", "provision", "provisions", "act", "law",
+    "section", "article", "sec", "art", "india", "bharatiya", "constitution",
+    "sanhita", "adhiniyam", "code", "procedure", "penal", "sakshya", "suraksha",
+    "nagarik", "nyaya", "difference", "between"
 }
 
 
 def extract_legal_entities(query: str) -> Dict[str, Any]:
     """
-    Extracts explicit Act codes and Section/Article numbers from user legal queries.
+    Extracts explicit Act codes, Section/Article numbers, and multi-provision pairs
+    (e.g., IPC 302 vs BNS 103) from user legal queries.
     """
     q_upper = query.upper()
-    detected_act = None
+    target_provisions = []
+
+    # Pattern A: [Act] [Section/Article] [Number] e.g. "IPC Section 302", "BNS Section 103"
     for code, aliases in STATUTE_MAP.items():
         for alias in aliases:
-            if re.search(r"\b" + re.escape(alias) + r"\b", q_upper):
-                detected_act = code
-                break
-        if detected_act:
-            break
+            pattern_fwd = r'\b' + re.escape(alias) + r'\b\s*(?:SECTION|SEC\.?|ARTICLE|ART\.?|S\.)\s*([0-9]+[A-Za-z]*)'
+            for m in re.finditer(pattern_fwd, q_upper):
+                sec = m.group(1).strip()
+                item = {"act_short_code": code, "section_number": sec}
+                if item not in target_provisions:
+                    target_provisions.append(item)
 
-    # Extract Section or Article number (e.g., "Section 103", "Article 21", "Sec 302", "Sec. 437")
-    section_match = re.search(
-        r"\b(?:SECTION|SEC\.?|ARTICLE|ART\.?|S\.)\s*([0-9]+[A-Za-z]*(?:\([0-9A-Za-z]+\))*)",
-        q_upper,
-    )
-    detected_section = None
-    if section_match:
-        detected_section = section_match.group(1).strip()
+            # Pattern B: [Section/Article] [Number] of/in [Act] e.g. "Article 21 of the Constitution of India", "Section 103 of BNS"
+            pattern_rev = r'\b(?:SECTION|SEC\.?|ARTICLE|ART\.?|S\.)\s*([0-9]+[A-Za-z]*)\s*(?:OF\s+(?:THE\s+)?)?\s*\b' + re.escape(alias) + r'\b'
+            for m in re.finditer(pattern_rev, q_upper):
+                sec = m.group(1).strip()
+                item = {"act_short_code": code, "section_number": sec}
+                if item not in target_provisions:
+                    target_provisions.append(item)
+
+    # Fallback single Act/Section detection if no compound pair matched
+    detected_act = None
+    if target_provisions:
+        detected_act = target_provisions[0]["act_short_code"]
+        detected_section = target_provisions[0]["section_number"]
     else:
-        # Check patterns like "302 IPC" or "103 BNS"
-        rev_match = re.search(r"\b([0-9]+[A-Za-z]*)\s*(?:BNS|BNSS|BSA|IPC|CRPC|COI)\b", q_upper)
-        if rev_match:
-            detected_section = rev_match.group(1).strip()
+        for code, aliases in STATUTE_MAP.items():
+            for alias in aliases:
+                if re.search(r"\b" + re.escape(alias) + r"\b", q_upper):
+                    detected_act = code
+                    break
+            if detected_act:
+                break
 
-    if detected_section:
-        detected_section = re.sub(r"\(.*\)", "", detected_section).strip()
+        section_match = re.search(
+            r"\b(?:SECTION|SEC\.?|ARTICLE|ART\.?|S\.)\s*([0-9]+[A-Za-z]*(?:\([0-9A-Za-z]+\))*)",
+            q_upper,
+        )
+        detected_section = None
+        if section_match:
+            detected_section = section_match.group(1).strip()
+        else:
+            rev_match = re.search(r"\b([0-9]+[A-Za-z]*)\s*(?:BNS|BNSS|BSA|IPC|CRPC|COI)\b", q_upper)
+            if rev_match:
+                detected_section = rev_match.group(1).strip()
+
+        if detected_section:
+            detected_section = re.sub(r"\(.*\)", "", detected_section).strip()
+            if detected_act:
+                target_provisions.append({"act_short_code": detected_act, "section_number": detected_section})
 
     tokens = [w.lower() for w in re.findall(r"\b[A-Za-z0-9]+\b", query)]
     keywords = [t for t in tokens if t not in STOP_WORDS and len(t) > 2]
@@ -66,6 +95,7 @@ def extract_legal_entities(query: str) -> Dict[str, Any]:
     return {
         "act_short_code": detected_act,
         "section_number": detected_section,
+        "target_provisions": target_provisions,
         "keywords": keywords,
     }
 
@@ -97,7 +127,7 @@ class RetrievalService:
 
         chunks = []
         if os.path.exists(self.chunks_dir):
-            for fname in os.listdir(self.chunks_dir):
+            for fname in sorted(os.listdir(self.chunks_dir)):
                 if fname.endswith("_chunks.json"):
                     fpath = os.path.join(self.chunks_dir, fname)
                     try:
@@ -137,13 +167,17 @@ class RetrievalService:
         """
         Executes precision retrieval:
         1. Checks whether live semantic vector retrieval via Qdrant is available.
-        2. If available, executes dense search via gemini-embedding-2.
-        3. If unavailable or in fallback mode, performs exact lexical & section matching,
+        2. If available, executes dense search via verified embedding model.
+        3. If unavailable or in fallback mode, performs exact statutory section matching and keyword retrieval,
            explicitly labeling the retrieval method as 'lexical_exact_section' or 'lexical_keyword'.
         """
         parsed = extract_legal_entities(query)
         target_act = act_short_code or parsed["act_short_code"]
         target_section = section_number or parsed["section_number"]
+        target_provisions = parsed.get("target_provisions", [])
+        if act_short_code and section_number:
+            target_provisions = [{"act_short_code": act_short_code, "section_number": section_number}]
+
         keywords = parsed["keywords"]
 
         # Check Qdrant reachability and collection status
@@ -165,7 +199,7 @@ class RetrievalService:
             try:
                 query_vector = self.embedding_service.embed_query(query)
                 filter_dict = {}
-                if target_act:
+                if target_act and not target_provisions:
                     filter_dict["act_short_code"] = target_act
 
                 if col_points > 0:
@@ -217,21 +251,36 @@ class RetrievalService:
                             "origin": "qdrant_tenant_case",
                         })
             except Exception as e:
-                logger.warning(f"Vector search encounter issue ({e}), falling back to lexical search.")
+                logger.warning(f"Vector search encountered issue ({e}), falling back to lexical search.")
 
         # Branch B: Lexical fallback from verified local corpus
-        if len(candidates) < limit:
-            local_chunks = self._load_local_chunks()
-            for c in local_chunks:
-                if target_act and c["act_short_code"] != target_act:
-                    continue
+        local_chunks = self._load_local_chunks()
+        target_acts = {p["act_short_code"] for p in target_provisions} if target_provisions else ({target_act} if target_act else set())
+
+        # First add exact matching section chunks from local corpus
+        for c in local_chunks:
+            c_act = (c.get("act_short_code") or "").upper()
+            c_sec = str(c.get("section_number") or "").strip()
+
+            is_exact_target = any(
+                p["act_short_code"] == c_act and p["section_number"] == c_sec
+                for p in target_provisions
+            )
+
+            if is_exact_target:
                 candidates.append({
                     **c,
-                    "dense_score": 0.0,  # Zero dense score: do NOT claim semantic score without real vectors
+                    "dense_score": 0.0,
+                    "origin": "local_lexical_exact",
+                })
+            elif not target_acts or c_act in target_acts:
+                candidates.append({
+                    **c,
+                    "dense_score": 0.0,
                     "origin": "local_lexical_corpus",
                 })
 
-        # Score sparse keyword and exact section matches
+        # Score candidates
         scored_results: List[Dict[str, Any]] = []
         seen_ids = set()
 
@@ -241,15 +290,23 @@ class RetrievalService:
                 continue
             seen_ids.add(cid)
 
-            chunk_text = c.get("chunk_text", "").lower()
-            section_heading = c.get("section_heading", "").lower()
-            chunk_sec = str(c.get("section_number", "")).lower()
-            chunk_act = str(c.get("act_short_code", "")).upper()
+            chunk_text = (c.get("chunk_text") or "").lower()
+            section_heading = (c.get("section_heading") or "").lower()
+            chunk_sec = str(c.get("section_number") or "").strip().lower()
+            chunk_act = str(c.get("act_short_code") or "").strip().upper()
 
+            # Check if this chunk is an exact match for one of the target provisions
             exact_sec_match = False
-            if target_section:
+            if target_provisions:
+                for p in target_provisions:
+                    p_act = p["act_short_code"].upper()
+                    p_sec = p["section_number"].strip().lower()
+                    if chunk_act == p_act and (chunk_sec == p_sec or chunk_sec.startswith(p_sec + "(") or chunk_sec.endswith(" " + p_sec)):
+                        exact_sec_match = True
+                        break
+            elif target_section:
                 clean_sec = target_section.lower().strip()
-                if chunk_sec == clean_sec or chunk_sec.startswith(clean_sec + "(") or chunk_sec.endswith(" " + clean_sec):
+                if (not target_act or chunk_act == target_act.upper()) and (chunk_sec == clean_sec or chunk_sec.startswith(clean_sec + "(")):
                     exact_sec_match = True
 
             kw_hits = 0
@@ -264,10 +321,9 @@ class RetrievalService:
             dense_score = c.get("dense_score", 0.0)
 
             if is_vector_origin:
-                # True hybrid scoring
                 hybrid_score = (dense_weight * dense_score) + ((1.0 - dense_weight) * sparse_score)
                 if exact_sec_match:
-                    hybrid_score = min(1.0, hybrid_score + 0.25)
+                    hybrid_score = min(1.0, hybrid_score + 0.35)
                     retrieval_type = "hybrid_exact_section"
                 elif dense_score > 0.4 and kw_hits > 0:
                     retrieval_type = "hybrid_vector_lexical"
@@ -276,10 +332,11 @@ class RetrievalService:
             else:
                 # Strictly Lexical Scoring (No fake dense score claimed)
                 if exact_sec_match:
-                    hybrid_score = min(1.0, 0.70 + (0.30 * kw_ratio))
+                    # Guaranteed top placement for exact statutory section match (0.95 - 1.0)
+                    hybrid_score = round(0.95 + (0.05 * kw_ratio), 4)
                     retrieval_type = "lexical_exact_section"
                 else:
-                    hybrid_score = min(1.0, kw_ratio * 0.8)
+                    hybrid_score = round(min(0.70, kw_ratio * 0.70), 4)
                     retrieval_type = "lexical_keyword"
 
             if hybrid_score >= score_threshold:

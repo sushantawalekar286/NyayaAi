@@ -172,3 +172,19 @@ When semantic queries are executed against confidential client files:
 2. **Data Retention & Privacy**:
    - In accordance with legal ethics standards, client documents and generated drafts are not used to train global commercial LLM models.
    - Gemini API calls utilize Google Cloud's enterprise data privacy boundaries (zero training on customer API inputs).
+
+---
+
+## 9. Mock Vector Isolation & Credential Protection
+
+1. **Test-Only Mock Quarantine**: Deterministic SHA-256 vectors exist solely within unit test suites when `mock_mode=True`. They are strictly prohibited from entering production Qdrant collections.
+2. **Production Safeguards**:
+   - `VectorIngestionService` aborts with `MockVectorIsolationViolation` if a mock embedding service is detected during non-test ingestion.
+   - `QdrantService.upsert_points()` validates that vector payloads do not carry mock tags in live operational mode.
+3. **Missing Credential Transparency**:
+   - When `GEMINI_API_KEY` is not configured, the platform explicitly returns `status: "unavailable_missing_credentials"` or `status: "blocked_missing_credentials"`.
+   - The platform never substitutes fake or mocked AI responses to simulate live integration.
+4. **Credential Masking**:
+   - Gemini API keys and `AI_SERVICE_SECRET` are never exposed in log outputs, error traces, or frontend client responses.
+   - All `.env` files are excluded from version control via `.gitignore`.
+

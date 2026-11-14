@@ -437,7 +437,7 @@ export default function ChatPage() {
 
           <div className="flex items-center gap-2">
             <Badge variant="gold" size="sm">
-              Model: Gemini 3.6 Flash + gemini-embedding-2
+              Model: Gemini 3.8 Flash + gemini-embedding-2
             </Badge>
           </div>
         </div>

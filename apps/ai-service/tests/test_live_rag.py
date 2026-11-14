@@ -1,10 +1,17 @@
 import os
 import unittest
-from app.core.config import settings
-from app.services.embedding_service import EmbeddingService, APPROVED_EMBEDDING_MODEL, APPROVED_VECTOR_DIMENSION
+from app.core.config import settings, Settings
+from app.services.embedding_service import (
+    EmbeddingService,
+    APPROVED_EMBEDDING_MODEL,
+    APPROVED_VECTOR_DIMENSION,
+    MockVectorIsolationViolation,
+    MissingCredentialsError,
+)
 from app.services.rag_service import RAGService, CitationVerifier, LEGAL_DISCLAIMER
-from app.services.retrieval_service import RetrievalService
+from app.services.retrieval_service import RetrievalService, default_retrieval_service
 from app.services.qdrant_service import QdrantService, ModelMismatchError
+from app.services.vector_ingestion_service import VectorIngestionService
 
 
 class TestModelConfigurationAndValidation(unittest.TestCase):
@@ -14,7 +21,7 @@ class TestModelConfigurationAndValidation(unittest.TestCase):
 
     def test_approved_model_identifiers(self):
         self.assertEqual(settings.GEMINI_EMBEDDING_MODEL, "gemini-embedding-2")
-        self.assertEqual(settings.GEMINI_GENERATION_MODEL, "gemini-3.6-flash")
+        self.assertEqual(settings.GEMINI_GENERATION_MODEL, "gemini-3.8-flash")
         self.assertEqual(settings.EMBEDDING_DIMENSION, 768)
 
     def test_embedding_service_model_and_mrl_dimensions(self):
@@ -23,12 +30,31 @@ class TestModelConfigurationAndValidation(unittest.TestCase):
         self.assertEqual(svc.dimension, 768)
         self.assertEqual(svc.version, "2.0")
 
+    def test_config_validation_rejects_invalid_models(self):
+        # Unsupported generation model should raise ValueError
+        with self.assertRaises(ValueError):
+            Settings(GEMINI_GENERATION_MODEL="unsupported-model-xyz")
+
+        # Unsupported embedding model should raise ValueError
+        with self.assertRaises(ValueError):
+            Settings(GEMINI_EMBEDDING_MODEL="unsupported-embed-xyz")
+
+        # Unsupported dimension should raise ValueError
+        with self.assertRaises(ValueError):
+            Settings(EMBEDDING_DIMENSION=512)
+
     def test_mock_vector_boundary_isolation(self):
         # Without credentials and without mock_mode, MUST NOT generate mock vectors
-        from app.services.embedding_service import MissingCredentialsError
         real_service = EmbeddingService(api_key=None, mock_mode=False)
         with self.assertRaises(MissingCredentialsError):
             real_service.generate_embedding("Strict boundary test")
+
+    def test_mock_vector_rejected_in_production_ingestion(self):
+        # Ingestion service must reject mock embedding provider in production mode
+        mock_svc = EmbeddingService(mock_mode=True)
+        ingest_svc = VectorIngestionService(embedding_service=mock_svc, qdrant_service=QdrantService(mock_mode=False))
+        with self.assertRaises(MockVectorIsolationViolation):
+            ingest_svc.ingest_corpus(test_mode=False, dry_run=False)
 
     def test_model_version_mismatch_rejection_in_qdrant(self):
         qdrant = QdrantService(mock_mode=True)
@@ -41,11 +67,57 @@ class TestModelConfigurationAndValidation(unittest.TestCase):
                         "id": "legacy-point-01",
                         "vector": [0.01] * 768,
                         "payload": {
-                            "embedding_model": "text-embedding-004",  # Old model
+                            "embedding_model": "text-embedding-004",  # Old retired model
                         },
                     }
                 ],
             )
+
+    def test_vector_dimension_mismatch_in_qdrant(self):
+        qdrant = QdrantService(mock_mode=True)
+        # Attempt to insert vector with 1536 dims into 768d collection
+        with self.assertRaises(ValueError):
+            qdrant.upsert_points(
+                "legal_statute_chunks",
+                [
+                    {
+                        "id": "dim-mismatch-point",
+                        "vector": [0.01] * 1536,
+                        "payload": {"embedding_model": "gemini-embedding-2"},
+                    }
+                ],
+            )
+
+
+class TestIdempotencyAndIngestion(unittest.TestCase):
+    """
+    Verifies idempotent re-ingestion, duplicate prevention, and separate collection counting.
+    """
+
+    def test_ingestion_idempotency_two_runs(self):
+        mock_embed = EmbeddingService(mock_mode=True)
+        mock_qdrant = QdrantService(mock_mode=True)
+        svc = VectorIngestionService(embedding_service=mock_embed, qdrant_service=mock_qdrant)
+
+        # Run 1: Ingest into empty mock storage
+        r1 = svc.ingest_corpus(test_mode=True)
+        self.assertEqual(r1["status"], "completed")
+        self.assertEqual(r1["totalChunksProcessed"], 3657)
+        self.assertEqual(r1["pointsInserted"], 3657)
+        self.assertEqual(r1["pointsSkippedUnchanged"], 0)
+        self.assertEqual(r1["duplicatesDetected"], 0)
+        self.assertEqual(r1["collectionCounts"]["legal_statute_chunks"], 3657)
+        self.assertEqual(r1["collectionCounts"]["legal_judgment_chunks"], 0)
+        self.assertEqual(r1["collectionCounts"]["case_document_chunks"], 0)
+
+        # Run 2: Unchanged re-ingestion on existing points
+        r2 = svc.ingest_corpus(test_mode=True)
+        self.assertEqual(r2["status"], "completed")
+        self.assertEqual(r2["totalChunksProcessed"], 3657)
+        self.assertEqual(r2["pointsInserted"], 0)
+        self.assertEqual(r2["pointsSkippedUnchanged"], 3657)
+        self.assertEqual(r2["duplicatesDetected"], 0)
+        self.assertTrue(r2["idempotencyVerified"])
 
 
 class TestCitationVerificationRigorous(unittest.TestCase):
@@ -54,7 +126,7 @@ class TestCitationVerificationRigorous(unittest.TestCase):
     - Verifies citation against actual retrieved chunks.
     - Flags unsupported claims / ungrounded hallucinations.
     - Discloses missing source material.
-    - Flags unverified BSA-to-IEA mappings as PENDING_REVIEW.
+    - Flags unverified BSA-to-IEA mappings as pending_verification.
     - Distinguishes colonial vs modern laws.
     """
 
@@ -67,8 +139,8 @@ class TestCitationVerificationRigorous(unittest.TestCase):
                 "section_number": "103",
                 "section_heading": "Punishment for murder",
                 "chunk_text": "Whoever commits murder shall be punished with death or imprisonment for life and shall also be liable to fine.",
-                "page_number": 45,
-                "source_file": "data/legal-corpus/raw/bns.pdf",
+                "page_number": 47,
+                "source_file": "data/legal-corpus/raw/current-criminal-laws/BNS_2023.pdf",
                 "cross_mapped_provision": "Section 302 IPC",
                 "score": 0.95,
             },
@@ -79,9 +151,9 @@ class TestCitationVerificationRigorous(unittest.TestCase):
                 "section_number": "63",
                 "section_heading": "Admissibility of electronic records",
                 "chunk_text": "Any information contained in an electronic record which is printed on paper or stored shall be deemed to be a document.",
-                "page_number": 28,
-                "source_file": "data/legal-corpus/raw/bsa.pdf",
-                "cross_mapped_provision": "pending_verification: Section 65B IEA",
+                "page_number": 22,
+                "source_file": "data/legal-corpus/raw/current-criminal-laws/BSA_2023.pdf",
+                "cross_mapped_provision": "Section 65B IEA",
                 "score": 0.92,
             },
         ]
@@ -93,7 +165,8 @@ class TestCitationVerificationRigorous(unittest.TestCase):
         self.assertEqual(len(report["unsupportedClaims"]), 0)
         self.assertEqual(report["sourcesUsed"][0]["sectionNumber"], "103")
         self.assertEqual(report["sourcesUsed"][0]["groundingStatus"], "FULLY_SUPPORTED")
-        self.assertEqual(report["sourcesUsed"][0]["statutoryEra"], "Modern Enactment")
+        self.assertEqual(report["sourcesUsed"][0]["statutoryEra"], "Current Legislation")
+        self.assertTrue(report["sourcesUsed"][0]["isVerified"])
 
     def test_flag_unsupported_fabricated_citation(self):
         # Statement cites Section 999 which does NOT exist in retrieved chunks
@@ -102,13 +175,14 @@ class TestCitationVerificationRigorous(unittest.TestCase):
         self.assertFalse(report["isFullyGrounded"])
         self.assertTrue(len(report["unsupportedClaims"]) > 0)
         self.assertEqual(report["unsupportedClaims"][0]["sectionNumber"], "999")
-        self.assertEqual(report["unsupportedClaims"][0]["status"], "UNSUPPORTED_FABRICATION")
+        self.assertEqual(report["unsupportedClaims"][0]["status"], "FABRICATED_CITATION")
 
-    def test_bsa_pending_review_mapping(self):
+    def test_bsa_pending_verification_mapping(self):
         statement = "Under BSA Section 63, electronic records are admissible."
         report = CitationVerifier.verify(statement, self.mock_chunks)
         bsa_source = next(s for s in report["sourcesUsed"] if s["actShortCode"] == "BSA")
-        self.assertEqual(bsa_source["mappingStatus"], "PENDING_REVIEW")
+        self.assertEqual(bsa_source["mappingStatus"], "pending_verification")
+        self.assertIn("Indian Evidence Act", bsa_source["mappingNote"])
 
     def test_colonial_distinction(self):
         colonial_chunks = [
@@ -119,19 +193,78 @@ class TestCitationVerificationRigorous(unittest.TestCase):
                 "section_number": "302",
                 "section_heading": "Punishment for murder",
                 "chunk_text": "Whoever commits murder shall be punished with death or imprisonment for life.",
-                "page_number": 68,
+                "page_number": 123,
                 "score": 0.88,
             }
         ]
         statement = "Section 302 IPC provided capital punishment."
         report = CitationVerifier.verify(statement, colonial_chunks)
-        self.assertEqual(report["sourcesUsed"][0]["statutoryEra"], "Colonial (Repealed)")
+        self.assertEqual(report["sourcesUsed"][0]["statutoryEra"], "Repealed Legislation (Colonial Era)")
+
+    def test_missing_source_material_disclosure(self):
+        statement = "Explain bail provisions under Section 480 BNSS."
+        report = CitationVerifier.verify(statement, [])
+        self.assertFalse(report["isFullyGrounded"])
+        self.assertTrue(report["missingSourceDisclosed"])
+
+
+class TestRetrievalPrecisionFiveQueries(unittest.TestCase):
+    """
+    Validates precise retrieval across the five mandated Indian legal queries.
+    """
+
+    def setUp(self):
+        self.retriever = default_retrieval_service
+
+    def test_query_1_article_21_coi(self):
+        res = self.retriever.retrieve("Explain Article 21 of the Constitution of India.", limit=1)
+        self.assertTrue(len(res) > 0)
+        top = res[0]
+        self.assertEqual(top["act_short_code"], "COI")
+        self.assertEqual(top["section_number"], "21")
+        self.assertEqual(top["page_number"], 42)
+        self.assertGreaterEqual(top["score"], 0.95)
+
+    def test_query_2_section_103_bns(self):
+        res = self.retriever.retrieve("Explain Section 103 of the Bharatiya Nyaya Sanhita.", limit=1)
+        self.assertTrue(len(res) > 0)
+        top = res[0]
+        self.assertEqual(top["act_short_code"], "BNS")
+        self.assertEqual(top["section_number"], "103")
+        self.assertEqual(top["page_number"], 47)
+        self.assertGreaterEqual(top["score"], 0.95)
+
+    def test_query_3_ipc_302_vs_bns_103(self):
+        res = self.retriever.retrieve("What is the difference between IPC Section 302 and BNS Section 103?", limit=2)
+        self.assertGreaterEqual(len(res), 2)
+        acts_and_secs = {(r["act_short_code"], r["section_number"]) for r in res[:2]}
+        self.assertIn(("BNS", "103"), acts_and_secs)
+        self.assertIn(("IPC", "302"), acts_and_secs)
+
+    def test_query_4_section_187_bnss(self):
+        res = self.retriever.retrieve("Explain Section 187 of the Bharatiya Nagarik Suraksha Sanhita.", limit=1)
+        self.assertTrue(len(res) > 0)
+        top = res[0]
+        self.assertEqual(top["act_short_code"], "BNSS")
+        self.assertEqual(top["section_number"], "187")
+        self.assertEqual(top["page_number"], 59)
+        self.assertGreaterEqual(top["score"], 0.95)
+
+    def test_query_5_section_63_bsa(self):
+        res = self.retriever.retrieve("What does Section 63 of the Bharatiya Sakshya Adhiniyam cover?", limit=1)
+        self.assertTrue(len(res) > 0)
+        top = res[0]
+        self.assertEqual(top["act_short_code"], "BSA")
+        self.assertEqual(top["section_number"], "63")
+        self.assertEqual(top["page_number"], 22)
+        self.assertGreaterEqual(top["score"], 0.95)
 
 
 class TestLiveGeminiAndQueries(unittest.TestCase):
     """
     Executes live Gemini RAG verification when GEMINI_API_KEY is configured.
     If credentials are absent, marks test status as BLOCKED, not PASSED.
+    Never substitutes mock responses to claim live integration success.
     """
 
     def test_live_rag_execution_or_blocked_report(self):
@@ -139,31 +272,30 @@ class TestLiveGeminiAndQueries(unittest.TestCase):
 
         queries = [
             "Explain Article 21 of the Constitution of India.",
-            "Explain Section 103 of BNS.",
+            "Explain Section 103 of the Bharatiya Nyaya Sanhita.",
             "What is the difference between IPC Section 302 and BNS Section 103?",
-            "Explain BNSS Section 187.",
-            "What does BSA Section 63 cover?",
+            "Explain Section 187 of the Bharatiya Nagarik Suraksha Sanhita.",
+            "What does Section 63 of the Bharatiya Sakshya Adhiniyam cover?",
         ]
 
         if not has_credentials:
-            # Mandated requirement: Report BLOCKED, not PASSED
-            print("\n=======================================================")
+            print("\n" + "=" * 65)
             print("LIVE GEMINI TEST STATUS: BLOCKED (Missing GEMINI_API_KEY)")
-            print("Live requests against gemini-3.6-flash & gemini-embedding-2")
+            print("Live requests against gemini-3.8-flash & gemini-embedding-2")
             print("require a valid GEMINI_API_KEY in apps/ai-service/.env.")
             print("Mock vectors are strictly prohibited from simulating live API calls.")
-            print("=======================================================\n")
+            print("=" * 65 + "\n")
             # Verify retrieval service gracefully provides lexical lookup without claiming semantic vector scores
             retriever = RetrievalService(embedding_service=EmbeddingService(mock_mode=True))
             for q in queries:
                 res = retriever.retrieve(q, limit=2)
                 self.assertTrue(len(res) > 0)
-                # Verify retrieval type is lexical, not semantic vector
                 self.assertIn("lexical", res[0]["retrieval_type"])
+                self.assertFalse(res[0]["is_semantic_vector"])
             return
 
         # LIVE EXECUTION BRANCH: Only executed when real credentials exist
-        print("\n=== EXECUTING LIVE GEMINI 3.6 FLASH & GEMINI-EMBEDDING-2 RAG ===")
+        print("\n=== EXECUTING LIVE GEMINI 3.8 FLASH & GEMINI-EMBEDDING-2 RAG ===")
         rag = RAGService(api_key=settings.GEMINI_API_KEY, mock_mode=False)
 
         for q in queries:
@@ -173,7 +305,7 @@ class TestLiveGeminiAndQueries(unittest.TestCase):
             self.assertIn(LEGAL_DISCLAIMER, answer["content"])
             self.assertTrue(len(answer["sourcesUsed"]) > 0)
             print(f"\n[QUERY]: {q}")
-            print(f"[MODEL]: gemini-3.6-flash | [TOKEN USAGE]: {answer.get('tokenUsage')}")
+            print(f"[MODEL]: {rag.model_name} | [TOKEN USAGE]: {answer.get('tokenUsage')}")
             print(f"[TOP SOURCE]: {answer['sourcesUsed'][0]['actShortCode']} s. {answer['sourcesUsed'][0]['sectionNumber']} (p. {answer['sourcesUsed'][0]['pageNumber']})")
             print(f"[GROUNDING STATUS]: {answer['sourcesUsed'][0]['groundingStatus']}")
 
