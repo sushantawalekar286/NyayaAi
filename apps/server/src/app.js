@@ -11,6 +11,8 @@ import healthRoutes from './routes/health.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import userRoutes from './routes/user.routes.js';
 import adminRoutes from './routes/admin.routes.js';
+import caseRoutes from './routes/case.routes.js';
+import documentRoutes from './routes/document.routes.js';
 
 import { notFoundHandler, errorHandler } from './middleware/error.middleware.js';
 
@@ -85,6 +87,8 @@ app.get('/', (req, res) => {
       auth: '/api/v1/auth',
       users: '/api/v1/users',
       admin: '/api/v1/admin',
+      cases: '/api/v1/cases',
+      documents: '/api/v1/documents',
     },
   });
 });
@@ -94,6 +98,8 @@ app.use('/api/v1/health', healthRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1/cases', caseRoutes);
+app.use('/api/v1/documents', documentRoutes);
 
 // Catch 404
 app.use(notFoundHandler);
