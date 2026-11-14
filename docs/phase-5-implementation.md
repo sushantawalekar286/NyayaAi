@@ -67,14 +67,14 @@ From `data/legal-corpus/metadata/ingestion-report.json`:
 
 | Source ID | Act Name | Pages | Characters | Sections Detected | Successfully Parsed | Chunks Generated | Chunks File |
 |---|---|---|---|---|---|---|---|
-| `src_constitution_india` | Constitution of India | 402 | 967,314 | 165 | 56 | 122 | `src_constitution_india_chunks.json` |
-| `src_bns_2023` | Bharatiya Nyaya Sanhita, 2023 | 112 | 440,248 | 355 | 354 | 468 | `src_bns_2023_chunks.json` |
-| `src_bnss_2023` | Bharatiya Nagarik Suraksha Sanhita, 2023 | 249 | 948,012 | 487 | 487 | 915 | `src_bnss_2023_chunks.json` |
-| `src_bsa_2023` | Bharatiya Sakshya Adhiniyam, 2023 | 47 | 155,274 | 160 | 156 | 225 | `src_bsa_2023_chunks.json` |
-| `src_ipc_1860` | Indian Penal Code, 1860 | 205 | 450,210 | 1170 | 722 | 550 | `src_ipc_1860_chunks.json` |
-| `src_crpc_1973` | Code of Criminal Procedure, 1973 | 368 | 652,112 | 54 | 50 | 47 | `src_crpc_1973_chunks.json` |
+| `src_constitution_india` | Constitution of India | 402 | 967,314 | 1,568 | 453 | 573 | `src_constitution_india_chunks.json` |
+| `src_bns_2023` | Bharatiya Nyaya Sanhita, 2023 | 112 | 440,248 | 355 | 351 | 468 | `src_bns_2023_chunks.json` |
+| `src_bnss_2023` | Bharatiya Nagarik Suraksha Sanhita, 2023 | 249 | 948,012 | 487 | 484 | 905 | `src_bnss_2023_chunks.json` |
+| `src_bsa_2023` | Bharatiya Sakshya Adhiniyam, 2023 | 47 | 155,274 | 160 | 155 | 225 | `src_bsa_2023_chunks.json` |
+| `src_ipc_1860` | Indian Penal Code, 1860 | 205 | 450,210 | 1,170 | 486 | 552 | `src_ipc_1860_chunks.json` |
+| `src_crpc_1973` | Code of Criminal Procedure, 1973 | 368 | 652,112 | 963 | 498 | 827 | `src_crpc_1973_chunks.json` |
 | `src_cp_act_2019` | Consumer Protection Act, 2019 | 40 | 154,100 | 102 | 102 | 154 | `src_cp_act_2019_chunks.json` |
-| **Totals** | **7 Legal Sources** | **1,423** | **3,767,260** | **2,493** | **1,927** | **2,481** | — |
+| **Totals** | **7 Legal Sources** | **1,423** | **3,767,260** | **4,805** | **2,529** | **3,704** | — |
 
 ---
 
@@ -82,15 +82,15 @@ From `data/legal-corpus/metadata/ingestion-report.json`:
 
 Synchronized into MongoDB `nyaya_ai` collections:
 - `legal_sources`: 7 canonical documents tracking source authority, publication dates, and storage keys.
-- `legal_provisions`: 1,737 section records with temporal validity (`effectiveFrom`, `effectiveTo`, `isCurrent`) and cross-mappings.
+- `legal_provisions`: 2,536 section records with temporal validity (`effectiveFrom`, `effectiveTo`, `isCurrent`) and cross-mappings.
+  - `CRPC`: 498 provisions
   - `IPC`: 486 provisions
   - `BNSS`: 484 provisions
+  - `COI`: 456 provisions
   - `BNS`: 351 provisions
   - `BSA`: 159 provisions
-  - `COI`: 111 provisions
   - `CPA`: 102 provisions
-  - `CRPC`: 44 provisions
-- **Idempotency**: Enforced via unique compound index `{ actShortCode: 1, sectionNumber: 1 }`. Running sync repeatedly results in `upserted: 0, modified: 1737, matched: 1737`.
+- **Idempotency**: Enforced via unique compound index `{ actShortCode: 1, sectionNumber: 1 }`. Running sync repeatedly results in `upserted: 0, modified: 2536, matched: 2536`.
 
 ---
 
@@ -132,19 +132,24 @@ Protected by `authMiddleware`:
    - Subsection & clause extraction
    - Section-bounded chunk generation
    - Qdrant boundary guard (verifies runtime block on missing credentials)
-   - **Result**: 7/7 tests passed in 0.114s.
+   - Cross-mapping verification status tags
+   - Comprehensive chunk coverage across CrPC and Constitution
+   - **Result**: 9/9 tests passed in 0.174s.
 2. **Node.js Integration Test Suite** (`npm --prefix apps/server test`):
    - Phase 3 Auth Tests: 36 passed
    - Phase 4 Cases Tests: 26 passed
    - Phase 5 Legal Knowledge Tests: 13 passed
-   - **Result**: 75/75 tests passed in 16.7s across all 20 test suites with 0 failures.
-3. **Total Automated Tests**: 82 tests passing across the repository.
+   - **Result**: 75/75 tests passed in 18.9s across all 20 test suites with 0 failures.
+3. **Total Automated Tests**: 84 tests passing across the repository.
 
 ---
 
-## 7. Qdrant & Embedding Vectorization Boundary
+## 7. Qdrant Vector Collection Alignment & Boundary Guard
 
-In accordance with Phase 5 instructions:
-- Qdrant is currently not running on `localhost:6333` and `GEMINI_API_KEY` is not configured.
+In accordance with `docs/database-schema.md` Section 4.1 and Phase 5 instructions:
+- **Approved Qdrant Collection Names**:
+  1. `legal_statute_chunks`: Central & State Acts statutory chunks (Public legal corpus).
+  2. `legal_judgment_chunks`: Supreme Court & High Court reported judgments (Public legal corpus).
+  3. `case_document_chunks`: Confidential multi-tenant case filings (Strict isolation by `owner_user_id` and `case_id`).
 - **Enforced Boundary**: Zero fake embeddings or random vectors were generated; no phantom Qdrant collections were initialized.
-- All 2,481 chunks are structured with exact payloads (`source_id`, `act_name`, `section_number`, `chunk_text`, `effective_from`, `effective_to`, `page_number`, `chunk_number`, `cross_mapped_provision`) ready for one-pass vectorization once Qdrant and Gemini credentials are provided.
+- All 3,704 chunks are structured with exact payloads (`source_id`, `act_name`, `section_number`, `chunk_text`, `effective_from`, `effective_to`, `page_number`, `chunk_number`, `cross_mapped_provision`) ready for one-pass vectorization once Qdrant and Gemini credentials are provided.

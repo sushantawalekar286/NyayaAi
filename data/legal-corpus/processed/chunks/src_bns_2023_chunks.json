@@ -2,7 +2,7 @@
   "source_id": "src_bns_2023",
   "act_name": "Bharatiya Nyaya Sanhita, 2023",
   "act_short_code": "BNS",
-  "total_provisions": 355,
+  "total_provisions": 351,
   "total_chunks": 468,
   "chunks": [
     {
@@ -2117,7 +2117,9 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "299"
+        "sectionNumber": "299",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2136,7 +2138,9 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "299"
+        "sectionNumber": "299",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2155,7 +2159,9 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "299"
+        "sectionNumber": "299",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2174,7 +2180,9 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "299"
+        "sectionNumber": "299",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2193,7 +2201,9 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "299"
+        "sectionNumber": "299",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2212,7 +2222,9 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "299"
+        "sectionNumber": "299",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2247,7 +2259,9 @@
       "total_chunks_for_section": 1,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "302"
+        "sectionNumber": "302",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2298,7 +2312,9 @@
       "total_chunks_for_section": 1,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "304A"
+        "sectionNumber": "304A",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2557,7 +2573,9 @@
       "total_chunks_for_section": 1,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "323"
+        "sectionNumber": "323",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2592,7 +2610,9 @@
       "total_chunks_for_section": 2,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "325"
+        "sectionNumber": "325",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -2611,7 +2631,9 @@
       "total_chunks_for_section": 2,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "325"
+        "sectionNumber": "325",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -3894,7 +3916,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "141"
+        "sectionNumber": "141",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -3913,7 +3937,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "141"
+        "sectionNumber": "141",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -3932,7 +3958,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "141"
+        "sectionNumber": "141",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -3951,7 +3979,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "141"
+        "sectionNumber": "141",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -3986,7 +4016,9 @@
       "total_chunks_for_section": 1,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "147"
+        "sectionNumber": "147",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -5957,7 +5989,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "379"
+        "sectionNumber": "379",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -5976,7 +6010,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "379"
+        "sectionNumber": "379",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -5995,7 +6031,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "379"
+        "sectionNumber": "379",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6014,7 +6052,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "379"
+        "sectionNumber": "379",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6033,7 +6073,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "379"
+        "sectionNumber": "379",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6116,7 +6158,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "384"
+        "sectionNumber": "384",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6135,7 +6179,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "384"
+        "sectionNumber": "384",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6154,7 +6200,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "384"
+        "sectionNumber": "384",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6173,7 +6221,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "392"
+        "sectionNumber": "392",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6192,7 +6242,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "392"
+        "sectionNumber": "392",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6211,7 +6263,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "392"
+        "sectionNumber": "392",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6230,7 +6284,9 @@
       "total_chunks_for_section": 2,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "395"
+        "sectionNumber": "395",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6249,7 +6305,9 @@
       "total_chunks_for_section": 2,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "395"
+        "sectionNumber": "395",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6316,7 +6374,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "403"
+        "sectionNumber": "403",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6335,7 +6395,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "403"
+        "sectionNumber": "403",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6354,7 +6416,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "403"
+        "sectionNumber": "403",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6373,7 +6437,9 @@
       "total_chunks_for_section": 4,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "403"
+        "sectionNumber": "403",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6408,7 +6474,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "406"
+        "sectionNumber": "406",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6427,7 +6495,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "406"
+        "sectionNumber": "406",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6446,7 +6516,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "406"
+        "sectionNumber": "406",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6465,7 +6537,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "406"
+        "sectionNumber": "406",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6484,7 +6558,9 @@
       "total_chunks_for_section": 5,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "406"
+        "sectionNumber": "406",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6535,7 +6611,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "420"
+        "sectionNumber": "420",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6554,7 +6632,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "420"
+        "sectionNumber": "420",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -6573,7 +6653,9 @@
       "total_chunks_for_section": 3,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "420"
+        "sectionNumber": "420",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -7056,7 +7138,9 @@
       "total_chunks_for_section": 1,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "465"
+        "sectionNumber": "465",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -7315,7 +7399,9 @@
       "total_chunks_for_section": 2,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "506"
+        "sectionNumber": "506",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {
@@ -7334,7 +7420,9 @@
       "total_chunks_for_section": 2,
       "cross_mapped_provision": {
         "actName": "Indian Penal Code, 1860",
-        "sectionNumber": "506"
+        "sectionNumber": "506",
+        "status": "verified",
+        "verifiedAgainstSource": true
       }
     },
     {

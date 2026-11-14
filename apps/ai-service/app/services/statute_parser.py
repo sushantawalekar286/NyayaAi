@@ -2,46 +2,78 @@ import re
 from typing import Dict, Any, List, Optional, Tuple
 
 # Comprehensive cross-mapping table between New Statutory Codes (2023) and Colonial Statutes
+# Strict compliance: Statutes whose PDFs are absent in the raw corpus (e.g. Indian Evidence Act 1872)
+# are explicitly tagged as pending_verification.
 CROSS_MAPPINGS = {
     "BNS": {
-        "101": {"actName": "Indian Penal Code, 1860", "sectionNumber": "299"},
-        "103": {"actName": "Indian Penal Code, 1860", "sectionNumber": "302"},
-        "106": {"actName": "Indian Penal Code, 1860", "sectionNumber": "304A"},
-        "115": {"actName": "Indian Penal Code, 1860", "sectionNumber": "323"},
-        "117": {"actName": "Indian Penal Code, 1860", "sectionNumber": "325"},
-        "189": {"actName": "Indian Penal Code, 1860", "sectionNumber": "141"},
-        "191": {"actName": "Indian Penal Code, 1860", "sectionNumber": "147"},
-        "303": {"actName": "Indian Penal Code, 1860", "sectionNumber": "379"},
-        "308": {"actName": "Indian Penal Code, 1860", "sectionNumber": "384"},
-        "309": {"actName": "Indian Penal Code, 1860", "sectionNumber": "392"},
-        "310": {"actName": "Indian Penal Code, 1860", "sectionNumber": "395"},
-        "314": {"actName": "Indian Penal Code, 1860", "sectionNumber": "403"},
-        "316": {"actName": "Indian Penal Code, 1860", "sectionNumber": "406"},
-        "318": {"actName": "Indian Penal Code, 1860", "sectionNumber": "420"},
-        "336": {"actName": "Indian Penal Code, 1860", "sectionNumber": "465"},
-        "351": {"actName": "Indian Penal Code, 1860", "sectionNumber": "506"},
+        "101": {"actName": "Indian Penal Code, 1860", "sectionNumber": "299", "status": "verified", "verifiedAgainstSource": True},
+        "103": {"actName": "Indian Penal Code, 1860", "sectionNumber": "302", "status": "verified", "verifiedAgainstSource": True},
+        "106": {"actName": "Indian Penal Code, 1860", "sectionNumber": "304A", "status": "verified", "verifiedAgainstSource": True},
+        "115": {"actName": "Indian Penal Code, 1860", "sectionNumber": "323", "status": "verified", "verifiedAgainstSource": True},
+        "117": {"actName": "Indian Penal Code, 1860", "sectionNumber": "325", "status": "verified", "verifiedAgainstSource": True},
+        "189": {"actName": "Indian Penal Code, 1860", "sectionNumber": "141", "status": "verified", "verifiedAgainstSource": True},
+        "191": {"actName": "Indian Penal Code, 1860", "sectionNumber": "147", "status": "verified", "verifiedAgainstSource": True},
+        "303": {"actName": "Indian Penal Code, 1860", "sectionNumber": "379", "status": "verified", "verifiedAgainstSource": True},
+        "308": {"actName": "Indian Penal Code, 1860", "sectionNumber": "384", "status": "verified", "verifiedAgainstSource": True},
+        "309": {"actName": "Indian Penal Code, 1860", "sectionNumber": "392", "status": "verified", "verifiedAgainstSource": True},
+        "310": {"actName": "Indian Penal Code, 1860", "sectionNumber": "395", "status": "verified", "verifiedAgainstSource": True},
+        "314": {"actName": "Indian Penal Code, 1860", "sectionNumber": "403", "status": "verified", "verifiedAgainstSource": True},
+        "316": {"actName": "Indian Penal Code, 1860", "sectionNumber": "406", "status": "verified", "verifiedAgainstSource": True},
+        "318": {"actName": "Indian Penal Code, 1860", "sectionNumber": "420", "status": "verified", "verifiedAgainstSource": True},
+        "336": {"actName": "Indian Penal Code, 1860", "sectionNumber": "465", "status": "verified", "verifiedAgainstSource": True},
+        "351": {"actName": "Indian Penal Code, 1860", "sectionNumber": "506", "status": "verified", "verifiedAgainstSource": True},
     },
     "BNSS": {
-        "35": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "41A"},
-        "187": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "167"},
-        "479": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "436A"},
-        "482": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "438"},
-        "483": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "439"},
-        "528": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "482"},
+        "35": {
+            "actName": "Code of Criminal Procedure, 1973",
+            "sectionNumber": "41A",
+            "status": "pending_verification",
+            "verifiedAgainstSource": False,
+            "note": "CrPC Section 41A was introduced by the 2008 CrPC Amendment Act (Act 5 of 2009); not present in 1974 gazette PDF"
+        },
+        "187": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "167", "status": "verified", "verifiedAgainstSource": True},
+        "479": {
+            "actName": "Code of Criminal Procedure, 1973",
+            "sectionNumber": "436A",
+            "status": "pending_verification",
+            "verifiedAgainstSource": False,
+            "note": "CrPC Section 436A was introduced by Act 25 of 2005; in 1974 gazette PDF it appears only in late amendment appendix"
+        },
+        "482": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "438", "status": "verified", "verifiedAgainstSource": True},
+        "483": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "439", "status": "verified", "verifiedAgainstSource": True},
+        "528": {"actName": "Code of Criminal Procedure, 1973", "sectionNumber": "482", "status": "verified", "verifiedAgainstSource": True},
     },
     "BSA": {
-        "61": {"actName": "Indian Evidence Act, 1872", "sectionNumber": "63"},
-        "63": {"actName": "Indian Evidence Act, 1872", "sectionNumber": "65B"},
+        "61": {
+            "actName": "Indian Evidence Act, 1872",
+            "sectionNumber": "63",
+            "status": "pending_verification",
+            "verifiedAgainstSource": False,
+            "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
+        },
+        "63": {
+            "actName": "Indian Evidence Act, 1872",
+            "sectionNumber": "65B",
+            "status": "pending_verification",
+            "verifiedAgainstSource": False,
+            "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
+        },
     },
     "IPC": {
-        "302": {"actName": "Bharatiya Nyaya Sanhita, 2023", "sectionNumber": "103"},
-        "420": {"actName": "Bharatiya Nyaya Sanhita, 2023", "sectionNumber": "318"},
-        "406": {"actName": "Bharatiya Nyaya Sanhita, 2023", "sectionNumber": "316"},
+        "302": {"actName": "Bharatiya Nyaya Sanhita, 2023", "sectionNumber": "103", "status": "verified", "verifiedAgainstSource": True},
+        "420": {"actName": "Bharatiya Nyaya Sanhita, 2023", "sectionNumber": "318", "status": "verified", "verifiedAgainstSource": True},
+        "406": {"actName": "Bharatiya Nyaya Sanhita, 2023", "sectionNumber": "316", "status": "verified", "verifiedAgainstSource": True},
     },
     "CRPC": {
-        "41A": {"actName": "Bharatiya Nagarik Suraksha Sanhita, 2023", "sectionNumber": "35"},
-        "438": {"actName": "Bharatiya Nagarik Suraksha Sanhita, 2023", "sectionNumber": "482"},
-        "482": {"actName": "Bharatiya Nagarik Suraksha Sanhita, 2023", "sectionNumber": "528"},
+        "41A": {
+            "actName": "Bharatiya Nagarik Suraksha Sanhita, 2023",
+            "sectionNumber": "35",
+            "status": "pending_verification",
+            "verifiedAgainstSource": False,
+            "note": "CrPC Section 41A absent in 1974 PDF edition; introduced by Act 5 of 2009"
+        },
+        "438": {"actName": "Bharatiya Nagarik Suraksha Sanhita, 2023", "sectionNumber": "482", "status": "verified", "verifiedAgainstSource": True},
+        "482": {"actName": "Bharatiya Nagarik Suraksha Sanhita, 2023", "sectionNumber": "528", "status": "verified", "verifiedAgainstSource": True},
     },
 }
 
@@ -56,7 +88,6 @@ def extract_punishment_clause(text: str) -> Optional[str]:
     match = PUNISHMENT_REGEX.search(text)
     if match:
         penalty = match.group(0).strip()
-        # Clean extra whitespace
         return re.sub(r'\s+', ' ', penalty)
     return None
 
@@ -117,10 +148,24 @@ def parse_statute_document(cleaned_doc: Dict[str, Any], source_meta: Dict[str, A
     else:
         act_short_code = act_name[:4].upper()
 
+    all_pages = cleaned_doc.get("pages", [])
+
+    # Structural Table of Contents / Appendix filtering per official publication structure:
+    # 1. Constitution of India: Pages 1 to 32 contain the Preamble & Arrangement of Articles (TOC).
+    #    Substantive Articles (Part I: The Union & Its Territory) start on Page 33.
+    # 2. CrPC 1973: Pages 1 to 350 contain the primary Code (Sections 1-484). Pages 351-368 contain
+    #    subsequent Amendment Acts appended in the publication.
+    if source_id == "src_constitution_india":
+        pages_to_parse = [p for p in all_pages if p["page_number"] >= 33]
+    elif source_id == "src_crpc_1973":
+        pages_to_parse = [p for p in all_pages if 1 <= p["page_number"] <= 350]
+    else:
+        pages_to_parse = all_pages
+
     # Reconstruct text with unambiguous page bounds
     full_text = ""
     page_spans = []  # List of (page_num, start_char, end_char)
-    for p in cleaned_doc.get("pages", []):
+    for p in pages_to_parse:
         p_num = p["page_number"]
         start_pos = len(full_text)
         page_text = p.get("text", "")
@@ -158,53 +203,50 @@ def parse_statute_document(cleaned_doc: Dict[str, Any], source_meta: Dict[str, A
     # 1) '103. Punishment for murder.––(1)...'
     # 2) '1. (1) This Act may be called...'
     # 3) 'Article 21. Protection of life and personal liberty.––...'
-    # 4) Footnote bracket prefix e.g. '1[14. Local jurisdiction...'
+    # 4) Footnote bracket prefix e.g. '1[14. Local jurisdiction...' or '*1[370.'
     pattern_statute = re.compile(
-        r'(?:^|\n)\s*(?:(?:\d+\[|\[)?(?:Article\s+)?(\d+[A-Z]?)(?:\])?\.)\s*(?:([A-Z][^\n–—.]*?)[–—.]+|(?=\([0-9a-zA-Z]+\))|([A-Z][A-Za-z\s,]+?\n))',
+        r'(?:^|\n)\s*(?:[\*]+)?(?:\d+\[|\[)?(?:Article\s+)?(\d+[A-Z]?)(?:\])?\.\s*(?:(?:\d+\[)?([A-Z][^\n–—.]*?)[–—.]+|(?=\([0-9a-zA-Z]+\))|([A-Z][A-Za-z\s,–—]+?\n))',
         re.MULTILINE
     )
 
     matches = list(pattern_statute.finditer(full_text))
 
-    # Fallback to skip Table of Contents / Arrangement of sections:
-    # Look for Section 1 with enactment text "This Act may be called" or "shall be called"
-    enactment_start_pos = 0
-    for idx, m in enumerate(matches):
-        if m.group(1) == "1":
-            snippet = full_text[m.start():m.start() + 400]
-            if "may be called" in snippet or "shall be called" in snippet:
-                enactment_start_pos = m.start()
-                matches = matches[idx:]
-                break
+    # Fallback to skip Table of Contents / Arrangement of sections when present in unsegmented pages:
+    # Look for Section 1 with enactment text "This Act may be called" or "shall be called" (whitespace-insensitive)
+    if source_id not in ("src_constitution_india", "src_crpc_1973"):
+        for idx, m in enumerate(matches):
+            if m.group(1) == "1":
+                snippet = full_text[m.start():m.start() + 400]
+                if re.search(r'may\s+be\s+called|shall\s+be\s+called', snippet, re.IGNORECASE):
+                    matches = matches[idx:]
+                    break
 
     parsed_sections: List[Dict[str, Any]] = []
     total_detected = len(matches)
-    successfully_parsed = 0
-    requires_review = 0
-    incomplete_count = 0
 
-    seen_sections = set()
+    # First pass: collect section candidates and resolve duplicates (marginal note vs substantive text)
+    # Map sectionNumber -> list of candidate dicts
+    candidates_by_num: Dict[str, List[Dict[str, Any]]] = {}
 
     for i in range(len(matches)):
         m = matches[i]
         sec_num = m.group(1).strip()
         raw_heading = (m.group(2) or m.group(3) or "").strip()
 
-        # Deduplicate identical consecutive section numbers from index tables
-        if sec_num in seen_sections and len(matches) > 100:
-            # Check if this is the substantive occurrence
-            subsequent_same = [k for k in range(i + 1, min(i + 15, len(matches))) if matches[k].group(1) == sec_num]
-            if subsequent_same:
-                continue
-
         start_idx = m.end()
         end_idx = matches[i + 1].start() if i + 1 < len(matches) else len(full_text)
 
         body_text = full_text[start_idx:end_idx]
-        # Clean page markers from extracted body
         body_text = re.sub(r'<<<NYAYA_PAGE_\d+>>>\n?', '', body_text).strip()
 
-        # Derive heading if missing (e.g. section 1 or definitions)
+        # Filter out obvious footnote entries (e.g. '1. Subs. by Act...' or '2. Ins. by...')
+        if re.match(r'^(?:Subs\.|Ins\.|Omitted\s+by|Rep\.\s+by|Cl\.|The\s+words|See\s+notifin|Pt\.|Chapter\s+[IVXLCDM0-9]+)', body_text):
+            continue
+
+        start_page = get_page_for_pos(m.start())
+        end_page = get_page_for_pos(end_idx)
+        chapter_name = get_chapter_for_pos(m.start())
+
         heading = raw_heading
         if not heading:
             if sec_num == "1":
@@ -218,30 +260,9 @@ def parse_statute_document(cleaned_doc: Dict[str, Any], source_meta: Dict[str, A
                 else:
                     heading = f"Section {sec_num}"
 
-        start_page = get_page_for_pos(m.start())
-        end_page = get_page_for_pos(end_idx)
-        chapter_name = get_chapter_for_pos(m.start())
+        is_repealed = bool(re.search(r'\[Rep\.|\[Repealed|Omitted by', body_text[:100], re.IGNORECASE))
 
-        punishment = extract_punishment_clause(body_text)
-        subsections, clauses = extract_subsections_and_clauses(body_text)
-
-        # Cross-mapping check
-        cross_mapped = CROSS_MAPPINGS.get(act_short_code, {}).get(sec_num, None)
-
-        char_len = len(body_text)
-        if char_len < 15:
-            incomplete_count += 1
-            review_flag = True
-        else:
-            successfully_parsed += 1
-            review_flag = False
-
-        if not raw_heading and sec_num not in ("1", "2"):
-            requires_review += 1
-
-        seen_sections.add(sec_num)
-
-        parsed_sections.append({
+        cand = {
             "sourceId": source_id,
             "actName": act_name,
             "actShortCode": act_short_code,
@@ -249,18 +270,77 @@ def parse_statute_document(cleaned_doc: Dict[str, Any], source_meta: Dict[str, A
             "provisionTitle": heading,
             "provisionText": body_text,
             "chapter": chapter_name,
+            "startPage": start_page,
+            "endPage": end_page,
+            "charLength": len(body_text),
+            "isRepealed": is_repealed,
+        }
+
+        if sec_num not in candidates_by_num:
+            candidates_by_num[sec_num] = []
+        candidates_by_num[sec_num].append(cand)
+
+    # Second pass: select the canonical provision candidate per section number
+    successfully_parsed = 0
+    requires_review = 0
+    incomplete_count = 0
+
+    for sec_num, cands in candidates_by_num.items():
+        # Prefer the candidate with substantive body text
+        best = max(cands, key=lambda c: c["charLength"])
+
+        # If best still has a generic heading, check if another candidate had a meaningful heading
+        if best["provisionTitle"] == f"Section {sec_num}":
+            for c in cands:
+                if c["provisionTitle"] != f"Section {sec_num}":
+                    best["provisionTitle"] = c["provisionTitle"]
+                    break
+
+        body_text = best["provisionText"]
+        char_len = best["charLength"]
+        punishment = extract_punishment_clause(body_text)
+        subsections, clauses = extract_subsections_and_clauses(body_text)
+        cross_mapped = CROSS_MAPPINGS.get(act_short_code, {}).get(sec_num, None)
+
+        if char_len < 15 and not best["isRepealed"]:
+            incomplete_count += 1
+            review_flag = True
+        else:
+            successfully_parsed += 1
+            review_flag = False
+
+        if not best["provisionTitle"] or best["provisionTitle"] == f"Section {sec_num}":
+            if sec_num not in ("1", "2"):
+                requires_review += 1
+
+        parsed_sections.append({
+            "sourceId": source_id,
+            "actName": act_name,
+            "actShortCode": act_short_code,
+            "sectionNumber": sec_num,
+            "provisionTitle": best["provisionTitle"],
+            "provisionText": body_text,
+            "chapter": best["chapter"],
             "punishmentDetails": punishment,
             "subsections": subsections,
             "clauses": clauses,
-            "startPage": start_page,
-            "endPage": end_page,
+            "startPage": best["startPage"],
+            "endPage": best["endPage"],
             "charLength": char_len,
             "effectiveFrom": effective_from,
             "effectiveTo": effective_to,
             "isCurrent": is_current,
             "crossMappedProvision": cross_mapped,
             "requiresManualReview": review_flag,
+            "isRepealed": best["isRepealed"],
         })
+
+    # Sort parsed sections by numeric section key where possible
+    def sort_key(s):
+        num_part = re.match(r'(\d+)', s["sectionNumber"])
+        return int(num_part.group(1)) if num_part else 999999
+
+    parsed_sections.sort(key=sort_key)
 
     return {
         "sourceId": source_id,

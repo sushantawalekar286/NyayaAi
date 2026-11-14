@@ -1,10 +1,10 @@
 {
   "executionMode": "live",
-  "timestamp": "2026-11-14T05:05:16Z",
-  "durationSeconds": 57.06,
+  "timestamp": "2026-11-14T16:15:42Z",
+  "durationSeconds": 53.08,
   "totalSourcesProcessed": 7,
-  "totalSectionsExtracted": 1927,
-  "totalChunksGenerated": 2481,
+  "totalSectionsExtracted": 2529,
+  "totalChunksGenerated": 3704,
   "totalCharactersProcessed": 3767260,
   "results": [
     {
@@ -13,11 +13,11 @@
       "status": "success",
       "pageCount": 402,
       "isScanned": false,
-      "sectionsDetected": 165,
-      "sectionsParsed": 56,
-      "requiresManualReview": 13,
-      "incompleteSections": 109,
-      "chunksGenerated": 122
+      "sectionsDetected": 1568,
+      "sectionsParsed": 453,
+      "requiresManualReview": 0,
+      "incompleteSections": 3,
+      "chunksGenerated": 573
     },
     {
       "sourceId": "src_bns_2023",
@@ -26,9 +26,9 @@
       "pageCount": 112,
       "isScanned": false,
       "sectionsDetected": 355,
-      "sectionsParsed": 354,
+      "sectionsParsed": 351,
       "requiresManualReview": 0,
-      "incompleteSections": 1,
+      "incompleteSections": 0,
       "chunksGenerated": 468
     },
     {
@@ -38,10 +38,10 @@
       "pageCount": 249,
       "isScanned": false,
       "sectionsDetected": 487,
-      "sectionsParsed": 487,
+      "sectionsParsed": 484,
       "requiresManualReview": 302,
       "incompleteSections": 0,
-      "chunksGenerated": 915
+      "chunksGenerated": 905
     },
     {
       "sourceId": "src_bsa_2023",
@@ -50,7 +50,7 @@
       "pageCount": 47,
       "isScanned": false,
       "sectionsDetected": 160,
-      "sectionsParsed": 156,
+      "sectionsParsed": 155,
       "requiresManualReview": 26,
       "incompleteSections": 4,
       "chunksGenerated": 225
@@ -62,10 +62,10 @@
       "pageCount": 205,
       "isScanned": false,
       "sectionsDetected": 1170,
-      "sectionsParsed": 722,
+      "sectionsParsed": 486,
       "requiresManualReview": 0,
-      "incompleteSections": 334,
-      "chunksGenerated": 550
+      "incompleteSections": 0,
+      "chunksGenerated": 552
     },
     {
       "sourceId": "src_crpc_1973",
@@ -73,11 +73,11 @@
       "status": "success",
       "pageCount": 368,
       "isScanned": false,
-      "sectionsDetected": 54,
-      "sectionsParsed": 50,
-      "requiresManualReview": 0,
-      "incompleteSections": 4,
-      "chunksGenerated": 47
+      "sectionsDetected": 963,
+      "sectionsParsed": 498,
+      "requiresManualReview": 1,
+      "incompleteSections": 0,
+      "chunksGenerated": 827
     },
     {
       "sourceId": "src_cp_act_2019",

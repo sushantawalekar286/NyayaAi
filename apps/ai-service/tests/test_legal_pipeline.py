@@ -97,6 +97,50 @@ class TestLegalPipeline(unittest.TestCase):
             ensure_qdrant_collections()
         self.assertIn("Vector ingestion blocked", str(ctx.exception))
 
+    def test_cross_mapping_verification_status(self):
+        from app.services.statute_parser import CROSS_MAPPINGS
+        # BNS <-> IPC must be verified since both PDFs exist
+        bns_map = CROSS_MAPPINGS["BNS"]["103"]
+        self.assertEqual(bns_map["status"], "verified")
+        self.assertTrue(bns_map["verifiedAgainstSource"])
+
+        # BSA <-> IEA must be pending_verification since Indian Evidence Act 1872 PDF is missing
+        bsa_map = CROSS_MAPPINGS["BSA"]["63"]
+        self.assertEqual(bsa_map["status"], "pending_verification")
+        self.assertFalse(bsa_map["verifiedAgainstSource"])
+        self.assertIn("Pending verification", bsa_map["note"])
+
+    def test_crpc_and_constitution_chunk_coverage(self):
+        import json
+        crpc_chunks_file = "data/legal-corpus/processed/chunks/src_crpc_1973_chunks.json"
+        coi_chunks_file = "data/legal-corpus/processed/chunks/src_constitution_india_chunks.json"
+
+        if os.path.exists(crpc_chunks_file):
+            with open(crpc_chunks_file, "r", encoding="utf-8") as f:
+                crpc_data = json.load(f)
+            # Must have comprehensive chunk coverage (> 400 chunks)
+            self.assertGreater(crpc_data["total_chunks"], 400)
+            sections = {c["section_number"] for c in crpc_data["chunks"]}
+            self.assertIn("1", sections)
+            self.assertIn("2", sections)
+            self.assertIn("154", sections)
+            self.assertIn("167", sections)
+            self.assertIn("438", sections)
+            self.assertIn("482", sections)
+
+        if os.path.exists(coi_chunks_file):
+            with open(coi_chunks_file, "r", encoding="utf-8") as f:
+                coi_data = json.load(f)
+            self.assertGreater(coi_data["total_chunks"], 400)
+            articles = {c["section_number"] for c in coi_data["chunks"]}
+            self.assertIn("1", articles)
+            self.assertIn("14", articles)
+            self.assertIn("19", articles)
+            self.assertIn("21", articles)
+            self.assertIn("32", articles)
+            self.assertIn("226", articles)
+
+
 
 if __name__ == "__main__":
     unittest.main()

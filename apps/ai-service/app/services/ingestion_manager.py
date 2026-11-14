@@ -138,3 +138,23 @@ def run_ingestion_pipeline(
             json.dump(meta_data, mf, indent=2, ensure_ascii=False)
 
     return report
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Legal Corpus Ingestion Pipeline")
+    parser.add_argument("--all", action="store_true", help="Process all legal sources in catalog")
+    parser.add_argument("--dry-run", action="store_true", help="Execute without modifying files on disk")
+    parser.add_argument("--source-id", type=str, help="Process a single source ID")
+
+    args = parser.parse_args()
+
+    target_ids = [args.source_id] if args.source_id else None
+    print(f"Starting Ingestion Pipeline (dry_run={args.dry_run}, target_ids={target_ids})...")
+    summary = run_ingestion_pipeline(source_ids=target_ids, dry_run=args.dry_run)
+    print(f"Ingestion completed in {summary.get('durationSeconds')}s.")
+    print(f"Total Sources: {summary.get('totalSourcesProcessed')}")
+    print(f"Total Sections Extracted: {summary.get('totalSectionsExtracted')}")
+    print(f"Total Chunks Generated: {summary.get('totalChunksGenerated')}")
+

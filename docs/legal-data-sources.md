@@ -12,18 +12,18 @@ The following 7 official legal PDF documents were identified in the repository r
 
 | Source ID | Document Title | Act Name | Short Code | Category | Path in Corpus | Pages | Sections Extracted | Chunks Generated | Enactment / Effective Date |
 |---|---|---|---|---|---|---|---|---|---|
-| `src_constitution_india` | The Constitution of India | Constitution of India | `COI` | `constitution` | `data/legal-corpus/raw/constitution/Constitution_of_India.pdf` | 402 | 111 | 122 | 1950-01-26 (Active) |
+| `src_constitution_india` | The Constitution of India | Constitution of India | `COI` | `constitution` | `data/legal-corpus/raw/constitution/Constitution_of_India.pdf` | 402 | 456 | 573 | 1950-01-26 (Active) |
 | `src_bns_2023` | The Bharatiya Nyaya Sanhita, 2023 (Act No. 45 of 2023) | Bharatiya Nyaya Sanhita, 2023 | `BNS` | `current-criminal-laws` | `data/legal-corpus/raw/current-criminal-laws/BNS_2023.pdf` | 112 | 351 | 468 | 2024-07-01 (Active) |
-| `src_bnss_2023` | The Bharatiya Nagarik Suraksha Sanhita, 2023 (Act No. 46 of 2023) | Bharatiya Nagarik Suraksha Sanhita, 2023 | `BNSS` | `current-criminal-laws` | `data/legal-corpus/raw/current-criminal-laws/BNSS_2023.pdf` | 249 | 484 | 915 | 2024-07-01 (Active) |
+| `src_bnss_2023` | The Bharatiya Nagarik Suraksha Sanhita, 2023 (Act No. 46 of 2023) | Bharatiya Nagarik Suraksha Sanhita, 2023 | `BNSS` | `current-criminal-laws` | `data/legal-corpus/raw/current-criminal-laws/BNSS_2023.pdf` | 249 | 484 | 905 | 2024-07-01 (Active) |
 | `src_bsa_2023` | The Bharatiya Sakshya Adhiniyam, 2023 (Act No. 47 of 2023) | Bharatiya Sakshya Adhiniyam, 2023 | `BSA` | `current-criminal-laws` | `data/legal-corpus/raw/current-criminal-laws/BSA_2023.pdf` | 47 | 159 | 225 | 2024-07-01 (Active) |
-| `src_ipc_1860` | The Indian Penal Code, 1860 (Act No. 45 of 1860) | Indian Penal Code, 1860 | `IPC` | `historical-criminal-laws` | `data/legal-corpus/raw/historical-criminal-laws/IPC1860.pdf` | 205 | 486 | 550 | 1862-01-01 to 2024-06-30 |
-| `src_crpc_1973` | The Code of Criminal Procedure, 1973 (Act No. 2 of 1974) | Code of Criminal Procedure, 1973 | `CRPC` | `historical-criminal-laws` | `data/legal-corpus/raw/historical-criminal-laws/ccp1973.pdf` | 368 | 44 | 47 | 1974-04-01 to 2024-06-30 |
+| `src_ipc_1860` | The Indian Penal Code, 1860 (Act No. 45 of 1860) | Indian Penal Code, 1860 | `IPC` | `historical-criminal-laws` | `data/legal-corpus/raw/historical-criminal-laws/IPC1860.pdf` | 205 | 486 | 552 | 1862-01-01 to 2024-06-30 |
+| `src_crpc_1973` | The Code of Criminal Procedure, 1973 (Act No. 2 of 1974) | Code of Criminal Procedure, 1973 | `CRPC` | `historical-criminal-laws` | `data/legal-corpus/raw/historical-criminal-laws/ccp1973.pdf` | 368 | 498 | 827 | 1974-04-01 to 2024-06-30 |
 | `src_cp_act_2019` | The Consumer Protection Act, 2019 (Act No. 35 of 2019) | Consumer Protection Act, 2019 | `CPA` | `civil-laws` | `data/legal-corpus/raw/civil-laws/CP Act 2019_1732700731.pdf` | 40 | 102 | 154 | 2020-07-20 (Active) |
 
 **Totals**:
 - **Total Physical Pages Processed**: 1,423 pages
-- **Total Statutory Sections Parsed & Synced**: 1,737 provisions
-- **Total Text Chunks Generated**: 2,481 chunks
+- **Total Statutory Sections Parsed & Synced**: 2,536 provisions
+- **Total Text Chunks Generated**: 3,704 chunks
 - **Total Characters Processed**: 3,767,260 characters
 
 ---
@@ -58,12 +58,15 @@ The pipeline enforces temporal distinction between colonial and modern laws:
 2. **Historical Codes (`effectiveTo: 2024-06-30`, `isCurrent: false`)**:
    - `IPC` (Indian Penal Code, 1860)
    - `CRPC` (Code of Criminal Procedure, 1973)
-3. **Cross-Mapping Registry**:
-   - BNS 103 (Murder) ↔ IPC 302
-   - BNS 316 (Criminal breach of trust) ↔ IPC 405 / 406
-   - BNS 318 (Cheating) ↔ IPC 415 / 420
-   - BNSS 35 (Notice of appearance) ↔ CrPC 41A
-   - BNSS 482 (Anticipatory bail) ↔ CrPC 438
-   - BNSS 483 (Special bail powers) ↔ CrPC 439
-   - BNSS 528 (Inherent powers of High Court) ↔ CrPC 482
-   - BSA 63 (Admissibility of electronic records) ↔ IEA 65B
+3. **Cross-Mapping Registry & Verification Status**:
+   - `BNS 103` (Murder) ↔ `IPC 302` [**VERIFIED**: Both source PDFs present]
+   - `BNS 316` (Criminal breach of trust) ↔ `IPC 406` [**VERIFIED**: Both source PDFs present]
+   - `BNS 318` (Cheating) ↔ `IPC 420` [**VERIFIED**: Both source PDFs present]
+   - `BNSS 187` (Remand) ↔ `CrPC 167` [**VERIFIED**: Both source PDFs present]
+   - `BNSS 482` (Anticipatory bail) ↔ `CrPC 438` [**VERIFIED**: Both source PDFs present]
+   - `BNSS 483` (Special bail powers) ↔ `CrPC 439` [**VERIFIED**: Both source PDFs present]
+   - `BNSS 528` (Inherent powers of High Court) ↔ `CrPC 482` [**VERIFIED**: Both source PDFs present]
+   - `BNSS 35` (Notice of appearance) ↔ `CrPC 41A` [**PENDING VERIFICATION**: CrPC 41A introduced by 2008 Amendment Act (Act 5 of 2009); not in present 1974 PDF edition]
+   - `BNSS 479` (Undertrial detention maximum period) ↔ `CrPC 436A` [**PENDING VERIFICATION**: CrPC 436A introduced by Act 25 of 2005; present only in late appendix in 1974 edition]
+   - `BSA 61` (Secondary evidence) ↔ `IEA 63` [**PENDING VERIFICATION**: Indian Evidence Act, 1872 PDF is missing from raw corpus]
+   - `BSA 63` (Electronic records admissibility) ↔ `IEA 65B` [**PENDING VERIFICATION**: Indian Evidence Act, 1872 PDF is missing from raw corpus]

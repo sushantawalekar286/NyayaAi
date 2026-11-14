@@ -2,7 +2,7 @@
   "source_id": "src_bsa_2023",
   "act_name": "Bharatiya Sakshya Adhiniyam, 2023",
   "act_short_code": "BSA",
-  "total_provisions": 160,
+  "total_provisions": 159,
   "total_chunks": 225,
   "chunks": [
     {
@@ -1429,7 +1429,10 @@
       "total_chunks_for_section": 1,
       "cross_mapped_provision": {
         "actName": "Indian Evidence Act, 1872",
-        "sectionNumber": "63"
+        "sectionNumber": "63",
+        "status": "pending_verification",
+        "verifiedAgainstSource": false,
+        "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
       }
     },
     {
@@ -1464,7 +1467,10 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Evidence Act, 1872",
-        "sectionNumber": "65B"
+        "sectionNumber": "65B",
+        "status": "pending_verification",
+        "verifiedAgainstSource": false,
+        "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
       }
     },
     {
@@ -1483,7 +1489,10 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Evidence Act, 1872",
-        "sectionNumber": "65B"
+        "sectionNumber": "65B",
+        "status": "pending_verification",
+        "verifiedAgainstSource": false,
+        "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
       }
     },
     {
@@ -1502,7 +1511,10 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Evidence Act, 1872",
-        "sectionNumber": "65B"
+        "sectionNumber": "65B",
+        "status": "pending_verification",
+        "verifiedAgainstSource": false,
+        "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
       }
     },
     {
@@ -1521,7 +1533,10 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Evidence Act, 1872",
-        "sectionNumber": "65B"
+        "sectionNumber": "65B",
+        "status": "pending_verification",
+        "verifiedAgainstSource": false,
+        "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
       }
     },
     {
@@ -1540,7 +1555,10 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Evidence Act, 1872",
-        "sectionNumber": "65B"
+        "sectionNumber": "65B",
+        "status": "pending_verification",
+        "verifiedAgainstSource": false,
+        "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
       }
     },
     {
@@ -1559,7 +1577,10 @@
       "total_chunks_for_section": 6,
       "cross_mapped_provision": {
         "actName": "Indian Evidence Act, 1872",
-        "sectionNumber": "65B"
+        "sectionNumber": "65B",
+        "status": "pending_verification",
+        "verifiedAgainstSource": false,
+        "note": "Pending verification: Indian Evidence Act, 1872 PDF is not present in raw corpus"
       }
     },
     {

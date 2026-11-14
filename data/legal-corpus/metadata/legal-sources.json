@@ -20,7 +20,7 @@
       "effectiveTo": null,
       "verificationStatus": "verified",
       "ingestionStatus": "chunked",
-      "totalChunks": 122
+      "totalChunks": 573
     },
     {
       "sourceId": "src_bns_2023",
@@ -64,7 +64,7 @@
       "effectiveTo": null,
       "verificationStatus": "verified",
       "ingestionStatus": "chunked",
-      "totalChunks": 915
+      "totalChunks": 905
     },
     {
       "sourceId": "src_bsa_2023",
@@ -108,7 +108,7 @@
       "effectiveTo": "2024-06-30",
       "verificationStatus": "verified",
       "ingestionStatus": "chunked",
-      "totalChunks": 550
+      "totalChunks": 552
     },
     {
       "sourceId": "src_crpc_1973",
@@ -130,7 +130,7 @@
       "effectiveTo": "2024-06-30",
       "verificationStatus": "verified",
       "ingestionStatus": "chunked",
-      "totalChunks": 47
+      "totalChunks": 827
     },
     {
       "sourceId": "src_cp_act_2019",
@@ -155,5 +155,63 @@
       "totalChunks": 154
     }
   ],
-  "totalCount": 7
+  "totalCount": 7,
+  "pendingSources": [
+    {
+      "sourceId": "pending_iea_1872",
+      "actName": "Indian Evidence Act, 1872",
+      "status": "pending_source",
+      "category": "historical-criminal-laws",
+      "reason": "Pre-July 1, 2024 evidentiary statute required to complete full historical cross-mappings with BSA 2023"
+    },
+    {
+      "sourceId": "pending_cpc_1908",
+      "actName": "Code of Civil Procedure, 1908",
+      "status": "pending_source",
+      "category": "civil-laws",
+      "reason": "Primary civil procedure code governing civil suits, appeals, and execution petitions"
+    },
+    {
+      "sourceId": "pending_ica_1872",
+      "actName": "Indian Contract Act, 1872",
+      "status": "pending_source",
+      "category": "civil-laws",
+      "reason": "Core substantive commercial law governing contracts, agreements, indemnity, and guarantee"
+    },
+    {
+      "sourceId": "pending_sra_1963",
+      "actName": "Specific Relief Act, 1963",
+      "status": "pending_source",
+      "category": "civil-laws",
+      "reason": "Civil remedies, specific performance, and injunction relief code"
+    },
+    {
+      "sourceId": "pending_limitation_1963",
+      "actName": "Limitation Act, 1963",
+      "status": "pending_source",
+      "category": "civil-laws",
+      "reason": "Statutory filing limitation schedules for suits, appeals, and review applications"
+    },
+    {
+      "sourceId": "pending_it_act_2000",
+      "actName": "Information Technology Act, 2000",
+      "status": "pending_source",
+      "category": "civil-laws",
+      "reason": "Digital certificates, electronic signatures, and cyber regulations"
+    },
+    {
+      "sourceId": "pending_sc_judgments",
+      "actName": "Supreme Court Precedent Repository",
+      "status": "pending_source",
+      "category": "supreme-court-judgments",
+      "reason": "Full-text landmark judgments and Constitution Bench rulings"
+    },
+    {
+      "sourceId": "pending_hc_judgments",
+      "actName": "High Court Precedent Repository",
+      "status": "pending_source",
+      "category": "high-court-judgments",
+      "reason": "Appellate High Court jurisprudence across state benches"
+    }
+  ]
 }
