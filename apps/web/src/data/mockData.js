@@ -1,0 +1,790 @@
+/**
+ * NyayaAI Realistic Indian Legal Intelligence Demonstration Data
+ */
+
+export const MOCK_USER = {
+  id: 'usr_001',
+  name: 'Adv. Rajeshwar Sharma',
+  email: 'r.sharma@delhibar.org.in',
+  role: 'Lawyer', // 'Citizen' | 'Law Student' | 'Lawyer'
+  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=250',
+  enrollmentNumber: 'D/1482/2016 (Bar Council of Delhi)',
+  courtAffiliation: 'High Court of Delhi & Supreme Court of India',
+  phone: '+91 98112 43210',
+  preferredLanguage: 'English',
+  joinedDate: 'January 2024',
+};
+
+export const MOCK_STATS = {
+  totalConversations: 84,
+  documentsAnalyzed: 29,
+  casesResearched: 142,
+  savedReferences: 56,
+  activeWorkspaces: 7,
+  draftsGenerated: 19,
+};
+
+export const MOCK_QUICK_ACTIONS = [
+  {
+    id: 'chat',
+    title: 'Ask Legal AI',
+    description: 'Instant answers on BNS, IPC, CrPC, and Indian constitutional law.',
+    icon: 'MessageSquare',
+    href: '/chat',
+    tag: 'Interactive',
+    color: 'emerald',
+  },
+  {
+    id: 'research',
+    title: 'Research a Case',
+    description: 'Search 2.5M+ judgments across Supreme Court & High Courts.',
+    icon: 'BookOpen',
+    href: '/research',
+    tag: 'Precedents',
+    color: 'blue',
+  },
+  {
+    id: 'documents',
+    title: 'Analyze a Document',
+    description: 'Extract parties, clauses, liabilities, and legal risk points.',
+    icon: 'FileText',
+    href: '/documents',
+    tag: 'Upload',
+    color: 'indigo',
+  },
+  {
+    id: 'drafting',
+    title: 'Legal Drafting',
+    description: 'Draft legal notices, bail applications, affidavits & complaints.',
+    icon: 'Edit3',
+    href: '/drafting',
+    tag: 'Templates',
+    color: 'amber',
+  },
+  {
+    id: 'cases',
+    title: 'Case Workspace',
+    description: 'Organize pleadings, evidence, timelines, and strategy.',
+    icon: 'Briefcase',
+    href: '/cases',
+    tag: 'Matter Mgmt',
+    color: 'purple',
+  },
+  {
+    id: 'courtroom',
+    title: 'Virtual Courtroom',
+    description: 'Practice courtroom oral arguments before simulated AI benches.',
+    icon: 'Scale',
+    href: '/courtroom',
+    tag: 'Simulation',
+    color: 'rose',
+  },
+];
+
+export const MOCK_RECENT_ACTIVITIES = [
+  {
+    id: 'act_1',
+    type: 'chat',
+    title: 'BNS Section 103 vs IPC Section 302 Analysis',
+    subtitle: 'Murder provisions, grading of culpability & penalties compared',
+    timestamp: '25 mins ago',
+    icon: 'MessageSquare',
+    badge: 'Criminal Law',
+  },
+  {
+    id: 'act_2',
+    type: 'research',
+    title: 'K.S. Puttaswamy v. Union of India (2017) 10 SCC 1',
+    subtitle: 'Cited in upcoming writ petition on digital surveillance',
+    timestamp: '2 hours ago',
+    icon: 'BookOpen',
+    badge: 'Supreme Court',
+  },
+  {
+    id: 'act_3',
+    type: 'documents',
+    title: 'Commercial_Lease_Agreement_Sector62_Noida.pdf',
+    subtitle: '18 pages parsed • 4 high-risk indemnity clauses identified',
+    timestamp: 'Yesterday',
+    icon: 'FileText',
+    badge: 'Contract Law',
+  },
+  {
+    id: 'act_4',
+    type: 'cases',
+    title: 'Sharma Infratech v. National Highway Authority',
+    subtitle: 'Arbitration timeline updated with Section 34 petition draft',
+    timestamp: '2 days ago',
+    icon: 'Briefcase',
+    badge: 'In Hearing',
+  },
+];
+
+export const MOCK_SAMPLE_PROMPTS = [
+  {
+    title: 'BNS vs IPC Transition',
+    query: 'Explain the key differences between Bharatiya Nyaya Sanhita (BNS) and the Indian Penal Code (IPC) for criminal offenses.',
+  },
+  {
+    title: 'Arrest & Bail Rights',
+    query: 'What are the procedural rights of an accused person upon arrest under BNSS and Article 22 of the Constitution?',
+  },
+  {
+    title: 'Section 103 of BNS',
+    query: 'What does Section 103 of Bharatiya Nyaya Sanhita prescribe and how does it compare to Section 302 of IPC?',
+  },
+  {
+    title: 'Supreme Court Bail Precedents',
+    query: 'Summarize the landmark Supreme Court ruling in Satender Kumar Antil v. CBI regarding bail guidelines.',
+  },
+];
+
+export const MOCK_CHAT_CONVERSATIONS = [
+  {
+    id: 'conv_1',
+    title: 'BNS Section 103 vs IPC Section 302',
+    date: 'Today',
+    messages: [
+      {
+        id: 'msg_1',
+        sender: 'user',
+        text: 'Can you explain Section 103 of the Bharatiya Nyaya Sanhita (BNS) and compare it with Section 302 of the IPC?',
+        timestamp: '10:30 AM',
+      },
+      {
+        id: 'msg_2',
+        sender: 'ai',
+        text: 'Section 103 of the **Bharatiya Nyaya Sanhita, 2023 (BNS)** replaces **Section 302 of the Indian Penal Code, 1860 (IPC)** as the substantive penal provision defining punishment for murder.',
+        keyPoints: [
+          'Section 103(1) of BNS retains the classic punishment for murder: death or imprisonment for life, alongside fine liability.',
+          'Section 103(2) of BNS introduces a landmark provision addressing mob lynching and hate crime killings: where 5 or more persons act in concert on grounds of race, caste, community, sex, place of birth, language, or religion.',
+          'Under Section 103(2), the punishment is explicitly death or life imprisonment, ensuring parity with premeditated individual murder.',
+        ],
+        relevantSections: [
+          { act: 'BNS 2023', section: 'Section 103(1)', description: 'Punishment for murder (General)' },
+          { act: 'BNS 2023', section: 'Section 103(2)', description: 'Murder by mob or group on discriminatory grounds' },
+          { act: 'IPC 1860', section: 'Section 302', description: 'Punishment for murder (Former provision)' },
+          { act: 'BNSS 2023', section: 'Section 187', description: 'Police custody & procedure upon arrest' },
+        ],
+        citations: [
+          {
+            title: 'Tehseen S. Poonawalla v. Union of India (2018) 9 SCC 501',
+            court: 'Supreme Court of India',
+            summary: 'Laid down comprehensive preventive, remedial, and punitive guidelines against mob lynching and vigilantism.',
+          },
+          {
+            title: 'Bachan Singh v. State of Punjab (1980) 2 SCC 684',
+            court: 'Supreme Court of India',
+            summary: 'Established the "rarest of rare cases" doctrine for awarding capital punishment.',
+          },
+        ],
+        disclaimer: 'This intelligence analysis is provided for legal research and educational reference. It does not constitute formal legal counsel.',
+        timestamp: '10:31 AM',
+      },
+    ],
+  },
+  {
+    id: 'conv_2',
+    title: 'Arrest & Remand Procedure under BNSS',
+    date: 'Yesterday',
+    messages: [
+      {
+        id: 'msg_3',
+        sender: 'user',
+        text: 'What are the procedural safeguards under Section 35 of BNSS for arrests punishable with less than 7 years imprisonment?',
+        timestamp: '03:15 PM',
+      },
+      {
+        id: 'msg_4',
+        sender: 'ai',
+        text: 'Section 35 of the **Bharatiya Nagarik Suraksha Sanhita, 2023 (BNSS)** corresponds to former **Section 41 and 41A of the CrPC**, incorporating the strict arrest safeguards articulated by the Supreme Court in *Arnesh Kumar v. State of Bihar*.',
+        keyPoints: [
+          'Mandatory Notice of Appearance: For offenses punishable with imprisonment up to 7 years, arrest is not automatic. The police officer must issue a notice of appearance unless specific statutory conditions justifying arrest are recorded in writing.',
+          'Recording of reasons: The investigating officer must specify written grounds explaining why arrest is necessary (e.g., to prevent further offenses or tampering with evidence).',
+          'Prior sanction requirement: For senior citizens above 60 years or infirm individuals accused of offenses punishable with less than 3 years, prior permission from a Deputy Superintendent of Police (DSP) is required.',
+        ],
+        relevantSections: [
+          { act: 'BNSS 2023', section: 'Section 35', description: 'When police may arrest without warrant' },
+          { act: 'Constitution of India', section: 'Article 22(1)', description: 'Right to be informed of grounds of arrest & consult legal practitioner' },
+          { act: 'CrPC 1973', section: 'Section 41A', description: 'Notice of appearance before police officer (Former)' },
+        ],
+        citations: [
+          {
+            title: 'Arnesh Kumar v. State of Bihar (2014) 8 SCC 273',
+            court: 'Supreme Court of India',
+            summary: 'Mandated strict compliance with notice of appearance before arrest in offenses punishable with up to 7 years.',
+          },
+          {
+            title: 'Satender Kumar Antil v. CBI (2022) 10 SCC 51',
+            court: 'Supreme Court of India',
+            summary: 'Detailed categorization of offenses and guidelines on bail and non-custodial investigation.',
+          },
+        ],
+        disclaimer: 'Informational analysis based on BNSS provisions and judicial precedents.',
+        timestamp: '03:16 PM',
+      },
+    ],
+  },
+  {
+    id: 'conv_3',
+    title: 'Consumer Complaint under CPA 2019',
+    date: '3 days ago',
+    messages: [
+      {
+        id: 'msg_5',
+        sender: 'user',
+        text: 'What is the pecuniary jurisdiction of District Consumer Disputes Redressal Commission under Consumer Protection Act 2019?',
+        timestamp: '11:00 AM',
+      },
+      {
+        id: 'msg_6',
+        sender: 'ai',
+        text: 'Under the Consumer Protection Act, 2019, read with the Consumer Protection (Jurisdiction of the District Commission, State Commission and National Commission) Rules, 2021:',
+        keyPoints: [
+          'District Commission: Claims where the value of goods or services paid does not exceed ₹50 Lakhs.',
+          'State Commission: Claims where the value exceeds ₹50 Lakhs but does not exceed ₹2 Crores.',
+          'National Commission (NCDRC): Claims where the value exceeds ₹2 Crores.',
+          'Important Change: Under CPA 2019, jurisdiction is determined by the consideration paid, rather than the total claim amount.',
+        ],
+        relevantSections: [
+          { act: 'Consumer Protection Act 2019', section: 'Section 34', description: 'Jurisdiction of District Commission' },
+          { act: 'Consumer Protection Act 2019', section: 'Section 35', description: 'Manner in which complaint shall be made' },
+        ],
+        citations: [
+          {
+            title: 'Neena Aneja v. JKG Construction Pvt Ltd (2022) 2 SCC 161',
+            court: 'Supreme Court of India',
+            summary: 'Clarified retrospective vs prospective application of CPA 2019 pecuniary jurisdiction on pending cases.',
+          },
+        ],
+        disclaimer: 'Pecuniary limits reflect the Central Government notification of December 2021.',
+        timestamp: '11:01 AM',
+      },
+    ],
+  },
+];
+
+export const MOCK_JUDGMENTS = [
+  {
+    id: 'judg_001',
+    caseName: 'Justice K.S. Puttaswamy (Retd.) & Anr. v. Union of India & Ors.',
+    citation: '(2017) 10 SCC 1',
+    court: 'Supreme Court of India',
+    bench: '9-Judge Constitutional Bench (CJI J.S. Khehar, J. Chelameswar, S.A. Bobde, R.K. Agrawal, R.F. Nariman, A.M. Sapre, D.Y. Chandrachud, S.K. Kaul, S.A. Nazeer)',
+    judgmentDate: '24 August 2017',
+    decisionOutcome: 'Unanimous (9:0) - Right to Privacy declared a Fundamental Right',
+    provisions: ['Constitution of India: Article 21', 'Article 14', 'Article 19', 'Article 32'],
+    summary: 'A nine-judge bench unanimously affirmed that the Right to Privacy is a protected fundamental right intrinsic to life and personal liberty guaranteed under Article 21, and forms part of the freedoms guaranteed by Part III of the Constitution.',
+    facts: 'The validity of the Aadhaar biometric identification scheme was challenged on the threshold issue of whether the Indian Constitution recognizes a fundamental right to privacy in light of earlier conflicting decisions in M.P. Sharma (1954) and Kharak Singh (1962).',
+    issues: [
+      'Whether there is a constitutionally protected Fundamental Right to Privacy under Part III of the Constitution?',
+      'Whether the decisions in M.P. Sharma (8 judges) and Kharak Singh (6 judges) correctly held that privacy is not a fundamental right?',
+    ],
+    courtReasoning: 'Privacy postulates the preservation of personal intimacies, the sanctity of family life, marriage, procreation, the home, and sexual orientation. Privacy is not lost when an individual enters public spaces. State interference must satisfy the three-fold test of legality, legitimate state aim, and proportionality.',
+    relevantParagraphs: [
+      'Para 298: "The right of privacy is a fundamental right. It is a right which protects the inner sphere of the individual from interference by both State and non-State actors and has its informational aspects."',
+      'Para 310: "An invasion of life or personal liberty must meet the three-fold requirement of (i) legality, which postulates the existence of law; (ii) need, defined in terms of a legitimate state aim; and (iii) proportionality which ensures a rational nexus between the objects and the means adopted."',
+    ],
+    source: 'Supreme Court of India Official Judgments Portal (Neutral Citation: 2017 INSC 644)',
+    tags: ['Privacy', 'Constitutional Law', 'Fundamental Rights', 'Article 21', 'Proportionality'],
+    saved: true,
+  },
+  {
+    id: 'judg_002',
+    caseName: 'Satender Kumar Antil v. Central Bureau of Investigation & Anr.',
+    citation: '(2022) 10 SCC 51',
+    court: 'Supreme Court of India',
+    bench: 'Division Bench (S.K. Kaul, M.M. Sundresh, JJ.)',
+    judgmentDate: '11 July 2022',
+    decisionOutcome: 'Directions Issued on Strict Bail Compliance & Non-Arrest Policy',
+    provisions: ['CrPC 1973: Section 41', 'Section 41A', 'Section 88', 'Section 170', 'Section 437', 'Section 439'],
+    summary: 'The Supreme Court issued comprehensive nationwide guidelines categorizing offenses into Category A, B, C, and D to streamline bail procedures, curb unnecessary arrests, and prevent overcrowded prisons.',
+    facts: 'A continuous stream of appeals reached the apex court where trial courts and High Courts routinely insisted on custodial detention or rejected bail mechanically even when investigators did not arrest the accused during investigation.',
+    issues: [
+      'Whether bail should be granted routinely when the accused was not arrested during investigation and cooperated throughout?',
+      'What procedure must courts follow under Sections 41, 41A, and 88 of CrPC?',
+    ],
+    courtReasoning: 'Courts must not insist on arresting an accused when charge-sheet is filed if the accused cooperated during investigation. Liberty is the rule and jail is an exception. Non-compliance with Section 41 and 41A entitles the accused to bail.',
+    relevantParagraphs: [
+      'Para 100: "Consequences of non-compliance of Section 41 and 41A CrPC shall certainly inure to the benefit of the person suspected of the offense, entitling them to grant of bail."',
+      'Para 73: "The rate of conviction in criminal cases in India is abysmal. Overcrowding of jails by undertrials is largely attributable to arbitrary arrests."',
+    ],
+    source: 'Supreme Court of India (Neutral Citation: 2022 INSC 690)',
+    tags: ['Bail', 'Criminal Procedure', 'Arrest Guidelines', 'Section 41A', 'Undertrials'],
+    saved: true,
+  },
+  {
+    id: 'judg_003',
+    caseName: 'Navtej Singh Johar & Ors. v. Union of India & Ors.',
+    citation: '(2018) 10 SCC 1',
+    court: 'Supreme Court of India',
+    bench: '5-Judge Constitutional Bench (CJI Dipak Misra, R.F. Nariman, A.M. Khanwilkar, D.Y. Chandrachud, Indu Malhotra, JJ.)',
+    judgmentDate: '06 September 2018',
+    decisionOutcome: 'Unanimous - Section 377 IPC read down to decriminalize consensual same-sex acts',
+    provisions: ['IPC 1860: Section 377', 'Constitution of India: Article 14', 'Article 15', 'Article 19', 'Article 21'],
+    summary: 'The Constitution Bench read down Section 377 of the Indian Penal Code insofar as it criminalized consensual sexual acts between adults in private, establishing constitutional morality over majoritarian impulses.',
+    facts: 'Members of the LGBTQIA+ community and civil liberties organizations challenged the criminalization of unnatural offenses under Section 377, following the prior reversal in Suresh Kumar Koushal (2014).',
+    issues: [
+      'Whether Section 377 IPC violates Articles 14, 15, 19, and 21 of the Indian Constitution?',
+      'Whether constitutional morality protects individual autonomy and choice against societal prejudice?',
+    ],
+    courtReasoning: 'Section 377 is an anachronistic colonial law that discriminates against individuals based on their sexual orientation and gender identity. Constitutional morality requires the court to protect minority rights against majoritarian popular morality.',
+    relevantParagraphs: [
+      'Para 253: "Constitutional morality must triumph over social morality. The LGBTQ community possesses the same human rights as all other citizens."',
+    ],
+    source: 'Supreme Court of India (Neutral Citation: 2018 INSC 790)',
+    tags: ['Constitutional Law', 'Equality', 'Decriminalization', 'Human Rights', 'Section 377'],
+    saved: false,
+  },
+  {
+    id: 'judg_004',
+    caseName: 'Lalita Kumari v. Government of Uttar Pradesh & Ors.',
+    citation: '(2014) 2 SCC 1',
+    court: 'Supreme Court of India',
+    bench: '5-Judge Constitutional Bench (CJI P. Sathasivam, B.S. Chauhan, Ranjana P. Desai, Ranjan Gogoi, S.A. Bobde, JJ.)',
+    judgmentDate: '12 November 2013',
+    decisionOutcome: 'Registration of FIR mandatory for cognizable offenses',
+    provisions: ['CrPC 1973: Section 154', 'Section 156', 'BNSS 2023: Section 173'],
+    summary: 'Registration of First Information Report (FIR) is mandatory under Section 154 of CrPC (now Section 173 BNSS) if the information discloses commission of a cognizable offense, with no discretion for preliminary inquiry.',
+    facts: 'A minor child was kidnapped and police refused to register an FIR despite repeated complaints, prompting a writ petition for mandamus on mandatory police duties.',
+    issues: [
+      'Whether a police officer is bound to register an FIR upon receiving any information relating to commission of a cognizable offense?',
+      'Under what circumstances is a preliminary inquiry permissible?',
+    ],
+    courtReasoning: 'The word "shall" in Section 154(1) leaves no discretion. Preliminary inquiry is permissible only in exceptional cases (e.g., medical negligence, matrimonial disputes, commercial corruption, or stale complaints) to ascertain if an offense is cognizable.',
+    relevantParagraphs: [
+      'Para 120.1: "Registration of FIR is mandatory under Section 154 of the Code, if the information discloses commission of a cognizable offense and no preliminary inquiry is permissible in such a situation."',
+    ],
+    source: 'Supreme Court of India (Neutral Citation: 2013 INSC 782)',
+    tags: ['FIR', 'Police Investigation', 'Section 154 CrPC', 'Cognizable Offense', 'Criminal Law'],
+    saved: false,
+  },
+];
+
+export const MOCK_DOCUMENTS = [
+  {
+    id: 'doc_001',
+    name: 'Commercial_Lease_Agreement_Sector62_Noida.pdf',
+    type: 'pdf',
+    size: '3.4 MB',
+    pages: 18,
+    uploadDate: '12 Nov 2024, 02:40 PM',
+    status: 'Analyzed',
+    summary: 'Triple-net commercial lease agreement for 14,500 sq.ft office space in Sector 62, Noida, between CyberEdge Real Estate LLP (Lessor) and Quantico Analytics India Pvt Ltd (Lessee) for a tenure of 9 years with a 36-month lock-in period.',
+    parties: {
+      lessor: 'M/s CyberEdge Real Estate LLP (represented by Partner Anil Singhania)',
+      lessee: 'M/s Quantico Analytics India Pvt Ltd (represented by Director Priya Rao)',
+    },
+    keyDates: [
+      { event: 'Execution Date', date: '01 October 2024' },
+      { event: 'Possession & Rent Commencement', date: '01 November 2024' },
+      { event: 'Lock-in Expiry', date: '31 October 2027 (36 months)' },
+      { event: 'Lease Expiry', date: '31 October 2033 (9 years)' },
+      { event: 'Escalation Cycle', date: 'Every 36 months @ 15%' },
+    ],
+    statutoryProvisions: [
+      'Transfer of Property Act, 1882: Section 105 to 111 (Leases of Immovable Property)',
+      'Registration Act, 1908: Section 17(1)(d) (Mandatory registration of leases exceeding 1 year)',
+      'Indian Stamp Act, 1899 / UP Stamp Rules (Stamp duty valuation)',
+      'Arbitration and Conciliation Act, 1996: Section 7 & 11 (Dispute Resolution)',
+    ],
+    riskObservations: [
+      {
+        severity: 'High',
+        title: 'Asymmetrical Indemnity Clause (Clause 14.2)',
+        description: 'Lessee indemnifies Lessor for third-party claims without any reciprocal indemnity from Lessor for latent structural defects.',
+      },
+      {
+        severity: 'Medium',
+        title: 'Unilateral Lock-In Penalty (Clause 9.3)',
+        description: 'Lessee premature termination mandates full payout of remaining lock-in rental without mitigating duty to re-let.',
+      },
+      {
+        severity: 'Low',
+        title: 'Arbitration Seat Ambiguity (Clause 22.1)',
+        description: 'Specifies arbitration in New Delhi but grants exclusive jurisdiction to courts in Gautam Buddha Nagar (Noida), inviting jurisdictional conflict.',
+      },
+    ],
+  },
+  {
+    id: 'doc_002',
+    name: 'Special_Leave_Petition_Criminal_Draft.pdf',
+    type: 'pdf',
+    size: '1.8 MB',
+    pages: 32,
+    uploadDate: '10 Nov 2024, 11:15 AM',
+    status: 'Analyzed',
+    summary: 'Special Leave Petition (Criminal) under Article 136 of the Constitution of India challenging final order of High Court of Delhi upholding rejection of default bail under Section 167(2) CrPC (now Section 187 BNSS).',
+    parties: {
+      petitioner: 'Vikramaditya Oberoi (In Judicial Custody)',
+      respondent: 'State (NCT of Delhi) & Economic Offences Wing (EOW)',
+    },
+    keyDates: [
+      { event: 'Date of Arrest', date: '14 May 2024' },
+      { event: 'Incomplete Chargesheet Filed', date: '10 August 2024 (Day 88)' },
+      { event: 'Default Bail Application Filed', date: '12 August 2024 (Day 90)' },
+      { event: 'Impugned High Court Order', date: '28 October 2024' },
+    ],
+    statutoryProvisions: [
+      'Constitution of India: Article 136 (Special Leave to Appeal)',
+      'Constitution of India: Article 21 (Personal Liberty)',
+      'CrPC 1973: Section 167(2) / BNSS 2023: Section 187(3) (Indefeasible Right to Default Bail)',
+    ],
+    riskObservations: [
+      {
+        severity: 'High',
+        title: 'Limitation Deadline for SLP',
+        description: '90-day limitation window under Supreme Court Rules expires in 12 days (26 November 2024).',
+      },
+      {
+        severity: 'Medium',
+        title: 'Pending Sanction for Prosecution',
+        description: 'Chargesheet filed without requisite Section 197 CrPC sanction; strengthens statutory default bail claim under Fakhruz Zaman doctrine.',
+      },
+    ],
+  },
+];
+
+export const MOCK_CASES = [
+  {
+    id: 'case_001',
+    refId: 'NY-2024-DEL-0842',
+    title: 'Sharma Infratech Pvt Ltd v. National Highways Authority of India',
+    court: 'High Court of Delhi (Commercial Division)',
+    status: 'In Hearing',
+    nature: 'Commercial Arbitration Petition (Section 34 & 9)',
+    client: 'Sharma Infratech Pvt Ltd',
+    opposingParty: 'National Highways Authority of India (NHAI)',
+    nextHearing: '28 Nov 2024',
+    judge: 'Hon\'ble Mr. Justice Sanjeev Sachdeva',
+    description: 'Challenge under Section 34 of the Arbitration & Conciliation Act against arbitral award dated 15.02.2024 dismissing contractor claims of ₹42.8 Crores arising from highway widening delay in NH-44 corridor.',
+    timeline: [
+      { date: '15 Feb 2024', title: 'Sole Arbitrator Award Issued', description: 'Award rendered rejecting Claim 1 & 2 on grounds of liquidated damages waiver.' },
+      { date: '12 May 2024', title: 'Section 34 Petition Filed', description: 'Filed within statutory 90-day limitation window before High Court Commercial Division.' },
+      { date: '04 Aug 2024', title: 'NHAI Reply & Counter Affidavit', description: 'NHAI filed formal reply raising preliminary objection on patent illegality threshold.' },
+      { date: '18 Oct 2024', title: 'Rejoinder Filed by Petitioner', description: 'Submitted detailed comparative delay analysis and engineering consultant certifications.' },
+      { date: '28 Nov 2024', title: 'Final Arguments Scheduled', description: 'Listed for final hearing on patent illegality and public policy grounds under Section 34(2A).' },
+    ],
+    evidence: [
+      { id: 'ev_1', title: 'Exhibit P-1: Original EPC Contract Agreement', type: 'Contract', status: 'Admitted' },
+      { id: 'ev_2', title: 'Exhibit P-4: Right of Way (ROW) Handover Delays Log', type: 'Site Record', status: 'Contested by NHAI' },
+      { id: 'ev_3', title: 'Exhibit P-9: Independent Engineer Interim Reports', type: 'Expert Report', status: 'Admitted' },
+      { id: 'ev_4', title: 'Exhibit P-14: Ministry Circular on Pandemic Suspension', type: 'Government Circular', status: 'Judicially Noticed' },
+    ],
+    precedents: [
+      { title: 'Associate Builders v. DDA (2015) 3 SCC 49', citation: '2015 3 SCC 49', principle: 'Narrow scope of public policy of India and patent illegality standard.' },
+      { title: 'Ssangyong Engineering v. NHAI (2019) 15 SCC 131', citation: '2019 15 SCC 131', principle: 'Interpretation of 2015 amendments to Section 34; arbitrator rewriting contracts constitutes patent illegality.' },
+    ],
+  },
+  {
+    id: 'case_002',
+    refId: 'NY-2024-SC-0199',
+    title: 'State of Maharashtra v. Anupam Desai & Ors.',
+    court: 'Supreme Court of India (Criminal Appellate Jurisdiction)',
+    status: 'Active',
+    nature: 'Special Leave Petition (Criminal)',
+    client: 'Anupam Desai (Respondent No. 1)',
+    opposingParty: 'State of Maharashtra',
+    nextHearing: '06 Dec 2024',
+    judge: 'Court No. 4 (Hon\'ble Mr. Justice Surya Kant & Hon\'ble Mr. Justice Ujjal Bhuyan)',
+    description: 'Appeal by State against Bombay High Court judgment quashing FIR registered under Section 420, 467, 468, 471 IPC on ground that the dispute is purely civil and contractual in nature.',
+    timeline: [
+      { date: '14 Jan 2023', title: 'FIR Registered at Cyber Police Station', description: 'Complaint lodged regarding alleged breach of software licensing agreement.' },
+      { date: '22 Mar 2024', title: 'High Court Quashing Order', description: 'Bombay HC quashed FIR holding civil breach cannot be criminalized without dishonest intention at inception.' },
+      { date: '15 Jul 2024', title: 'State Filed SLP (Crl)', description: 'Notice issued limited to question of jurisdiction and electronic evidence preservation.' },
+    ],
+    evidence: [
+      { id: 'ev_11', title: 'Software Escrow Agreement & Master Services Pact', type: 'Contract', status: 'Admitted' },
+      { id: 'ev_12', title: 'Audit Trail Logs & Hash Verification Certificate (Sec 65B)', type: 'Electronic Record', status: 'Verified' },
+    ],
+    precedents: [
+      { title: 'Hridaya Ranjan Pd. Verma v. State of Bihar (2000) 4 SCC 168', citation: '2000 4 SCC 168', principle: 'Distinction between mere breach of contract and cheating depends on intention at inception.' },
+    ],
+  },
+];
+
+export const MOCK_CITIZEN_CATEGORIES = [
+  {
+    id: 'fir',
+    title: 'FIR & Criminal Law Rights',
+    description: 'How to file an FIR, what to do if police refuse registration, Zero FIR, and arrest safeguards.',
+    icon: 'Shield',
+    articlesCount: 14,
+    badge: 'Essential',
+    questions: [
+      'What is a "Zero FIR" and can any police station reject my complaint?',
+      'What are my rights if an officer refuses to register an FIR?',
+      'Can police arrest someone without a warrant for minor disputes?',
+      'What is the 24-hour magistrate production rule under Article 22(2)?',
+    ],
+  },
+  {
+    id: 'cyber',
+    title: 'Cybercrime & Online Financial Fraud',
+    description: 'Immediate golden-hour steps for UPI scam recovery, phishing, identity theft, and reporting on 1930.',
+    icon: 'Lock',
+    articlesCount: 19,
+    badge: 'Urgent Help',
+    questions: [
+      'I lost money in a UPI bank fraud. What should I do within the first 2 hours?',
+      'How to report cyber harassment, deepfakes, or non-consensual photo sharing?',
+      'What is the National Cyber Crime Reporting Portal (cybercrime.gov.in)?',
+    ],
+  },
+  {
+    id: 'consumer',
+    title: 'Consumer Rights & E-Commerce',
+    description: 'Remedies against defective goods, airline refund refusals, deceptive dark patterns, and e-Daakhil filing.',
+    icon: 'ShoppingBag',
+    articlesCount: 11,
+    badge: 'Civil Rights',
+    questions: [
+      'Can an e-commerce platform refuse return of a counterfeit product?',
+      'How do I file an online complaint through the e-Daakhil consumer portal?',
+      'What compensation can be claimed for deficient healthcare or hospital services?',
+    ],
+  },
+  {
+    id: 'tenant',
+    title: 'Tenant & Landlord Protections',
+    description: 'Security deposit withholding, illegal eviction, rent agreements, and Model Tenancy Act rules.',
+    icon: 'Home',
+    articlesCount: 8,
+    badge: 'Housing',
+    questions: [
+      'Can a landlord evict a tenant without statutory 30-day written notice?',
+      'What legal recourse exists if a landlord unfairly refuses to refund my security deposit?',
+      'Is an unregistered 11-month rent agreement legally binding in court?',
+    ],
+  },
+  {
+    id: 'women',
+    title: 'Women & Child Safety Protections',
+    description: 'Domestic violence protection orders, POSH workplace harassment, maintenance rights, and POCSO awareness.',
+    icon: 'HeartHandshake',
+    articlesCount: 16,
+    badge: 'Protected Rights',
+    questions: [
+      'How can a woman obtain an immediate residence and protection order under the DV Act, 2005?',
+      'What is an Internal Complaints Committee (ICC) under the POSH Act, 2013?',
+      'What are a wife’s legal rights to interim maintenance under Section 144 BNSS (formerly 125 CrPC)?',
+    ],
+  },
+  {
+    id: 'aid',
+    title: 'Free Legal Aid (NALSA & DLSA)',
+    description: 'Eligibility criteria for free government-appointed legal representation under Legal Services Authorities Act.',
+    icon: 'Users',
+    articlesCount: 7,
+    badge: 'Free Services',
+    questions: [
+      'Who is eligible for 100% free legal aid under Section 12 of NALSA Act?',
+      'How to apply for a free legal aid advocate at the District Court or High Court?',
+      'What are Lok Adalats and can their dispute awards be appealed?',
+    ],
+  },
+];
+
+export const MOCK_DRAFTING_TEMPLATES = [
+  {
+    id: 'notice_recovery',
+    title: 'Legal Notice for Money Recovery',
+    category: 'Commercial / Civil',
+    description: 'Formal demand notice issued under Section 80 CPC / Contract Law for unpaid dues, invoices, or personal loans.',
+    fields: [
+      { name: 'senderName', label: 'Sender / Creditor Full Name', placeholder: 'e.g., Arvind Kashyap' },
+      { name: 'senderAddress', label: 'Sender Address', placeholder: 'Complete address with city & PIN' },
+      { name: 'recipientName', label: 'Recipient / Debtor Full Name', placeholder: 'e.g., M/s Sunrise Retail Pvt Ltd' },
+      { name: 'recipientAddress', label: 'Recipient Address', placeholder: 'Registered office address' },
+      { name: 'amountDue', label: 'Outstanding Principal Amount (₹)', placeholder: 'e.g., 4,50,000' },
+      { name: 'interestRate', label: 'Agreed Interest Rate (% p.a.)', placeholder: 'e.g., 18%' },
+      { name: 'transactionDate', label: 'Transaction / Invoice Date', placeholder: 'e.g., 15 January 2024' },
+      { name: 'noticePeriodDays', label: 'Cure Period (Days to Comply)', placeholder: 'e.g., 15 days' },
+    ],
+  },
+  {
+    id: 'consumer_complaint',
+    title: 'Consumer Complaint (District Commission)',
+    category: 'Consumer Protection',
+    description: 'Formal complaint drafted under Section 35 of the Consumer Protection Act, 2019 for defective goods or deficient services.',
+    fields: [
+      { name: 'complainantName', label: 'Complainant Full Name', placeholder: 'e.g., Dr. Meenakshi Sunder' },
+      { name: 'oppositeParty', label: 'Opposite Party (Manufacturer/Seller)', placeholder: 'e.g., ElectroTech Appliances Ltd' },
+      { name: 'productName', label: 'Product / Service Description', placeholder: 'e.g., Smart Inverter Refrigerator Model X' },
+      { name: 'purchaseAmount', label: 'Amount Paid (₹)', placeholder: 'e.g., 68,000' },
+      { name: 'defectDetails', label: 'Nature of Defect / Grievance', placeholder: 'Cooling failure within 10 days of delivery, multiple repair rejections' },
+      { name: 'compensationClaimed', label: 'Total Relief & Compensation Sought (₹)', placeholder: 'e.g., 1,18,000 (Refund + ₹50,000 harassment damages)' },
+    ],
+  },
+  {
+    id: 'bail_application',
+    title: 'Bail Application (Section 480 BNSS / 437 CrPC)',
+    category: 'Criminal Law',
+    description: 'Application for regular bail before Judicial Magistrate / Sessions Court incorporating statutory safeguards.',
+    fields: [
+      { name: 'accusedName', label: 'Accused Full Name & Age', placeholder: 'e.g., Sumit Rawat, Age 28 years' },
+      { name: 'policeStation', label: 'Police Station & District', placeholder: 'e.g., PS Hauz Khas, South Delhi' },
+      { name: 'firNumber', label: 'FIR No. & Year', placeholder: 'e.g., FIR No. 342/2024' },
+      { name: 'sectionsInvoked', label: 'Penal Sections Invoked', placeholder: 'e.g., Sections 316, 318 of BNS (former 406, 420 IPC)' },
+      { name: 'arrestDate', label: 'Date of Arrest', placeholder: 'e.g., 04 October 2024' },
+      { name: 'groundsForBail', label: 'Primary Legal Grounds', placeholder: 'Permanent resident of Delhi, no prior criminal antecedents, investigation complete' },
+    ],
+  },
+  {
+    id: 'general_affidavit',
+    title: 'General Declaration Affidavit',
+    category: 'Affidavits',
+    description: 'Sworn affidavit format for identity verification, address change, or statutory declarations with verification clause.',
+    fields: [
+      { name: 'deponentName', label: 'Deponent Name & Father’s Name', placeholder: 'e.g., Anjali Verma D/o Ramesh Verma' },
+      { name: 'residentialAddress', label: 'Permanent Address', placeholder: 'e.g., Flat 402, Nilgiri Apts, Aliganj, Lucknow' },
+      { name: 'ageOccupation', label: 'Age and Occupation', placeholder: 'e.g., 34 years, Architect' },
+      { name: 'affirmationPurpose', label: 'Declaration Statements', placeholder: 'That my official name across all school records and passport is...' },
+    ],
+  },
+];
+
+export const MOCK_ACADEMY_SUBJECTS = [
+  {
+    id: 'const_law',
+    name: 'Constitutional Law of India',
+    code: 'LAW-101',
+    modulesCount: 8,
+    completionPercentage: 75,
+    streak: 12,
+    icon: 'Landmark',
+    topics: ['Preamble & Basic Structure Doctrine', 'Fundamental Rights (Articles 14, 19, 21)', 'Writ Jurisdictions (Art 32 & 226)', 'Judicial Review & Federalism'],
+  },
+  {
+    id: 'bns_penal',
+    name: 'Bharatiya Nyaya Sanhita (BNS)',
+    code: 'LAW-201',
+    modulesCount: 10,
+    completionPercentage: 50,
+    streak: 5,
+    icon: 'BookMarked',
+    topics: ['Overview & Shift from IPC 1860', 'Offenses Against Human Body (Sec 100-146)', 'Offenses Against Property & Cyber Fraud', 'Criminal Conspiracy & Defamation'],
+  },
+  {
+    id: 'bnss_proc',
+    name: 'Bharatiya Nagarik Suraksha Sanhita',
+    code: 'LAW-202',
+    modulesCount: 9,
+    completionPercentage: 30,
+    streak: 3,
+    icon: 'Scale',
+    topics: ['Arrest Safeguards (Section 35)', 'Bail Jurisprudence (Sec 478-485)', 'Investigation & Zero FIR Procedures', 'Trial Procedure in Warrant Cases'],
+  },
+  {
+    id: 'cpc_civ',
+    name: 'Code of Civil Procedure (CPC)',
+    code: 'LAW-301',
+    modulesCount: 7,
+    completionPercentage: 90,
+    streak: 18,
+    icon: 'FileCheck2',
+    topics: ['Res Judicata & Res Sub-Judice', 'Pleadings & Plaint Presentation (Order VII)', 'Injunctions (Order XXXIX)', 'Appeals, Revision & Execution'],
+  },
+];
+
+export const MOCK_ACADEMY_MCQS = [
+  {
+    id: 'mcq_1',
+    question: 'Under the Bharatiya Nyaya Sanhita (BNS), 2023, which provision corresponds to former Section 302 of the IPC (Punishment for Murder)?',
+    options: [
+      'Section 99',
+      'Section 103',
+      'Section 115',
+      'Section 124',
+    ],
+    correctIndex: 1,
+    explanation: 'Section 103 of BNS defines the punishment for murder, with Section 103(1) covering individual murder and Section 103(2) penalizing mob lynching killings.',
+  },
+  {
+    id: 'mcq_2',
+    question: 'Which landmark Supreme Court judgment formulated the "Rarest of Rare Cases" doctrine governing capital punishment in India?',
+    options: [
+      'Maneka Gandhi v. Union of India',
+      'Bachan Singh v. State of Punjab',
+      'Kesavananda Bharati v. State of Kerala',
+      'Mohd. Ahmed Khan v. Shah Bano Begum',
+    ],
+    correctIndex: 1,
+    explanation: 'A 5-judge Constitution Bench in Bachan Singh v. State of Punjab (1980) 2 SCC 684 laid down that the death penalty should be imposed only in the "rarest of rare cases" where the alternative option of life imprisonment is unquestionably foreclosed.',
+  },
+  {
+    id: 'mcq_3',
+    question: 'Under Section 35 of the BNSS, what is the statutory ceiling of offense punishment where prior written notice of appearance is generally mandatory before arrest?',
+    options: [
+      'Offenses punishable with imprisonment up to 3 years',
+      'Offenses punishable with imprisonment up to 5 years',
+      'Offenses punishable with imprisonment up to 7 years',
+      'Offenses punishable with fine only',
+    ],
+    correctIndex: 2,
+    explanation: 'Section 35(3) of BNSS mandates that where arrest is not required under sub-section (1) for an offense punishable with imprisonment for a term which may be less than seven years or extend to seven years, a notice of appearance must be served.',
+  },
+];
+
+export const MOCK_ADMIN_USERS = [
+  {
+    id: 'usr_001',
+    name: 'Adv. Rajeshwar Sharma',
+    email: 'r.sharma@delhibar.org.in',
+    role: 'Lawyer',
+    status: 'Active',
+    verified: true,
+    lastActive: 'Just now',
+    queriesCount: 342,
+  },
+  {
+    id: 'usr_002',
+    name: 'Ananya Mukherjee',
+    email: 'ananya.m@nludelhi.ac.in',
+    role: 'Law Student',
+    status: 'Active',
+    verified: true,
+    lastActive: '24 mins ago',
+    queriesCount: 189,
+  },
+  {
+    id: 'usr_003',
+    name: 'Kavita Sundaram',
+    email: 'kavita.s@gmail.com',
+    role: 'Citizen',
+    status: 'Active',
+    verified: false,
+    lastActive: '3 hours ago',
+    queriesCount: 14,
+  },
+  {
+    id: 'usr_004',
+    name: 'Senior Adv. Harish Chawla',
+    email: 'h.chawla@scba.in',
+    role: 'Lawyer',
+    status: 'Active',
+    verified: true,
+    lastActive: 'Yesterday',
+    queriesCount: 820,
+  },
+  {
+    id: 'usr_005',
+    name: 'Tariq Al-Farooq',
+    email: 'tariq.al@amualumni.org',
+    role: 'Law Student',
+    status: 'Pending',
+    verified: false,
+    lastActive: '3 days ago',
+    queriesCount: 22,
+  },
+  {
+    id: 'usr_006',
+    name: 'Manish P. Jha',
+    email: 'manish.jha91@outlook.com',
+    role: 'Citizen',
+    status: 'Suspended',
+    verified: false,
+    lastActive: '12 days ago',
+    queriesCount: 2,
+  },
+];

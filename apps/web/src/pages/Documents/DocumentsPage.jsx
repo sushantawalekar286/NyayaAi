@@ -1,0 +1,335 @@
+import React, { useState } from 'react';
+import {
+  UploadCloud,
+  FileText,
+  AlertTriangle,
+  Calendar,
+  Users,
+  ShieldAlert,
+  CheckCircle2,
+  Clock,
+  ArrowRight,
+  Filter,
+  Eye,
+  FileCode,
+  Sparkles,
+} from 'lucide-react';
+import PageHeader from '../../components/common/PageHeader';
+import Button from '../../components/common/Button';
+import Card, { CardHeader, CardTitle, CardBody, CardFooter } from '../../components/common/Card';
+import Badge from '../../components/common/Badge';
+import { MOCK_DOCUMENTS } from '../../data/mockData';
+
+export default function DocumentsPage() {
+  const [documents, setDocuments] = useState(MOCK_DOCUMENTS);
+  const [selectedDocId, setSelectedDocId] = useState(MOCK_DOCUMENTS[0].id);
+  const [isUploading, setIsUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const selectedDoc =
+    documents.find((d) => d.id === selectedDocId) || documents[0];
+
+  const handleSimulatedUpload = (file) => {
+    setIsUploading(true);
+    setTimeout(() => {
+      const newDoc = {
+        id: `doc_${Date.now()}`,
+        name: file?.name || 'Petition_Criminal_Revision_2024.pdf',
+        type: 'pdf',
+        size: '2.1 MB',
+        pages: 14,
+        uploadDate: 'Just now',
+        status: 'Analyzed',
+        summary:
+          'Criminal revision petition challenging order of framing charges under Sections 316 and 318 BNS (formerly 406 & 420 IPC) on grounds of absence of fraudulent intention at inception.',
+        parties: {
+          lessor: 'Sanjay Malhotra (Petitioner)',
+          lessee: 'State of NCT Delhi (Respondent)',
+        },
+        keyDates: [
+          { event: 'Trial Court Charge Framing', date: '04 October 2024' },
+          { event: 'Revision Limitation (90 days)', date: '02 January 2025' },
+        ],
+        statutoryProvisions: [
+          'BNSS 2023: Section 438 & 442 (Revisionary powers of Sessions/High Court)',
+          'BNS 2023: Section 316 (Criminal breach of trust)',
+        ],
+        riskObservations: [
+          {
+            severity: 'High',
+            title: 'Limitation Expiry in 48 Days',
+            description: 'Ensure trial court certified lower court records are tagged to avoid summary dismissal.',
+          },
+        ],
+      };
+      setDocuments([newDoc, ...documents]);
+      setSelectedDocId(newDoc.id);
+      setIsUploading(false);
+    }, 1200);
+  };
+
+  const handleDrag = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === 'dragenter' || e.type === 'dragover') setDragActive(true);
+    else if (e.type === 'dragleave') setDragActive(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleSimulatedUpload(e.dataTransfer.files[0]);
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-200">
+      <PageHeader
+        title="Document Analysis & Risk Intelligence"
+        subtitle="Automate clause extraction, contractual asymmetry analysis, and statutory limitation tracking for legal documents."
+        breadcrumbs={[{ label: 'Document Analysis' }]}
+        badge={<Badge variant="primary" size="sm">PDF & DOCX OCR</Badge>}
+      />
+
+      {/* Upload Zone Card */}
+      <div
+        onDragEnter={handleDrag}
+        onDragLeave={handleDrag}
+        onDragOver={handleDrag}
+        onDrop={handleDrop}
+        className={`p-8 rounded-2xl border-2 border-dashed transition-all text-center bg-white ${
+          dragActive
+            ? 'border-[#315E91] bg-blue-50/30'
+            : 'border-slate-300 hover:border-slate-400'
+        }`}
+      >
+        <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#315E91] mx-auto flex items-center justify-center mb-4">
+          <UploadCloud className="w-7 h-7" />
+        </div>
+        <h3 className="text-base font-bold text-[#14243A] mb-1">
+          Upload Legal Document for Automated Analysis
+        </h3>
+        <p className="text-xs text-slate-500 max-w-md mx-auto mb-5 leading-relaxed">
+          Drag and drop your Contract, Special Leave Petition, Lease, or Charge Sheet. Supports PDF and DOCX up to 25 MB.
+        </p>
+
+        <div className="flex items-center justify-center gap-3">
+          <input
+            type="file"
+            id="fileInput"
+            className="hidden"
+            accept=".pdf,.docx,.doc"
+            onChange={(e) => {
+              if (e.target.files && e.target.files[0]) {
+                handleSimulatedUpload(e.target.files[0]);
+              }
+            }}
+          />
+          <label htmlFor="fileInput">
+            <Button
+              variant="primary"
+              size="sm"
+              loading={isUploading}
+              className="cursor-pointer"
+            >
+              Browse Files from Computer
+            </Button>
+          </label>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => handleSimulatedUpload()}
+            loading={isUploading}
+          >
+            Load Sample SLP Draft
+          </Button>
+        </div>
+
+        <div className="mt-4 flex items-center justify-center gap-6 text-[11px] text-slate-400 font-medium">
+          <span>&bull; Confidentiality: Client-side parsing sandbox</span>
+          <span>&bull; Indian Stamp & Registration checks included</span>
+        </div>
+      </div>
+
+      {/* Main Two-Column Analysis Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left Column: Uploaded Documents Library */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#14243A]">Document Queue</h3>
+            <span className="text-xs text-slate-400 font-mono">{documents.length} files</span>
+          </div>
+
+          <div className="space-y-2.5">
+            {documents.map((doc) => {
+              const isSelected = doc.id === selectedDocId;
+              return (
+                <div
+                  key={doc.id}
+                  onClick={() => setSelectedDocId(doc.id)}
+                  className={`p-4 rounded-xl border transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-white border-[#315E91] shadow-sm ring-1 ring-[#315E91]'
+                      : 'bg-white border-slate-200/90 hover:bg-slate-50 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <FileText className={`w-4 h-4 shrink-0 ${isSelected ? 'text-[#315E91]' : 'text-slate-400'}`} />
+                      <span className="text-xs font-bold text-[#14243A] truncate max-w-[170px]">
+                        {doc.name}
+                      </span>
+                    </div>
+                    <Badge variant={isSelected ? 'secondary' : 'default'} size="sm">
+                      {doc.status}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>{doc.pages} pages &bull; {doc.size}</span>
+                    <span>{doc.uploadDate}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Column: Structured Extraction Result */}
+        <div className="lg:col-span-2">
+          {selectedDoc ? (
+            <Card className="border border-slate-200/90">
+              <CardHeader
+                action={
+                  <div className="flex items-center gap-2">
+                    <Badge variant="gold" size="sm">
+                      Confidence: 98.4%
+                    </Badge>
+                  </div>
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <FileCode className="w-5 h-5 text-[#315E91]" />
+                  <CardTitle subtitle={`${selectedDoc.pages} Pages • Analyzed with Indian Legal Context`}>
+                    {selectedDoc.name}
+                  </CardTitle>
+                </div>
+              </CardHeader>
+
+              <CardBody className="space-y-6">
+                {/* Executive Summary */}
+                <div>
+                  <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-2">
+                    Executive Legal Summary
+                  </h4>
+                  <p className="text-xs text-slate-700 bg-slate-50 p-4 rounded-xl border border-slate-200 leading-relaxed">
+                    {selectedDoc.summary}
+                  </p>
+                </div>
+
+                {/* Extracted Parties */}
+                {selectedDoc.parties && (
+                  <div>
+                    <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-2 flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-[#315E91]" />
+                      <span>Identified Contractual Parties</span>
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      {Object.entries(selectedDoc.parties).map(([role, name]) => (
+                        <div key={role} className="p-3 rounded-lg bg-white border border-slate-200 shadow-2xs">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block mb-0.5">
+                            {role}
+                          </span>
+                          <span className="font-semibold text-[#14243A]">{name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Critical Dates & Deadlines */}
+                {selectedDoc.keyDates && (
+                  <div>
+                    <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-2 flex items-center gap-1.5">
+                      <Calendar className="w-4 h-4 text-[#315E91]" />
+                      <span>Critical Dates & Limitation Timeline</span>
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {selectedDoc.keyDates.map((d, idx) => (
+                        <div key={idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                          <span className="text-slate-600 font-medium">{d.event}:</span>
+                          <span className="font-bold text-[#14243A]">{d.date}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Statutory Provisions */}
+                {selectedDoc.statutoryProvisions && (
+                  <div>
+                    <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-2">
+                      Statutory Sections Triggered
+                    </h4>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedDoc.statutoryProvisions.map((p, idx) => (
+                        <span key={idx} className="text-xs px-3 py-1 rounded-lg bg-blue-50 text-[#315E91] border border-blue-200 font-medium">
+                          {p}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Risk Observations & Asymmetry Alerts */}
+                {selectedDoc.riskObservations && (
+                  <div>
+                    <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-2 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-500" />
+                      <span>Legal Risk Anomalies & Disclaimers</span>
+                    </h4>
+                    <div className="space-y-2.5">
+                      {selectedDoc.riskObservations.map((r, idx) => (
+                        <div
+                          key={idx}
+                          className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-[#14243A]">{r.title}</span>
+                            <Badge
+                              variant={r.severity === 'High' ? 'danger' : r.severity === 'Medium' ? 'warning' : 'default'}
+                              size="sm"
+                            >
+                              {r.severity} Severity
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-slate-600 leading-relaxed">{r.description}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardBody>
+
+              <CardFooter>
+                <span className="text-xs text-slate-400">
+                  Document hash verified for integrity &bull; Model version 2.4
+                </span>
+                <Button variant="secondary" size="sm">
+                  Export Risk Report (PDF)
+                </Button>
+              </CardFooter>
+            </Card>
+          ) : (
+            <div className="p-12 text-center bg-white rounded-2xl border border-slate-200">
+              <FileText className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+              <p className="text-sm font-semibold text-slate-700">Select a document from the queue</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
