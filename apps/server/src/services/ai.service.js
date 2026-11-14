@@ -51,3 +51,151 @@ export const checkAiServiceHealth = async () => {
     };
   }
 };
+
+/**
+ * Invokes the internal Python FastAPI RAG pipeline to generate a source-grounded legal answer.
+ * (docs/api-contracts.md Section 3.1)
+ */
+export const generateLegalChatAnswer = async ({ userId, caseId = null, userMessage, history = [] }) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    userId: String(userId),
+    caseId: caseId ? String(caseId) : null,
+    userMessage,
+    history: history.map((h) => ({
+      sender: h.sender,
+      content: h.content,
+    })),
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/chat/generate`,
+      payload,
+      {
+        headers,
+        timeout: 25000,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'AI service generation error'
+      );
+      err.statusCode = error.response.status;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Intelligence service is temporarily unreachable.'
+        : `AI Intelligence service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
+ * Invokes the internal Python FastAPI hybrid search endpoint for statutory and case search.
+ */
+export const searchLegalCorpus = async ({
+  query,
+  actShortCode = null,
+  sectionNumber = null,
+  caseId = null,
+  userId = null,
+  limit = 5,
+  scoreThreshold = 0.35,
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    query,
+    actShortCode,
+    sectionNumber,
+    caseId: caseId ? String(caseId) : null,
+    userId: userId ? String(userId) : null,
+    limit,
+    scoreThreshold,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/legal/search`,
+      payload,
+      {
+        headers,
+        timeout: 15000,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'AI search error'
+      );
+      err.statusCode = error.response.status;
+      throw err;
+    }
+    const err = new Error('AI Intelligence search service is temporarily unreachable.');
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
+ * Checks Qdrant vector database health and collection counts via the AI service.
+ */
+export const checkQdrantHealth = async () => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  try {
+    const response = await axios.get(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/qdrant/health`,
+      {
+        headers,
+        timeout: 4000,
+      }
+    );
+
+    return response.data?.data || response.data;
+  } catch (error) {
+    return {
+      qdrantReachable: false,
+      error: error.message,
+    };
+  }
+};

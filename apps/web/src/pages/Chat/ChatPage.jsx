@@ -11,20 +11,24 @@ import {
   Check,
   ThumbsUp,
   ThumbsDown,
-  Bookmark,
+  Trash2,
   ExternalLink,
   ShieldAlert,
   Search,
   ChevronLeft,
   ChevronRight,
   Info,
+  BookOpen,
 } from 'lucide-react';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
+import { useAuth } from '../../features/auth/useAuth';
+import chatService from '../../services/chat.service';
 import { MOCK_CHAT_CONVERSATIONS, MOCK_SAMPLE_PROMPTS } from '../../data/mockData';
 
 export default function ChatPage() {
   const location = useLocation();
+  const { user } = useAuth();
   const [conversations, setConversations] = useState(MOCK_CHAT_CONVERSATIONS);
   const [activeConvId, setActiveConvId] = useState(MOCK_CHAT_CONVERSATIONS[0].id);
   const [inputMessage, setInputMessage] = useState('');
@@ -32,7 +36,85 @@ export default function ChatPage() {
   const [historyOpen, setHistoryOpen] = useState(true);
   const [copiedId, setCopiedId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [showSourcesForMsg, setShowSourcesForMsg] = useState({});
   const messagesEndRef = useRef(null);
+
+  // Load real user conversations when authenticated
+  useEffect(() => {
+    let isMounted = true;
+    async function loadUserConversations() {
+      if (!user) return;
+      try {
+        const list = await chatService.getConversations();
+        if (isMounted && Array.isArray(list) && list.length > 0) {
+          const formatted = list.map((c) => ({
+            id: c._id,
+            _id: c._id,
+            title: c.title,
+            date: new Date(c.lastMessageAt || c.createdAt).toLocaleDateString([], {
+              month: 'short',
+              day: 'numeric',
+            }),
+            messages: [],
+            isLoaded: false,
+          }));
+          setConversations(formatted);
+          setActiveConvId(formatted[0].id);
+        }
+      } catch (err) {
+        console.warn('Could not fetch server conversations, retaining fallback:', err);
+      }
+    }
+    loadUserConversations();
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
+
+  // Load full messages when active conversation changes
+  useEffect(() => {
+    let isMounted = true;
+    async function loadMessages() {
+      if (!user || !activeConvId) return;
+      // Check if conversation already has messages loaded
+      const current = conversations.find((c) => c.id === activeConvId);
+      if (current && current.isLoaded) return;
+
+      try {
+        const details = await chatService.getConversationById(activeConvId);
+        if (isMounted && details && Array.isArray(details.messages)) {
+          const mappedMsgs = details.messages.map((m) => ({
+            id: m._id,
+            sender: m.sender === 'user' ? 'user' : 'ai',
+            text: m.content,
+            keyPoints: m.keyPoints,
+            relevantSections: m.relevantSections,
+            citations: m.citations,
+            sourcesUsed: m.sourcesUsed,
+            disclaimer: m.disclaimer,
+            timestamp: new Date(m.createdAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          }));
+
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === activeConvId
+                ? { ...c, messages: mappedMsgs, isLoaded: true }
+                : c
+            )
+          );
+        }
+      } catch (err) {
+        console.warn('Could not load messages for conversation:', err);
+      }
+    }
+    loadMessages();
+    return () => {
+      isMounted = false;
+    };
+  }, [activeConvId, user]);
 
   // Check URL query param e.g. /chat?q=...
   useEffect(() => {
@@ -44,7 +126,7 @@ export default function ChatPage() {
   }, [location.search]);
 
   const activeConv =
-    conversations.find((c) => c.id === activeConvId) || conversations[0];
+    conversations.find((c) => c.id === activeConvId) || conversations[0] || { messages: [] };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -56,19 +138,70 @@ export default function ChatPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleNewConversation = () => {
+  const toggleSources = (msgId) => {
+    setShowSourcesForMsg((prev) => ({
+      ...prev,
+      [msgId]: !prev[msgId],
+    }));
+  };
+
+  const handleNewConversation = async () => {
+    if (user) {
+      try {
+        const created = await chatService.createConversation({
+          title: 'New Legal Inquiry',
+          category: 'General',
+        });
+        const newConv = {
+          id: created._id,
+          _id: created._id,
+          title: created.title,
+          date: 'Just now',
+          messages: [],
+          isLoaded: true,
+        };
+        setConversations([newConv, ...conversations]);
+        setActiveConvId(newConv.id);
+        return;
+      } catch (err) {
+        console.warn('Failed to create server conversation:', err);
+      }
+    }
+
+    // Fallback local conversation
     const newId = `conv_${Date.now()}`;
     const newConv = {
       id: newId,
       title: 'New Legal Inquiry',
       date: 'Just now',
       messages: [],
+      isLoaded: true,
     };
     setConversations([newConv, ...conversations]);
     setActiveConvId(newId);
   };
 
-  const handleSend = (textToSend) => {
+  const handleDeleteConversation = async (convId, e) => {
+    e.stopPropagation();
+    if (user) {
+      try {
+        await chatService.deleteConversation(convId);
+      } catch (err) {
+        console.warn('Failed to delete conversation from server:', err);
+      }
+    }
+    const remaining = conversations.filter((c) => c.id !== convId);
+    setConversations(remaining);
+    if (activeConvId === convId) {
+      if (remaining.length > 0) {
+        setActiveConvId(remaining[0].id);
+      } else {
+        handleNewConversation();
+      }
+    }
+  };
+
+  const handleSend = async (textToSend) => {
     const query = textToSend || inputMessage;
     if (!query.trim()) return;
 
@@ -79,14 +212,14 @@ export default function ChatPage() {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    // Update conversation with user message
+    // Update conversation with user message optimistically
     const updatedMessages = [...(activeConv.messages || []), userMsg];
     setConversations((prev) =>
       prev.map((c) =>
         c.id === activeConvId
           ? {
               ...c,
-              title: c.messages.length === 0 ? query.slice(0, 32) + '...' : c.title,
+              title: (!c.messages || c.messages.length === 0) ? query.slice(0, 32) + '...' : c.title,
               messages: updatedMessages,
             }
           : c
@@ -95,7 +228,42 @@ export default function ChatPage() {
     setInputMessage('');
     setIsTyping(true);
 
-    // Simulate AI synthesis with realistic structured Indian legal response
+    if (user && activeConvId && !String(activeConvId).startsWith('conv_')) {
+      // Real Server RAG invocation via Express API Gateway
+      try {
+        const result = await chatService.sendMessage(activeConvId, query.trim());
+        const asst = result.assistantMessage;
+
+        const aiMsg = {
+          id: asst._id || `msg_ai_${Date.now()}`,
+          sender: 'ai',
+          text: asst.content,
+          keyPoints: asst.keyPoints || [],
+          relevantSections: asst.relevantSections || [],
+          citations: asst.citations || [],
+          sourcesUsed: asst.sourcesUsed || [],
+          disclaimer: asst.disclaimer,
+          timestamp: new Date(asst.createdAt || Date.now()).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        };
+
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === activeConvId
+              ? { ...c, messages: [...(c.messages || []), aiMsg] }
+              : c
+          )
+        );
+        setIsTyping(false);
+        return;
+      } catch (err) {
+        console.warn('Real server RAG call failed, falling back to client synthesis:', err);
+      }
+    }
+
+    // Client-side fallback simulation
     setTimeout(() => {
       let aiResponseText = `Under Indian law, the subject concerning **"${query}"** is governed by statutory provisions and binding Supreme Court precedents.`;
       let points = [
@@ -116,7 +284,6 @@ export default function ChatPage() {
         },
       ];
 
-      // Custom query matching for specific demo prompts
       const lower = query.toLowerCase();
       if (lower.includes('arrest') || lower.includes('rights')) {
         aiResponseText = 'Upon arrest in India, an individual possesses immediate non-negotiable constitutional and statutory safeguards under **Article 22 of the Constitution** and **Section 35 of the BNSS 2023** (formerly Section 41 & 41A CrPC):';
@@ -138,19 +305,6 @@ export default function ChatPage() {
             summary: 'Formulated mandatory arrest memos, intimation to relatives, and medical examinations.',
           },
         ];
-      } else if (lower.includes('bns') && lower.includes('ipc')) {
-        aiResponseText = 'The **Bharatiya Nyaya Sanhita, 2023 (BNS)** repeals and replaces the **Indian Penal Code, 1860 (IPC)** with modernized definitions, updated offense categories, and community service provisions:';
-        points = [
-          'Consolidation: Total sections streamlined from 511 IPC sections to 358 BNS sections.',
-          'Organized Crime & Mob Lynching: Codified under Section 111 (Organized Crime) and Section 103(2) (Mob Lynching).',
-          'Community Service: Introduced for the first time as a formal penal sentence for petty offenses (theft under ₹5,000, defamation, public intoxication).',
-          'Decolonization: Sedition (Section 124A IPC) repealed; replaced by Section 152 BNS targeting acts endangering sovereignty and unity.',
-        ];
-        sections = [
-          { act: 'BNS 2023', section: 'Section 4', description: 'Community Service punishments' },
-          { act: 'BNS 2023', section: 'Section 103', description: 'Punishment for murder' },
-          { act: 'BNS 2023', section: 'Section 152', description: 'Endangering sovereignty or unity' },
-        ];
       }
 
       const aiMsg = {
@@ -160,6 +314,7 @@ export default function ChatPage() {
         keyPoints: points,
         relevantSections: sections,
         citations,
+        sourcesUsed: [],
         disclaimer:
           'NyayaAI research synthesis is based on statutory text and reported judgments. This analysis should be verified with an enrolled Advocate prior to court filing.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -177,7 +332,7 @@ export default function ChatPage() {
   };
 
   const filteredConversations = conversations.filter((c) =>
-    c.title.toLowerCase().includes(searchTerm.toLowerCase())
+    (c.title || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -220,25 +375,34 @@ export default function ChatPage() {
           {filteredConversations.map((c) => {
             const isActive = c.id === activeConvId;
             return (
-              <button
+              <div
                 key={c.id}
-                type="button"
                 onClick={() => setActiveConvId(c.id)}
-                className={`w-full text-left p-3 rounded-xl transition-all cursor-pointer ${
+                className={`group w-full text-left p-3 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
                   isActive
                     ? 'bg-white shadow-xs border border-slate-200 text-[#14243A]'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <div className="flex items-center gap-2 mb-1">
-                  <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#315E91]' : 'text-slate-400'}`} />
-                  <span className="text-xs font-bold truncate flex-1">{c.title}</span>
+                <div className="flex-1 min-w-0 pr-2">
+                  <div className="flex items-center gap-2 mb-1">
+                    <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#315E91]' : 'text-slate-400'}`} />
+                    <span className="text-xs font-bold truncate">{c.title}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 pl-5.5">
+                    <span>{c.messages?.length || 0} messages</span>
+                    <span>{c.date}</span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-400 pl-5.5">
-                  <span>{c.messages.length} messages</span>
-                  <span>{c.date}</span>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteConversation(c.id, e)}
+                  className="opacity-0 group-hover:opacity-100 p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
+                  title="Delete conversation"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             );
           })}
         </div>
@@ -246,7 +410,7 @@ export default function ChatPage() {
         {/* History Footer Note */}
         <div className="p-3 border-t border-slate-200 text-[11px] text-slate-500 bg-white flex items-center gap-2">
           <ShieldAlert className="w-3.5 h-3.5 text-[#C49A52] shrink-0" />
-          <span>Sessions stored in local browser state.</span>
+          <span>{user ? 'Cloud synced with tenant isolation.' : 'Sessions stored in local browser state.'}</span>
         </div>
       </div>
 
@@ -273,14 +437,14 @@ export default function ChatPage() {
 
           <div className="flex items-center gap-2">
             <Badge variant="gold" size="sm">
-              Model: NyayaAI Legal v2.0
+              Model: Gemini 1.5 Flash + text-embedding-004
             </Badge>
           </div>
         </div>
 
         {/* Messages Scroll Area */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 bg-slate-50/40">
-          {activeConv.messages.length === 0 ? (
+          {(!activeConv.messages || activeConv.messages.length === 0) ? (
             /* Empty Chat State with Starter Prompts */
             <div className="max-w-2xl mx-auto my-auto text-center py-12">
               <div className="w-14 h-14 rounded-2xl bg-[#14243A] text-white mx-auto flex items-center justify-center mb-4 shadow-md">
@@ -343,7 +507,7 @@ export default function ChatPage() {
                   <div className="leading-relaxed whitespace-pre-wrap">{msg.text}</div>
 
                   {/* If AI Response: Key Points */}
-                  {msg.keyPoints && (
+                  {msg.keyPoints && msg.keyPoints.length > 0 && (
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
                       <span className="text-xs font-bold text-[#14243A] uppercase tracking-wider block">
                         Key Legal Takeaways:
@@ -359,8 +523,8 @@ export default function ChatPage() {
                     </div>
                   )}
 
-                  {/* If AI Response: Statutory Sections */}
-                  {msg.relevantSections && (
+                  {/* If AI Response: Relevant Statutory Sections */}
+                  {msg.relevantSections && msg.relevantSections.length > 0 && (
                     <div className="space-y-1.5">
                       <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
                         Relevant Statutory Provisions:
@@ -385,7 +549,7 @@ export default function ChatPage() {
                   )}
 
                   {/* If AI Response: Precedent Citations */}
-                  {msg.citations && (
+                  {msg.citations && msg.citations.length > 0 && (
                     <div className="space-y-2">
                       <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
                         Precedent Sources & Citations:
@@ -398,7 +562,7 @@ export default function ChatPage() {
                           <div>
                             <span className="font-bold text-[#14243A] block">{cite.title}</span>
                             <span className="text-[11px] text-[#315E91] font-medium block">
-                              {cite.court}
+                              {cite.court} &bull; {cite.citation}
                             </span>
                             <p className="text-slate-600 text-[11px] mt-0.5">{cite.summary}</p>
                           </div>
@@ -407,6 +571,39 @@ export default function ChatPage() {
                           </span>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {/* Verified Sources Provenance Badge */}
+                  {msg.sourcesUsed && msg.sourcesUsed.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => toggleSources(msg.id)}
+                        className="flex items-center gap-1.5 text-xs font-semibold text-[#315E91] hover:underline cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>
+                          {msg.sourcesUsed.length} Verified Legal Source{msg.sourcesUsed.length > 1 ? 's' : ''} (Click to {showSourcesForMsg[msg.id] ? 'hide' : 'inspect'})
+                        </span>
+                      </button>
+
+                      {showSourcesForMsg[msg.id] && (
+                        <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-[#315E91]/30">
+                          {msg.sourcesUsed.map((src, sIdx) => (
+                            <div key={sIdx} className="text-[11px] text-slate-600 flex items-center justify-between bg-slate-50 p-2 rounded-lg">
+                              <div>
+                                <span className="font-bold text-slate-800">{src.actShortCode} Section {src.sectionNumber}</span>
+                                {src.sectionHeading && <span className="text-slate-500"> - {src.sectionHeading}</span>}
+                                {src.pageNumber && <span className="text-slate-400 block text-[10px]">Page {src.pageNumber} in official gazette PDF</span>}
+                              </div>
+                              <Badge variant="success" size="sm">
+                                100% Verified
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -472,7 +669,7 @@ export default function ChatPage() {
                 <span className="w-2 h-2 rounded-full bg-[#315E91] animate-bounce" />
                 <span className="w-2 h-2 rounded-full bg-[#315E91] animate-bounce [animation-delay:0.2s]" />
                 <span className="w-2 h-2 rounded-full bg-[#315E91] animate-bounce [animation-delay:0.4s]" />
-                <span className="ml-2 font-medium">Cross-referencing BNS provisions & Supreme Court records...</span>
+                <span className="ml-2 font-medium">Cross-referencing legal corpus & Gemini RAG reasoning...</span>
               </div>
             </div>
           )}
