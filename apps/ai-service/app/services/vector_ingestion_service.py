@@ -5,7 +5,13 @@ import hashlib
 from typing import Dict, Any, List, Optional
 
 from app.core.config import settings
-from app.services.embedding_service import EmbeddingService, default_embedding_service
+from app.services.embedding_service import (
+    EmbeddingService,
+    default_embedding_service,
+    APPROVED_EMBEDDING_MODEL,
+    APPROVED_VECTOR_DIMENSION,
+    EMBEDDING_VERSION,
+)
 from app.services.qdrant_service import QdrantService, default_qdrant_service
 
 logger = logging.getLogger("nyaya.vector_ingestion")
@@ -14,8 +20,9 @@ logger = logging.getLogger("nyaya.vector_ingestion")
 class VectorIngestionService:
     """
     Ingests section chunks from data/legal-corpus/processed/chunks/ into Qdrant collection
-    `legal_statute_chunks`.
-    Maintains 100% idempotency via deterministic chunk IDs and source-page traceability.
+    `legal_statute_chunks` using gemini-embedding-2 (768 dimensions).
+    Maintains 100% idempotency via deterministic MD5 chunk IDs and source-page traceability.
+    Enforces strict mock boundary isolation: mock vectors cannot be written to production Qdrant.
     """
 
     def __init__(
@@ -36,13 +43,29 @@ class VectorIngestionService:
         self,
         target_source_ids: Optional[List[str]] = None,
         dry_run: bool = False,
+        test_mode: bool = False,
         batch_size: int = 32,
     ) -> Dict[str, Any]:
         """
-        Loads all validated chunks, embeds them, and upserts them into `legal_statute_chunks`.
+        Loads all validated chunks, embeds them via gemini-embedding-2, and upserts them into `legal_statute_chunks`.
+        Guarantees idempotency and strict mock isolation.
         """
         if not os.path.exists(self.chunks_dir):
             raise FileNotFoundError(f"Chunks directory not found: {self.chunks_dir}")
+
+        # Block live vectorization if GEMINI_API_KEY is not configured
+        if not dry_run and not test_mode and not self.embedding_service.is_live_ready:
+            report = {
+                "status": "blocked_missing_credentials",
+                "message": (
+                    "Live semantic vector ingestion is blocked: valid GEMINI_API_KEY is not configured. "
+                    "Mock vectors are strictly prohibited from entering production Qdrant collections."
+                ),
+                "embeddingModel": APPROVED_EMBEDDING_MODEL,
+                "embeddingVersion": EMBEDDING_VERSION,
+                "vectorDimensions": APPROVED_VECTOR_DIMENSION,
+            }
+            return report
 
         # Load catalog for source hash and file path
         source_catalog = {}
@@ -70,14 +93,13 @@ class VectorIngestionService:
             chunks = data.get("chunks", [])
             src_meta = source_catalog.get(sid, {})
 
-            # Filter only validated chunks
+            # Filter only validated chunks with substantive content
             valid_chunks = [c for c in chunks if c.get("chunk_text") and len(c.get("chunk_text", "").strip()) >= 15]
 
             points_to_upsert = []
             for c in valid_chunks:
                 cid = c.get("chunk_id")
-                # Deterministic UUID or string ID for Qdrant
-                # Generate deterministic 32-char hex string from chunk_id
+                # Deterministic 32-char hex string from chunk_id
                 point_id = hashlib.md5(cid.encode("utf-8")).hexdigest()
                 text = c.get("chunk_text", "")
 
@@ -101,6 +123,8 @@ class VectorIngestionService:
                     "validation_status": "VALIDATED",
                     "legal_status": "in_force" if c.get("is_current") else "historical",
                     "jurisdiction": "Republic of India",
+                    "embedding_model": APPROVED_EMBEDDING_MODEL,
+                    "embedding_version": EMBEDDING_VERSION,
                 }
 
                 points_to_upsert.append({
@@ -112,10 +136,10 @@ class VectorIngestionService:
             total_chunks_processed += len(valid_chunks)
 
             if not dry_run and points_to_upsert:
-                # Generate embeddings in batches
+                # Generate embeddings in batches via gemini-embedding-2 (768 dims)
                 texts = [p["text"] for p in points_to_upsert]
                 vectors = self.embedding_service.generate_batch_embeddings(
-                    texts, task_type="RETRIEVAL_DOCUMENT", batch_size=batch_size
+                    texts, batch_size=batch_size
                 )
 
                 qdrant_points = [
@@ -127,7 +151,7 @@ class VectorIngestionService:
                     for p, vec in zip(points_to_upsert, vectors)
                 ]
 
-                upsert_res = self.qdrant_service.upsert_points("legal_statute_chunks", qdrant_points)
+                self.qdrant_service.upsert_points("legal_statute_chunks", qdrant_points)
                 total_vectors_upserted += len(qdrant_points)
 
             sources_summary.append({
@@ -139,14 +163,18 @@ class VectorIngestionService:
             })
 
         report = {
-            "executionMode": "dry_run" if dry_run else "live",
+            "status": "completed",
+            "executionMode": "dry_run" if dry_run else ("test_mode" if test_mode else "live"),
             "collectionName": "legal_statute_chunks",
+            "embeddingModel": APPROVED_EMBEDDING_MODEL,
+            "embeddingVersion": EMBEDDING_VERSION,
+            "vectorDimensions": APPROVED_VECTOR_DIMENSION,
             "totalChunksProcessed": total_chunks_processed,
             "totalVectorsUpserted": total_vectors_upserted if not dry_run else 0,
             "sources": sources_summary,
         }
 
-        if not dry_run:
+        if not dry_run and not test_mode:
             with open(self.report_file, "w", encoding="utf-8") as rf:
                 json.dump(report, rf, indent=2, ensure_ascii=False)
 

@@ -2,7 +2,7 @@ import os
 import re
 import json
 import logging
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 
 from app.core.config import settings
 from app.services.embedding_service import EmbeddingService, default_embedding_service
@@ -57,11 +57,9 @@ def extract_legal_entities(query: str) -> Dict[str, Any]:
         if rev_match:
             detected_section = rev_match.group(1).strip()
 
-    # Normalize section number by removing outer parentheses
     if detected_section:
         detected_section = re.sub(r"\(.*\)", "", detected_section).strip()
 
-    # Extract salient search keywords
     tokens = [w.lower() for w in re.findall(r"\b[A-Za-z0-9]+\b", query)]
     keywords = [t for t in tokens if t not in STOP_WORDS and len(t) > 2]
 
@@ -75,8 +73,10 @@ def extract_legal_entities(query: str) -> Dict[str, Any]:
 class RetrievalService:
     """
     Precision Indian Legal Retrieval Engine.
-    Combines dense semantic vector retrieval via Qdrant with sparse lexical/section matching
-    and local legal corpus fallback.
+    Differentiates strictly between:
+    1. Real dense semantic vector search via Qdrant (when credentials & points are active).
+    2. Exact statutory section matching and keyword lexical lookups (from local verified corpus).
+    Mock vectors are strictly quarantined and never represented as real semantic embeddings.
     """
 
     def __init__(
@@ -91,7 +91,7 @@ class RetrievalService:
         self._local_chunks_cache: Optional[List[Dict[str, Any]]] = None
 
     def _load_local_chunks(self) -> List[Dict[str, Any]]:
-        """Caches and returns all processed corpus chunks from disk."""
+        """Caches and returns all validated corpus chunks from disk."""
         if self._local_chunks_cache is not None:
             return self._local_chunks_cache
 
@@ -135,96 +135,103 @@ class RetrievalService:
         dense_weight: float = 0.65,
     ) -> List[Dict[str, Any]]:
         """
-        Executes hybrid retrieval:
-        1. Parse legal query entities (Act code, Section/Article).
-        2. Execute dense vector search via Qdrant (or local corpus fallback).
-        3. Score sparse keyword & exact section matches.
-        4. Apply hybrid linear combination and return top ranked chunks.
+        Executes precision retrieval:
+        1. Checks whether live semantic vector retrieval via Qdrant is available.
+        2. If available, executes dense search via gemini-embedding-2.
+        3. If unavailable or in fallback mode, performs exact lexical & section matching,
+           explicitly labeling the retrieval method as 'lexical_exact_section' or 'lexical_keyword'.
         """
         parsed = extract_legal_entities(query)
         target_act = act_short_code or parsed["act_short_code"]
         target_section = section_number or parsed["section_number"]
         keywords = parsed["keywords"]
 
-        # Step 1: Check Qdrant reachability and collection status
+        # Check Qdrant reachability and collection status
         qdrant_health = self.qdrant_service.check_health()
         qdrant_reachable = qdrant_health.get("qdrantReachable", False)
+        col_points = qdrant_health.get("collections", {}).get("legal_statute_chunks", {}).get("points_count", 0)
+
+        # Real semantic search is active only when credentials exist and Qdrant has points
+        is_semantic_live = (
+            self.embedding_service.is_live_ready and
+            qdrant_reachable and
+            col_points > 0
+        )
 
         candidates: List[Dict[str, Any]] = []
 
-        if qdrant_reachable:
-            query_vector = self.embedding_service.embed_query(query)
-
-            # Search in Qdrant legal_statute_chunks if populated
-            col_info = qdrant_health.get("collections", {}).get("legal_statute_chunks", {})
-            if col_info.get("points_count", 0) > 0:
+        # Branch A: Live Qdrant vector search or explicit mock test search
+        if qdrant_reachable and (is_semantic_live or self.qdrant_service.mock_mode):
+            try:
+                query_vector = self.embedding_service.embed_query(query)
                 filter_dict = {}
                 if target_act:
                     filter_dict["act_short_code"] = target_act
 
-                q_results = self.qdrant_service.search(
-                    collection_name="legal_statute_chunks",
-                    query_vector=query_vector,
-                    filter_dict=filter_dict or None,
-                    limit=limit * 3,
-                    score_threshold=0.2,
-                )
+                if col_points > 0:
+                    q_results = self.qdrant_service.search(
+                        collection_name="legal_statute_chunks",
+                        query_vector=query_vector,
+                        filter_dict=filter_dict or None,
+                        limit=limit * 3,
+                        score_threshold=0.2,
+                    )
+                    for hit in q_results:
+                        payload = hit.get("payload", {})
+                        candidates.append({
+                            "chunk_id": payload.get("chunk_id", hit["id"]),
+                            "act_name": payload.get("act_name", ""),
+                            "act_short_code": payload.get("act_short_code", ""),
+                            "section_number": str(payload.get("section_number", "")),
+                            "section_heading": payload.get("section_heading", ""),
+                            "chunk_text": payload.get("chunk_text", ""),
+                            "page_number": payload.get("page_number"),
+                            "source_file": payload.get("source_file", ""),
+                            "cross_mapped_provision": payload.get("cross_mapped_provision"),
+                            "dense_score": hit.get("score", 0.5),
+                            "origin": "qdrant_vector",
+                        })
 
-                for hit in q_results:
-                    payload = hit.get("payload", {})
-                    candidates.append({
-                        "chunk_id": payload.get("chunk_id", hit["id"]),
-                        "act_name": payload.get("act_name", ""),
-                        "act_short_code": payload.get("act_short_code", ""),
-                        "section_number": str(payload.get("section_number", "")),
-                        "section_heading": payload.get("section_heading", ""),
-                        "chunk_text": payload.get("chunk_text", ""),
-                        "page_number": payload.get("page_number"),
-                        "source_file": payload.get("source_file", ""),
-                        "cross_mapped_provision": payload.get("cross_mapped_provision"),
-                        "dense_score": hit.get("score", 0.5),
-                    })
+                # If tenant case documents search requested
+                if case_id and user_id:
+                    case_results = self.qdrant_service.search_with_tenant_isolation(
+                        collection_name="case_document_chunks",
+                        query_vector=query_vector,
+                        owner_user_id=user_id,
+                        case_id=case_id,
+                        limit=limit,
+                    )
+                    for hit in case_results:
+                        payload = hit.get("payload", {})
+                        candidates.append({
+                            "chunk_id": payload.get("chunk_id", hit["id"]),
+                            "act_name": "Case Document",
+                            "act_short_code": "CASE",
+                            "section_number": "N/A",
+                            "section_heading": payload.get("title", ""),
+                            "chunk_text": payload.get("chunk_text", ""),
+                            "page_number": payload.get("page_number"),
+                            "source_file": payload.get("source_file", ""),
+                            "cross_mapped_provision": None,
+                            "dense_score": hit.get("score", 0.8),
+                            "origin": "qdrant_tenant_case",
+                        })
+            except Exception as e:
+                logger.warning(f"Vector search encounter issue ({e}), falling back to lexical search.")
 
-            # If user & case provided, search tenant-isolated case documents
-            if case_id and user_id:
-                case_results = self.qdrant_service.search_with_tenant_isolation(
-                    collection_name="case_document_chunks",
-                    query_vector=query_vector,
-                    owner_user_id=user_id,
-                    case_id=case_id,
-                    limit=limit,
-                )
-                for hit in case_results:
-                    payload = hit.get("payload", {})
-                    candidates.append({
-                        "chunk_id": payload.get("chunk_id", hit["id"]),
-                        "act_name": "Case Document",
-                        "act_short_code": "CASE",
-                        "section_number": "N/A",
-                        "section_heading": payload.get("title", ""),
-                        "chunk_text": payload.get("chunk_text", ""),
-                        "page_number": payload.get("page_number"),
-                        "source_file": payload.get("source_file", ""),
-                        "cross_mapped_provision": None,
-                        "dense_score": hit.get("score", 0.8),
-                    })
-
-        # Step 2: If Qdrant had no points or returned few results, use local corpus
+        # Branch B: Lexical fallback from verified local corpus
         if len(candidates) < limit:
             local_chunks = self._load_local_chunks()
             for c in local_chunks:
-                # Apply Act filter if specified
                 if target_act and c["act_short_code"] != target_act:
                     continue
-
-                # Compute dense proxy score (or embedding cosine if mock/real embedding service is active)
-                dense_score = 0.5
                 candidates.append({
                     **c,
-                    "dense_score": dense_score,
+                    "dense_score": 0.0,  # Zero dense score: do NOT claim semantic score without real vectors
+                    "origin": "local_lexical_corpus",
                 })
 
-        # Step 3: Compute Sparse / Keyword Score & Exact Match Boost
+        # Score sparse keyword and exact section matches
         scored_results: List[Dict[str, Any]] = []
         seen_ids = set()
 
@@ -239,39 +246,41 @@ class RetrievalService:
             chunk_sec = str(c.get("section_number", "")).lower()
             chunk_act = str(c.get("act_short_code", "")).upper()
 
-            # Exact section match
             exact_sec_match = False
             if target_section:
                 clean_sec = target_section.lower().strip()
                 if chunk_sec == clean_sec or chunk_sec.startswith(clean_sec + "(") or chunk_sec.endswith(" " + clean_sec):
                     exact_sec_match = True
 
-            # Keyword overlap
             kw_hits = 0
             for kw in keywords:
                 if kw in chunk_text or kw in section_heading:
                     kw_hits += 1
 
             kw_ratio = (kw_hits / max(len(keywords), 1)) if keywords else 0.0
-
-            # Calculate sparse score [0, 1]
             sparse_score = kw_ratio
-            if exact_sec_match:
-                sparse_score = min(1.0, sparse_score + 0.6)
 
-            dense_score = c.get("dense_score", 0.5)
+            is_vector_origin = c.get("origin") in ("qdrant_vector", "qdrant_tenant_case")
+            dense_score = c.get("dense_score", 0.0)
 
-            # Combined hybrid score
-            hybrid_score = (dense_weight * dense_score) + ((1.0 - dense_weight) * sparse_score)
-
-            # Boost exact section if Act also matches
-            if exact_sec_match and (not target_act or target_act == chunk_act):
-                hybrid_score = min(1.0, hybrid_score + 0.25)
-                retrieval_type = "exact_section"
-            elif kw_hits > 0 and dense_score > 0.4:
-                retrieval_type = "hybrid"
+            if is_vector_origin:
+                # True hybrid scoring
+                hybrid_score = (dense_weight * dense_score) + ((1.0 - dense_weight) * sparse_score)
+                if exact_sec_match:
+                    hybrid_score = min(1.0, hybrid_score + 0.25)
+                    retrieval_type = "hybrid_exact_section"
+                elif dense_score > 0.4 and kw_hits > 0:
+                    retrieval_type = "hybrid_vector_lexical"
+                else:
+                    retrieval_type = "dense_semantic"
             else:
-                retrieval_type = "dense"
+                # Strictly Lexical Scoring (No fake dense score claimed)
+                if exact_sec_match:
+                    hybrid_score = min(1.0, 0.70 + (0.30 * kw_ratio))
+                    retrieval_type = "lexical_exact_section"
+                else:
+                    hybrid_score = min(1.0, kw_ratio * 0.8)
+                    retrieval_type = "lexical_keyword"
 
             if hybrid_score >= score_threshold:
                 scored_results.append({
@@ -286,9 +295,9 @@ class RetrievalService:
                     "cross_mapped_provision": c.get("cross_mapped_provision"),
                     "score": round(float(hybrid_score), 4),
                     "retrieval_type": retrieval_type,
+                    "is_semantic_vector": is_vector_origin,
                 })
 
-        # Sort descending by score
         scored_results.sort(key=lambda x: x["score"], reverse=True)
         return scored_results[:limit]
 

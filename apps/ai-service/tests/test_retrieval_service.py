@@ -49,7 +49,7 @@ class TestRetrievalService(unittest.TestCase):
         top = results[0]
         self.assertEqual(top["act_short_code"], "BNS")
         self.assertEqual(top["section_number"], "103")
-        self.assertEqual(top["retrieval_type"], "exact_section")
+        self.assertEqual(top["retrieval_type"], "lexical_exact_section")
         self.assertGreaterEqual(top["score"], 0.7)
 
     def test_retrieve_with_qdrant_points(self):

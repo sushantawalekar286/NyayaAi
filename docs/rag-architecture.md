@@ -15,13 +15,13 @@ sequenceDiagram
     participant Mongo as MongoDB (nyaya_ai)
     participant AI as Python FastAPI Engine (:8000)
     participant Qdrant as Qdrant Vector Engine (:6333)
-    participant Gemini as Google Gemini API (1.5 Flash)
+    participant Gemini as Google Gemini API (3.6 Flash)
 
     User->>Gateway: POST /api/v1/chat/conversations/:id/messages
     Note over Gateway: Verify JWT Cookie & User Ownership
     Gateway->>Mongo: Persist User Message (sender: 'user')
     Gateway->>AI: POST /api/v1/internal/chat/generate (X-AI-Service-Secret)
-    AI->>Qdrant: Hybrid Search (768d text-embedding-004 + Payload Filters)
+    AI->>Qdrant: Hybrid Search (768d gemini-embedding-2 + Payload Filters)
     Qdrant-->>AI: Top Grounded Statutory Chunks
     Note over AI: Assemble Grounded Context Prompt + Disclaimer
     AI->>Gemini: Generate Legal Synthesis

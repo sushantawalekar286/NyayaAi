@@ -8,7 +8,8 @@ from app.core.config import settings
 
 logger = logging.getLogger("nyaya.qdrant")
 
-APPROVED_EMBEDDING_MODEL = "text-embedding-004"
+APPROVED_EMBEDDING_MODEL = "gemini-embedding-2"
+APPROVED_EMBEDDING_VERSION = "2.0"
 APPROVED_VECTOR_DIMENSION = 768
 APPROVED_DISTANCE_METRIC = "Cosine"
 
@@ -17,6 +18,7 @@ COLLECTION_CONFIGS = {
         "dimensions": APPROVED_VECTOR_DIMENSION,
         "distance": APPROVED_DISTANCE_METRIC,
         "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
         "description": "Public Central & State Acts statutory chunks",
         "payload_indexes": ["source_id", "act_name", "section_number", "act_short_code", "is_current", "validation_status"],
     },
@@ -24,6 +26,7 @@ COLLECTION_CONFIGS = {
         "dimensions": APPROVED_VECTOR_DIMENSION,
         "distance": APPROVED_DISTANCE_METRIC,
         "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
         "description": "Public Supreme Court & High Court reported judgment chunks",
         "payload_indexes": ["source_id", "court", "citation", "judgment_date"],
     },
@@ -31,16 +34,22 @@ COLLECTION_CONFIGS = {
         "dimensions": APPROVED_VECTOR_DIMENSION,
         "distance": APPROVED_DISTANCE_METRIC,
         "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
         "description": "Confidential multi-tenant case filings (Strict isolation by owner_user_id, case_id)",
         "payload_indexes": ["owner_user_id", "case_id", "document_id"],
     },
 }
 
 
+class ModelMismatchError(Exception):
+    """Raised when an attempt is made to mix vectors from different embedding models."""
+    pass
+
+
 class QdrantService:
     """
     Client service for Qdrant Vector Search Engine.
-    Enforces collection schemas, payload indexing, Cosine metric, and tenant isolation.
+    Enforces collection schemas, payload indexing, Cosine metric, model versioning, and tenant isolation.
     """
 
     def __init__(
@@ -80,11 +89,14 @@ class QdrantService:
                     "exists": True,
                     "points_count": len(self._mock_storage.get(col, [])),
                     "vector_size": APPROVED_VECTOR_DIMENSION,
+                    "model": APPROVED_EMBEDDING_MODEL,
+                    "version": APPROVED_EMBEDDING_VERSION,
                 }
             return {
                 "qdrantUrl": self.url,
                 "qdrantReachable": True,
                 "embeddingModel": APPROVED_EMBEDDING_MODEL,
+                "embeddingVersion": APPROVED_EMBEDDING_VERSION,
                 "vectorDimensions": APPROVED_VECTOR_DIMENSION,
                 "distanceMetric": APPROVED_DISTANCE_METRIC,
                 "geminiApiKeyConfigured": is_gemini_configured,
@@ -105,6 +117,8 @@ class QdrantService:
                         "exists": True,
                         "points_count": details.points_count,
                         "vector_size": details.config.params.vectors.size,
+                        "model": APPROVED_EMBEDDING_MODEL,
+                        "version": APPROVED_EMBEDDING_VERSION,
                     }
                 else:
                     collections_info[col] = {"exists": False, "points_count": 0}
@@ -117,6 +131,7 @@ class QdrantService:
                 "qdrantUrl": self.url,
                 "qdrantReachable": False,
                 "embeddingModel": APPROVED_EMBEDDING_MODEL,
+                "embeddingVersion": APPROVED_EMBEDDING_VERSION,
                 "vectorDimensions": APPROVED_VECTOR_DIMENSION,
                 "distanceMetric": APPROVED_DISTANCE_METRIC,
                 "geminiApiKeyConfigured": is_gemini_configured,
@@ -129,6 +144,7 @@ class QdrantService:
             "qdrantUrl": self.url,
             "qdrantReachable": reachable,
             "embeddingModel": APPROVED_EMBEDDING_MODEL,
+            "embeddingVersion": APPROVED_EMBEDDING_VERSION,
             "vectorDimensions": APPROVED_VECTOR_DIMENSION,
             "distanceMetric": APPROVED_DISTANCE_METRIC,
             "geminiApiKeyConfigured": is_gemini_configured,
@@ -138,23 +154,23 @@ class QdrantService:
 
     def initialize_collections(self, force: bool = False) -> Dict[str, Any]:
         """
-        Initializes the 3 approved collections with 768 dimensions and Cosine metric.
-        Sets up payload indexes for metadata filtering.
+        Creates the 3 collections in Qdrant with 768 dimensions and Cosine metric.
         """
         if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
-            return {"status": "success", "initialized": list(COLLECTION_CONFIGS.keys()), "mock_mode": True}
+            return {"status": "success", "mock_mode": True, "created": list(COLLECTION_CONFIGS.keys())}
 
         client = self.get_client()
-        existing = {c.name for c in client.get_collections().collections}
+        existing_cols = {c.name for c in client.get_collections().collections}
         created = []
 
         for col_name, cfg in COLLECTION_CONFIGS.items():
-            if col_name in existing and not force:
-                logger.info(f"Collection {col_name} already exists. Skipping initialization.")
-                continue
-
-            if col_name in existing and force:
-                client.delete_collection(col_name)
+            if col_name in existing_cols:
+                if force:
+                    logger.warning(f"Recreating Qdrant collection: {col_name}")
+                    client.delete_collection(col_name)
+                else:
+                    logger.info(f"Qdrant collection already exists: {col_name}")
+                    continue
 
             client.create_collection(
                 collection_name=col_name,
@@ -165,8 +181,7 @@ class QdrantService:
             )
             created.append(col_name)
 
-            # Create payload indexes
-            for field_name in cfg.get("payload_indexes", []):
+            for field_name in cfg["payload_indexes"]:
                 try:
                     client.create_payload_index(
                         collection_name=col_name,
@@ -185,7 +200,7 @@ class QdrantService:
     ) -> Dict[str, Any]:
         """
         Upserts vector points into a Qdrant collection.
-        Points format: [{'id': str, 'vector': List[float], 'payload': Dict[str, Any]}]
+        Enforces dimension (768), model metadata, and model consistency.
         """
         if collection_name not in COLLECTION_CONFIGS:
             raise ValueError(f"Unauthorized collection: {collection_name}")
@@ -193,13 +208,28 @@ class QdrantService:
         if not points:
             return {"upserted": 0}
 
+        # Validate points integrity and dimensions
+        for pt in points:
+            vec = pt.get("vector", [])
+            if len(vec) != APPROVED_VECTOR_DIMENSION:
+                raise ValueError(
+                    f"Vector dimension mismatch: expected {APPROVED_VECTOR_DIMENSION}, got {len(vec)}."
+                )
+            payload = pt.setdefault("payload", {})
+            payload_model = payload.get("embedding_model", APPROVED_EMBEDDING_MODEL)
+            if payload_model != APPROVED_EMBEDDING_MODEL:
+                raise ModelMismatchError(
+                    f"Model mismatch: collection requires {APPROVED_EMBEDDING_MODEL}, but vector was generated by {payload_model}. Vectors from different models cannot be mixed."
+                )
+            payload["embedding_model"] = APPROVED_EMBEDDING_MODEL
+            payload["embedding_version"] = APPROVED_EMBEDDING_VERSION
+
         if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
             storage = self._mock_storage[collection_name]
             existing_ids = {p["id"] for p in storage}
             upserted_count = 0
             for pt in points:
                 if pt["id"] in existing_ids:
-                    # Replace
                     storage = [p for p in storage if p["id"] != pt["id"]]
                 storage.append(pt)
                 upserted_count += 1
@@ -237,12 +267,14 @@ class QdrantService:
         if collection_name not in COLLECTION_CONFIGS:
             raise ValueError(f"Unauthorized collection: {collection_name}")
 
+        if len(query_vector) != APPROVED_VECTOR_DIMENSION:
+            raise ValueError(f"Query vector dimension must be {APPROVED_VECTOR_DIMENSION}")
+
         if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
             storage = self._mock_storage[collection_name]
             results = []
             for item in storage:
                 payload = item.get("payload", {})
-                # Apply filter matching
                 if filter_dict:
                     match = True
                     for k, v in filter_dict.items():
@@ -272,7 +304,6 @@ class QdrantService:
 
         client = self.get_client()
 
-        # Build Qdrant filter
         qfilter = None
         if filter_dict:
             conditions = []
@@ -326,6 +357,18 @@ class QdrantService:
             limit=limit,
             score_threshold=score_threshold,
         )
+
+    def get_collection_point_count(self, collection_name: str) -> int:
+        """Returns the actual number of points in a collection."""
+        if collection_name not in COLLECTION_CONFIGS:
+            raise ValueError(f"Unauthorized collection: {collection_name}")
+        if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
+            return len(self._mock_storage.get(collection_name, []))
+        try:
+            client = self.get_client()
+            return client.get_collection(collection_name).points_count
+        except Exception:
+            return 0
 
 
 # Backward compatibility helpers

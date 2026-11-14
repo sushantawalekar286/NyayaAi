@@ -90,7 +90,7 @@ class TestLegalPipeline(unittest.TestCase):
         status = check_qdrant_status()
         self.assertEqual(status["vectorDimensions"], 768)
         self.assertEqual(status["distanceMetric"], "Cosine")
-        self.assertEqual(status["embeddingModel"], "text-embedding-004")
+        self.assertEqual(status["embeddingModel"], "gemini-embedding-2")
         self.assertEqual(status["status"], "boundary_locked_awaiting_prerequisites")
         # Ensure fake vectors cannot be generated
         with self.assertRaises(RuntimeError) as ctx:

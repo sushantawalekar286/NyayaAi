@@ -26,7 +26,7 @@ class TestQdrantService(unittest.TestCase):
             self.assertEqual(cfg["distance"], APPROVED_DISTANCE_METRIC)
             self.assertEqual(cfg["distance"], "Cosine")
             self.assertEqual(cfg["model"], APPROVED_EMBEDDING_MODEL)
-            self.assertEqual(cfg["model"], "text-embedding-004")
+            self.assertEqual(cfg["model"], "gemini-embedding-2")
 
     def test_unauthorized_collection_rejection(self):
         with self.assertRaises(ValueError):

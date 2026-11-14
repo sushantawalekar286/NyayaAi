@@ -14,8 +14,8 @@ class Settings(BaseSettings):
 
     # Google Gemini & Embeddings
     GEMINI_API_KEY: str | None = None
-    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
-    GEMINI_GENERATION_MODEL: str = "gemini-1.5-flash"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2"
+    GEMINI_GENERATION_MODEL: str = "gemini-3.6-flash"
     EMBEDDING_DIMENSION: int = 768
 
     # Qdrant Vector Engine
