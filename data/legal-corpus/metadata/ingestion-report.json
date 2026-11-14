@@ -1,0 +1,95 @@
+{
+  "executionMode": "live",
+  "timestamp": "2026-11-14T05:05:16Z",
+  "durationSeconds": 57.06,
+  "totalSourcesProcessed": 7,
+  "totalSectionsExtracted": 1927,
+  "totalChunksGenerated": 2481,
+  "totalCharactersProcessed": 3767260,
+  "results": [
+    {
+      "sourceId": "src_constitution_india",
+      "actName": "Constitution of India",
+      "status": "success",
+      "pageCount": 402,
+      "isScanned": false,
+      "sectionsDetected": 165,
+      "sectionsParsed": 56,
+      "requiresManualReview": 13,
+      "incompleteSections": 109,
+      "chunksGenerated": 122
+    },
+    {
+      "sourceId": "src_bns_2023",
+      "actName": "Bharatiya Nyaya Sanhita, 2023",
+      "status": "success",
+      "pageCount": 112,
+      "isScanned": false,
+      "sectionsDetected": 355,
+      "sectionsParsed": 354,
+      "requiresManualReview": 0,
+      "incompleteSections": 1,
+      "chunksGenerated": 468
+    },
+    {
+      "sourceId": "src_bnss_2023",
+      "actName": "Bharatiya Nagarik Suraksha Sanhita, 2023",
+      "status": "success",
+      "pageCount": 249,
+      "isScanned": false,
+      "sectionsDetected": 487,
+      "sectionsParsed": 487,
+      "requiresManualReview": 302,
+      "incompleteSections": 0,
+      "chunksGenerated": 915
+    },
+    {
+      "sourceId": "src_bsa_2023",
+      "actName": "Bharatiya Sakshya Adhiniyam, 2023",
+      "status": "success",
+      "pageCount": 47,
+      "isScanned": false,
+      "sectionsDetected": 160,
+      "sectionsParsed": 156,
+      "requiresManualReview": 26,
+      "incompleteSections": 4,
+      "chunksGenerated": 225
+    },
+    {
+      "sourceId": "src_ipc_1860",
+      "actName": "Indian Penal Code, 1860",
+      "status": "success",
+      "pageCount": 205,
+      "isScanned": false,
+      "sectionsDetected": 1170,
+      "sectionsParsed": 722,
+      "requiresManualReview": 0,
+      "incompleteSections": 334,
+      "chunksGenerated": 550
+    },
+    {
+      "sourceId": "src_crpc_1973",
+      "actName": "Code of Criminal Procedure, 1973",
+      "status": "success",
+      "pageCount": 368,
+      "isScanned": false,
+      "sectionsDetected": 54,
+      "sectionsParsed": 50,
+      "requiresManualReview": 0,
+      "incompleteSections": 4,
+      "chunksGenerated": 47
+    },
+    {
+      "sourceId": "src_cp_act_2019",
+      "actName": "Consumer Protection Act, 2019",
+      "status": "success",
+      "pageCount": 40,
+      "isScanned": false,
+      "sectionsDetected": 102,
+      "sectionsParsed": 102,
+      "requiresManualReview": 54,
+      "incompleteSections": 0,
+      "chunksGenerated": 154
+    }
+  ]
+}

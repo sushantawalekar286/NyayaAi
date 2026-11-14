@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.routes import health
+from app.api.routes import health, ingestion
 from app.core.config import settings
 from app.schemas.health import RootResponse
 
@@ -51,6 +51,7 @@ def root():
 
 # Mount API v1 routers
 app.include_router(health.router, prefix="/api/v1")
+app.include_router(ingestion.router, prefix="/api/v1")
 
 
 if __name__ == "__main__":
