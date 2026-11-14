@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Scale,
   LayoutDashboard,
@@ -19,9 +19,18 @@ import {
   LogOut,
   ExternalLink,
 } from 'lucide-react';
-import { MOCK_USER } from '../../data/mockData';
+import { useAuth } from '../../features/auth/useAuth';
 
 export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    setMobileOpen(false);
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
   const mainNavigation = [
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { name: 'Ask Legal AI', href: '/chat', icon: MessageSquare, badge: 'AI' },
@@ -37,8 +46,13 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
 
   const adminNavigation = [
     { name: 'My Profile', href: '/profile', icon: UserCheck },
-    { name: 'System Telemetry', href: '/admin', icon: Activity, badge: 'Phase 1' },
+    ...(user?.role === 'Admin'
+      ? [{ name: 'Admin & Users', href: '/admin', icon: Activity, badge: 'Admin' }]
+      : []),
   ];
+
+  const displayName = user?.fullName || 'Legal Scholar';
+  const displayRole = user?.role || 'Citizen';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#14243A] text-slate-300 border-r border-[#1E3452] select-none">
@@ -70,12 +84,12 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
       {/* Role Pill Banner */}
       {!collapsed && (
         <div className="px-4 py-3 bg-[#0E1B2C] border-b border-[#1E3452]/70 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-xs font-semibold text-slate-200">{MOCK_USER.name}</span>
+          <div className="flex items-center gap-2 overflow-hidden">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span className="text-xs font-semibold text-slate-200 truncate">{displayName}</span>
           </div>
-          <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-[#C49A52]/20 text-[#D8B473] border border-[#C49A52]/30">
-            {MOCK_USER.role}
+          <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-[#C49A52]/20 text-[#D8B473] border border-[#C49A52]/30 shrink-0">
+            {displayRole}
           </span>
         </div>
       )}
@@ -162,16 +176,17 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
           {!collapsed && <span>Public Landing</span>}
         </NavLink>
 
-        <NavLink
-          to="/login"
-          className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 transition-colors ${
+        <button
+          type="button"
+          onClick={handleLogout}
+          className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 transition-colors cursor-pointer text-left ${
             collapsed ? 'justify-center px-2' : ''
           }`}
           title="Sign Out"
         >
           <LogOut className="w-4 h-4 shrink-0" />
           {!collapsed && <span>Sign Out</span>}
-        </NavLink>
+        </button>
       </div>
     </div>
   );

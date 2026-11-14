@@ -1,8 +1,16 @@
 import React from 'react';
-import { Outlet, Link } from 'react-router-dom';
+import { Outlet, Link, Navigate } from 'react-router-dom';
 import { Scale, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { useAuth } from '../features/auth/useAuth';
 
 export default function AuthLayout() {
+  const { isAuthenticated, loading } = useAuth();
+
+  // If already authenticated, redirect to workspace dashboard
+  if (!loading && isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
   return (
     <div className="min-h-screen flex bg-[#F7F8FA] text-slate-800">
       {/* Left Column: Brand Showcase (Hidden on Mobile) */}

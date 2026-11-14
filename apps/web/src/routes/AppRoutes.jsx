@@ -6,6 +6,10 @@ import PublicLayout from '../layouts/PublicLayout';
 import AuthLayout from '../layouts/AuthLayout';
 import AppLayout from '../layouts/AppLayout';
 
+// Route Guards
+import ProtectedRoute from '../features/auth/ProtectedRoute';
+import RoleProtectedRoute from '../features/auth/RoleProtectedRoute';
+
 // Public Pages
 import LandingPage from '../pages/Landing/LandingPage';
 import NotFound from '../pages/NotFound';
@@ -38,7 +42,7 @@ export default function AppRoutes() {
         <Route path="/" element={<LandingPage />} />
       </Route>
 
-      {/* Authentication Pages */}
+      {/* Authentication Pages (Redirects to /dashboard if already logged in) */}
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
@@ -46,20 +50,31 @@ export default function AppRoutes() {
         <Route path="/reset-password" element={<ResetPassword />} />
       </Route>
 
-      {/* Internal Application Pages */}
-      <Route element={<AppLayout />}>
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/chat" element={<ChatPage />} />
-        <Route path="/research" element={<ResearchPage />} />
-        <Route path="/documents" element={<DocumentsPage />} />
-        <Route path="/cases" element={<CaseWorkspacePage />} />
-        <Route path="/voice" element={<VoiceAssistantPage />} />
-        <Route path="/citizen-help" element={<CitizenHelpPage />} />
-        <Route path="/courtroom" element={<VirtualCourtroomPage />} />
-        <Route path="/drafting" element={<LegalDraftingPage />} />
-        <Route path="/academy" element={<AcademyPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/admin" element={<AdminPage />} />
+      {/* Protected Application Workspace Pages */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<AppLayout />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/chat" element={<ChatPage />} />
+          <Route path="/research" element={<ResearchPage />} />
+          <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/cases" element={<CaseWorkspacePage />} />
+          <Route path="/voice" element={<VoiceAssistantPage />} />
+          <Route path="/citizen-help" element={<CitizenHelpPage />} />
+          <Route path="/courtroom" element={<VirtualCourtroomPage />} />
+          <Route path="/drafting" element={<LegalDraftingPage />} />
+          <Route path="/academy" element={<AcademyPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+
+          {/* Strictly Admin Protected Route */}
+          <Route
+            path="/admin"
+            element={
+              <RoleProtectedRoute allowedRoles={['Admin']}>
+                <AdminPage />
+              </RoleProtectedRoute>
+            }
+          />
+        </Route>
       </Route>
 
       {/* Fallback 404 Route */}

@@ -1,19 +1,98 @@
 import axios from 'axios';
 
 /**
- * Axios instance configured to communicate with the NyayaAI Node.js Express backend.
- * Reads base URL from VITE_API_URL environment variable.
+ * NyayaAI Primary Axios Client Instance
+ *
+ * Configured with withCredentials: true so secure HTTP-only cookies
+ * (e.g. refreshToken) are automatically dispatched to Node.js on port 5000.
  */
+let inMemoryAccessToken = null;
+let refreshPromise = null;
+
+export const setAccessToken = (token) => {
+  inMemoryAccessToken = token;
+};
+
+export const getAccessToken = () => inMemoryAccessToken;
+
+export const clearAccessToken = () => {
+  inMemoryAccessToken = null;
+};
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1',
-  timeout: 5000,
+  timeout: 10000,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
+// Request Interceptor: Attach in-memory access token
+api.interceptors.request.use(
+  (config) => {
+    if (inMemoryAccessToken && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${inMemoryAccessToken}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// Response Interceptor: Seamless token rotation on 401
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+
+    // Do not attempt refresh on auth login, register, or refresh endpoints themselves
+    const isAuthRoute =
+      originalRequest?.url?.includes('/auth/login') ||
+      originalRequest?.url?.includes('/auth/register') ||
+      originalRequest?.url?.includes('/auth/refresh');
+
+    if (error.response?.status === 401 && !originalRequest?._retry && !isAuthRoute) {
+      originalRequest._retry = true;
+
+      try {
+        // Reuse concurrent refresh requests to prevent token race conditions
+        if (!refreshPromise) {
+          refreshPromise = axios
+            .post(
+              `${import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1'}/auth/refresh`,
+              {},
+              { withCredentials: true }
+            )
+            .then((res) => {
+              const newAccessToken = res.data?.data?.accessToken;
+              if (newAccessToken) {
+                setAccessToken(newAccessToken);
+                return newAccessToken;
+              }
+              throw new Error('No access token returned from refresh');
+            })
+            .finally(() => {
+              refreshPromise = null;
+            });
+        }
+
+        const newAccessToken = await refreshPromise;
+        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        return api(originalRequest);
+      } catch (refreshError) {
+        clearAccessToken();
+        // Dispatch session expired custom event for UI reaction
+        window.dispatchEvent(new CustomEvent('nyaya:auth:expired'));
+        return Promise.reject(refreshError);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
 /**
- * Fetch core Node.js server health status.
+ * System Health Probes
  */
 export const checkServerHealth = async () => {
   try {
@@ -34,9 +113,6 @@ export const checkServerHealth = async () => {
   }
 };
 
-/**
- * Fetch MongoDB database health status through the Node.js server.
- */
 export const checkDatabaseHealth = async () => {
   try {
     const response = await api.get('/health/database');
@@ -58,9 +134,6 @@ export const checkDatabaseHealth = async () => {
   }
 };
 
-/**
- * Fetch Python FastAPI AI service health through the Node.js server bridge.
- */
 export const checkAiServiceHealth = async () => {
   try {
     const response = await api.get('/health/ai');
@@ -72,7 +145,6 @@ export const checkAiServiceHealth = async () => {
       data: aiService,
     };
   } catch (error) {
-    // If Express returned 503 Service Unavailable with JSON details
     const aiService = error.response?.data?.aiService;
     return {
       connected: false,
@@ -83,9 +155,6 @@ export const checkAiServiceHealth = async () => {
   }
 };
 
-/**
- * Fetch comprehensive system health across all services.
- */
 export const fetchSystemHealth = async () => {
   const [server, database, aiService] = await Promise.all([
     checkServerHealth(),

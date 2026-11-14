@@ -11,9 +11,10 @@ import {
   ChevronDown,
   Sparkles,
 } from 'lucide-react';
-import { MOCK_USER } from '../../data/mockData';
+import { useAuth } from '../../features/auth/useAuth';
 
 export default function Topbar({ onMenuClick }) {
+  const { user, logout } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -27,11 +28,31 @@ export default function Topbar({ onMenuClick }) {
     setSearchQuery('');
   };
 
+  const handleLogout = async () => {
+    setProfileDropdownOpen(false);
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
   const notifications = [
-    { id: 1, title: 'SLP Hearing Notice', time: '10m ago', unread: true },
-    { id: 2, title: 'BNS vs IPC Comparative Chart Generated', time: '1h ago', unread: true },
-    { id: 3, title: 'Document Analysis Completed: Lease_Agreement.pdf', time: 'Yesterday', unread: false },
+    { id: 1, title: 'Session Verified & RBAC Guard Active', time: 'Just now', unread: true },
+    { id: 2, title: 'BNS vs IPC Comparative Mapping Ready', time: '1h ago', unread: false },
+    { id: 3, title: 'Security: 256-bit Token Rotation Enabled', time: 'System', unread: false },
   ];
+
+  const getInitials = (name) => {
+    if (!name) return 'NY';
+    return name
+      .split(' ')
+      .map((n) => n[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase();
+  };
+
+  const displayName = user?.fullName || 'Legal Scholar';
+  const displayRole = user?.role || 'Citizen';
+  const displayEmail = user?.email || 'user@nyaya-ai.in';
 
   return (
     <header className="sticky top-0 z-20 h-16 bg-white border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between gap-4">
@@ -94,7 +115,7 @@ export default function Topbar({ onMenuClick }) {
           {notificationsOpen && (
             <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95">
               <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
-                <span className="text-xs font-bold text-[#14243A]">Notifications</span>
+                <span className="text-xs font-bold text-[#14243A]">System Notifications</span>
                 <span className="text-[10px] font-semibold text-[#315E91] cursor-pointer hover:underline">
                   Mark all read
                 </span>
@@ -122,23 +143,30 @@ export default function Topbar({ onMenuClick }) {
             className="flex items-center gap-2.5 p-1 pl-1.5 rounded-full hover:bg-slate-100 transition-colors border border-slate-200/80 cursor-pointer"
           >
             <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#14243A] to-[#315E91] text-white flex items-center justify-center text-xs font-bold shrink-0">
-              RS
+              {getInitials(displayName)}
             </div>
             <div className="hidden sm:block text-left text-xs leading-none pr-1">
-              <div className="font-semibold text-slate-800">{MOCK_USER.name}</div>
-              <div className="text-[10px] text-[#C49A52] font-medium">{MOCK_USER.role}</div>
+              <div className="font-semibold text-slate-800">{displayName}</div>
+              <div className="text-[10px] text-[#C49A52] font-medium">{displayRole}</div>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block mr-1" />
           </button>
 
           {profileDropdownOpen && (
-            <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50">
+            <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50">
               <div className="px-3 py-2.5 border-b border-slate-100">
-                <p className="text-xs font-bold text-slate-900">{MOCK_USER.name}</p>
-                <p className="text-[11px] text-slate-500 truncate">{MOCK_USER.email}</p>
-                <span className="inline-block mt-1 text-[10px] px-2 py-0.5 rounded bg-[#C49A52]/15 text-[#8F6A28] font-semibold">
-                  {MOCK_USER.enrollmentNumber}
-                </span>
+                <p className="text-xs font-bold text-slate-900">{displayName}</p>
+                <p className="text-[11px] text-slate-500 truncate font-mono">{displayEmail}</p>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-[#C49A52]/15 text-[#8F6A28] font-semibold">
+                    {displayRole}
+                  </span>
+                  {user?.enrollmentNumber && (
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {user.enrollmentNumber}
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="py-1">
                 <Link
@@ -149,24 +177,26 @@ export default function Topbar({ onMenuClick }) {
                   <User className="w-3.5 h-3.5" />
                   <span>My Profile & Settings</span>
                 </Link>
-                <Link
-                  to="/admin"
-                  onClick={() => setProfileDropdownOpen(false)}
-                  className="flex items-center gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-[#315E91] rounded-lg transition-colors"
-                >
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>System Telemetry</span>
-                </Link>
+                {user?.role === 'Admin' && (
+                  <Link
+                    to="/admin"
+                    onClick={() => setProfileDropdownOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-[#315E91] rounded-lg transition-colors"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Admin Console & Users</span>
+                  </Link>
+                )}
               </div>
               <div className="pt-1 border-t border-slate-100">
-                <Link
-                  to="/login"
-                  onClick={() => setProfileDropdownOpen(false)}
-                  className="flex items-center gap-2 px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer text-left"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>Sign Out</span>
-                </Link>
+                </button>
               </div>
             </div>
           )}

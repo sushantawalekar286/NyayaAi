@@ -1,10 +1,15 @@
 import app from './app.js';
 import { connectDB } from './config/database.js';
+import { seedInitialUsers } from './config/seed.js';
 
 const PORT = parseInt(process.env.PORT, 10) || 5000;
 
-// Connect to MongoDB without blocking server launch
-connectDB();
+// Connect to MongoDB and seed demo users if in development
+connectDB().then(() => {
+  if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
+    seedInitialUsers();
+  }
+});
 
 const server = app.listen(PORT, () => {
   console.log(`===============================================`);

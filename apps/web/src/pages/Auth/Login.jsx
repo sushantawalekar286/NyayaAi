@@ -1,16 +1,23 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, ArrowRight, ShieldCheck, Sparkles } from 'lucide-react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Mail, Lock, ArrowRight, ShieldCheck, Sparkles, AlertCircle } from 'lucide-react';
 import Button from '../../components/common/Button';
 import Input from '../../components/common/Input';
+import { useAuth } from '../../features/auth/useAuth';
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { login } = useAuth();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const from = location.state?.from?.pathname || '/dashboard';
 
   const validate = () => {
     const errs = {};
@@ -21,31 +28,39 @@ export default function Login() {
     }
     if (!password) {
       errs.password = 'Password is required';
-    } else if (password.length < 6) {
-      errs.password = 'Password must be at least 6 characters';
     }
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setServerError('');
     if (!validate()) return;
 
-    setLoading(true);
-    setTimeout(() => {
+    try {
+      setLoading(true);
+      await login(email, password);
+      navigate(from, { replace: true });
+    } catch (err) {
+      const msg = err.response?.data?.error?.message || err.message || 'Login failed. Please check your credentials.';
+      setServerError(msg);
+    } finally {
       setLoading(false);
-      navigate('/dashboard');
-    }, 600);
+    }
   };
 
   const handleQuickDemo = (role) => {
+    setServerError('');
     if (role === 'Lawyer') {
       setEmail('r.sharma@delhibar.org.in');
       setPassword('Advocate@2024');
     } else if (role === 'Student') {
       setEmail('ananya.m@nludelhi.ac.in');
       setPassword('LawStudent@2024');
+    } else if (role === 'Admin') {
+      setEmail('admin@nyaya-ai.gov.in');
+      setPassword('AdminMaster@2024');
     } else {
       setEmail('kavita.s@gmail.com');
       setPassword('Citizen@2024');
@@ -61,6 +76,13 @@ export default function Login() {
           Sign in to access your Indian legal intelligence workspace
         </p>
       </div>
+
+      {serverError && (
+        <div className="mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{serverError}</span>
+        </div>
+      )}
 
       {/* Quick Demo Pre-fill Pills */}
       <div className="mb-6 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
@@ -89,6 +111,13 @@ export default function Login() {
             className="text-[11px] px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#315E91] hover:text-[#315E91] font-medium transition-colors cursor-pointer"
           >
             Citizen
+          </button>
+          <button
+            type="button"
+            onClick={() => handleQuickDemo('Admin')}
+            className="text-[11px] px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#315E91] hover:text-[#315E91] font-medium transition-colors cursor-pointer"
+          >
+            Admin
           </button>
         </div>
       </div>

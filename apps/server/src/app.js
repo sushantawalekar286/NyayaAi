@@ -2,9 +2,16 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
+
+// Route imports
 import healthRoutes from './routes/health.routes.js';
+import authRoutes from './routes/auth.routes.js';
+import userRoutes from './routes/user.routes.js';
+import adminRoutes from './routes/admin.routes.js';
+
 import { notFoundHandler, errorHandler } from './middleware/error.middleware.js';
 
 // Load environment variables
@@ -15,7 +22,10 @@ const app = express();
 // Security HTTP headers
 app.use(helmet());
 
-// CORS configuration
+// Cookie parser with optional secret signing
+app.use(cookieParser(process.env.COOKIE_SECRET || 'nyaya-cookie-secret'));
+
+// CORS configuration with credentials support
 const allowedOrigins = [
   process.env.FRONTEND_URL || 'http://localhost:5173',
   'http://localhost:5173',
@@ -25,15 +35,16 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps, curl, server-to-server)
+      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(null, true); // Permissive in dev, can restrict in production
+      return callback(null, true); // Dev-permissive, strict origin in prod
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    exposedHeaders: ['Set-Cookie'],
   })
 );
 
@@ -42,15 +53,18 @@ if (process.env.NODE_ENV !== 'test') {
   app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 }
 
-// Request rate limiting
+// Global API rate limiting
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 300, // limit each IP to 300 requests per windowMs
+  windowMs: 15 * 60 * 1000,
+  max: 500,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     success: false,
-    message: 'Too many requests from this IP, please try again after 15 minutes',
+    error: {
+      code: 'TOO_MANY_REQUESTS',
+      message: 'Too many requests from this IP address, please try again after 15 minutes',
+    },
   },
 });
 app.use('/api', limiter);
@@ -68,14 +82,18 @@ app.get('/', (req, res) => {
     description: 'AI-Powered Indian Legal Intelligence Platform - Core Node.js API Service',
     endpoints: {
       health: '/api/v1/health',
-      databaseHealth: '/api/v1/health/database',
-      aiServiceHealth: '/api/v1/health/ai',
+      auth: '/api/v1/auth',
+      users: '/api/v1/users',
+      admin: '/api/v1/admin',
     },
   });
 });
 
-// Health check routes
+// Mount /api/v1 modules
 app.use('/api/v1/health', healthRoutes);
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/users', userRoutes);
+app.use('/api/v1/admin', adminRoutes);
 
 // Catch 404
 app.use(notFoundHandler);

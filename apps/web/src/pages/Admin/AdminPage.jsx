@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Users,
   Shield,
@@ -12,19 +12,28 @@ import {
   XCircle,
   AlertTriangle,
   Lock,
-  Globe,
+  UserCheck,
+  UserX,
+  AlertCircle,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Card, { CardHeader, CardTitle, CardBody } from '../../components/common/Card';
 import Badge from '../../components/common/Badge';
-import { MOCK_ADMIN_USERS } from '../../data/mockData';
 import { fetchSystemHealth } from '../../services/api';
+import authService from '../../features/auth/authService';
+import { useAuth } from '../../features/auth/useAuth';
 
 export default function AdminPage() {
-  const [users, setUsers] = useState(MOCK_ADMIN_USERS);
+  const { user: currentAdmin } = useAuth();
+  const [users, setUsers] = useState([]);
+  const [usersLoading, setUsersLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+
   const [healthLoading, setHealthLoading] = useState(false);
   const [health, setHealth] = useState({
     server: null,
@@ -45,23 +54,75 @@ export default function AdminPage() {
     }
   };
 
+  const loadUsers = useCallback(async () => {
+    setUsersLoading(true);
+    setActionError('');
+    try {
+      const params = {};
+      if (searchQuery.trim()) params.search = searchQuery.trim();
+      if (roleFilter !== 'All') params.role = roleFilter;
+      if (statusFilter !== 'All') params.status = statusFilter;
+
+      const res = await authService.adminListUsers(params);
+      if (res?.data?.users) {
+        setUsers(res.data.users);
+      }
+    } catch (err) {
+      console.error('Failed to fetch admin users:', err);
+      setActionError(err.response?.data?.error?.message || 'Failed to fetch registered users.');
+    } finally {
+      setUsersLoading(false);
+    }
+  }, [searchQuery, roleFilter, statusFilter]);
+
   useEffect(() => {
     loadHealthStatus();
   }, []);
 
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesRole = roleFilter === 'All' || u.role === roleFilter;
-    return matchesSearch && matchesRole;
-  });
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
+  const handleToggleStatus = async (user) => {
+    setActionError('');
+    setActionSuccess('');
+
+    if (user.id === currentAdmin?.id && user.isActive) {
+      setActionError('Self-Lockout Protection: You cannot deactivate your own administrator account.');
+      return;
+    }
+
+    try {
+      const newStatus = !user.isActive;
+      await authService.adminUpdateUserStatus(user.id, newStatus);
+      setActionSuccess(`User ${user.email} has been ${newStatus ? 'activated' : 'deactivated'}.`);
+      loadUsers();
+      setTimeout(() => setActionSuccess(''), 3000);
+    } catch (err) {
+      setActionError(err.response?.data?.error?.message || 'Failed to update user status.');
+    }
+  };
+
+  const handleChangeRole = async (user, newRole) => {
+    if (newRole === user.role) return;
+    setActionError('');
+    setActionSuccess('');
+
+    try {
+      await authService.adminUpdateUserRole(user.id, newRole);
+      setActionSuccess(`User ${user.email} role updated to '${newRole}'.`);
+      loadUsers();
+      setTimeout(() => setActionSuccess(''), 3000);
+    } catch (err) {
+      setActionError(err.response?.data?.error?.message || 'Failed to update user role.');
+    }
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       <PageHeader
         title="System Administration & Telemetry"
-        subtitle="Live multi-service diagnostics, user management, and API gateway health monitoring."
+        subtitle="Live multi-service diagnostics, MongoDB user management, and RBAC authorization control."
         breadcrumbs={[{ label: 'System Admin' }]}
         badge={<Badge variant="primary" size="sm">Admin Console</Badge>}
         actions={
@@ -77,12 +138,27 @@ export default function AdminPage() {
         }
       />
 
-      {/* Phase 1 Live Architecture Health Telemetry */}
+      {/* Notifications Banner */}
+      {actionSuccess && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{actionSuccess}</span>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {/* Live Architecture Health Telemetry */}
       <div>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-[#C49A52]" />
-            <h3 className="text-sm font-bold text-[#14243A]">Phase 1 Architecture Status</h3>
+            <h3 className="text-sm font-bold text-[#14243A]">Live Architecture Status</h3>
           </div>
           {health.timestamp && (
             <span className="text-xs text-slate-400 font-mono">
@@ -114,7 +190,7 @@ export default function AdminPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Database className="w-4 h-4 text-emerald-600" />
-                <span className="text-xs font-bold text-[#14243A]">MongoDB (Mongoose)</span>
+                <span className="text-xs font-bold text-[#14243A]">MongoDB (Database: nyaya_ai)</span>
               </div>
               <Badge
                 variant={health.database?.connected ? 'success' : health.database?.configured ? 'warning' : 'default'}
@@ -152,7 +228,7 @@ export default function AdminPage() {
       <Card>
         <CardHeader
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -170,63 +246,117 @@ export default function AdminPage() {
                 className="text-xs rounded-lg border border-slate-200 bg-white p-1.5"
               >
                 <option value="All">All Roles</option>
-                <option value="Lawyer">Lawyers</option>
-                <option value="Law Student">Law Students</option>
-                <option value="Citizen">Citizens</option>
+                <option value="Citizen">Citizen</option>
+                <option value="Law Student">Law Student</option>
+                <option value="Lawyer">Lawyer</option>
+                <option value="Admin">Admin</option>
               </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="text-xs rounded-lg border border-slate-200 bg-white p-1.5"
+              >
+                <option value="All">All Statuses</option>
+                <option value="active">Active Only</option>
+                <option value="inactive">Suspended Only</option>
+              </select>
+
+              <Button
+                variant="outline"
+                size="sm"
+                icon={RefreshCw}
+                loading={usersLoading}
+                onClick={loadUsers}
+              >
+                Refresh
+              </Button>
             </div>
           }
         >
-          <CardTitle subtitle="Registered accounts across all three user archetypes">
-            Registered Platform Users
+          <CardTitle subtitle="Real-time MongoDB users collection (/api/v1/admin/users)">
+            Registered Platform Accounts ({users.length})
           </CardTitle>
         </CardHeader>
 
         <CardBody className="p-0 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                <th className="py-3 px-4">User Details</th>
-                <th className="py-3 px-4">Role Archetype</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Last Activity</th>
-                <th className="py-3 px-4 text-right">Queries Run</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredUsers.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3.5 px-4">
-                    <div className="font-bold text-[#14243A]">{u.name}</div>
-                    <div className="text-[11px] text-slate-400">{u.email}</div>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <Badge variant="primary" size="sm">
-                      {u.role}
-                    </Badge>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <Badge
-                      variant={
-                        u.status === 'Active'
-                          ? 'success'
-                          : u.status === 'Pending'
-                          ? 'warning'
-                          : 'danger'
-                      }
-                      size="sm"
-                    >
-                      {u.status}
-                    </Badge>
-                  </td>
-                  <td className="py-3.5 px-4 text-slate-500">{u.lastActive}</td>
-                  <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-800">
-                    {u.queriesCount}
-                  </td>
+          {usersLoading && users.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              Loading users from MongoDB...
+            </div>
+          ) : users.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              No registered users matched the filter criteria.
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                  <th className="py-3 px-4">User Details</th>
+                  <th className="py-3 px-4">Role Archetype</th>
+                  <th className="py-3 px-4">Account Status</th>
+                  <th className="py-3 px-4">Enrolment / Affiliation</th>
+                  <th className="py-3 px-4">Registered Date</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {users.map((u) => {
+                  const isCurrent = u.id === currentAdmin?.id;
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-[#14243A] flex items-center gap-1.5">
+                          <span>{u.fullName}</span>
+                          {isCurrent && (
+                            <span className="px-1.5 py-0.5 text-[9px] bg-blue-100 text-blue-800 rounded font-semibold">
+                              You
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono">{u.email}</div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={u.role}
+                          onChange={(e) => handleChangeRole(u, e.target.value)}
+                          className="text-xs p-1 rounded border border-slate-200 bg-white font-medium text-slate-700"
+                        >
+                          <option value="Citizen">Citizen</option>
+                          <option value="Law Student">Law Student</option>
+                          <option value="Lawyer">Lawyer</option>
+                          <option value="Admin">Admin</option>
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <Badge variant={u.isActive ? 'success' : 'danger'} size="sm">
+                          {u.isActive ? 'Active' : 'Suspended'}
+                        </Badge>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-500 font-mono text-[11px]">
+                        {u.enrollmentNumber || u.institutionName || '—'}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-500 text-[11px]">
+                        {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <Button
+                          variant={u.isActive ? 'outline' : 'primary'}
+                          size="sm"
+                          icon={u.isActive ? UserX : UserCheck}
+                          onClick={() => handleToggleStatus(u)}
+                          disabled={isCurrent && u.isActive}
+                          title={isCurrent ? 'Cannot deactivate your own account' : ''}
+                        >
+                          {u.isActive ? 'Suspend' : 'Activate'}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </CardBody>
       </Card>
     </div>

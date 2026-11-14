@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Mail, Lock, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { User, Mail, Lock, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
 import Button from '../../components/common/Button';
 import Input from '../../components/common/Input';
 import Select from '../../components/common/Select';
+import { useAuth } from '../../features/auth/useAuth';
 
 export default function Register() {
   const navigate = useNavigate();
+  const { register } = useAuth();
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('Lawyer');
@@ -14,6 +17,7 @@ export default function Register() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const validate = () => {
@@ -28,6 +32,8 @@ export default function Register() {
       errs.password = 'Password is required';
     } else if (password.length < 8) {
       errs.password = 'Password must be at least 8 characters';
+    } else if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+      errs.password = 'Must contain at least 1 uppercase, 1 lowercase letter, and 1 number';
     }
     if (password !== confirmPassword) {
       errs.confirmPassword = 'Passwords do not match';
@@ -39,15 +45,28 @@ export default function Register() {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setServerError('');
     if (!validate()) return;
 
-    setLoading(true);
-    setTimeout(() => {
+    try {
+      setLoading(true);
+      await register({
+        fullName,
+        email,
+        role,
+        password,
+        confirmPassword,
+        acceptTerms,
+      });
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      const msg = err.response?.data?.error?.message || err.message || 'Registration failed. Please check your details.';
+      setServerError(msg);
+    } finally {
       setLoading(false);
-      navigate('/dashboard');
-    }, 700);
+    }
   };
 
   const roleOptions = [
@@ -64,6 +83,13 @@ export default function Register() {
           Join NyayaAI to access Indian statutory cross-mapping & precedent discovery
         </p>
       </div>
+
+      {serverError && (
+        <div className="mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{serverError}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <Input
@@ -108,6 +134,7 @@ export default function Register() {
             onChange={(e) => setPassword(e.target.value)}
             error={errors.password}
             icon={Lock}
+            helper="Min 8 chars, 1 uppercase, 1 lowercase, 1 number"
             required
           />
 
@@ -158,6 +185,11 @@ export default function Register() {
         <Link to="/login" className="font-bold text-[#315E91] hover:underline">
           Sign In
         </Link>
+      </div>
+
+      <div className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+        <span>256-bit SSL encrypted &bull; Bar Council compliant</span>
       </div>
     </div>
   );
