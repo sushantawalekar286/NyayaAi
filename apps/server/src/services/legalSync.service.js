@@ -94,8 +94,12 @@ export const syncProvisionsFromChunks = async (chunksFilePath, mongoSourceId, ac
     bulkOps.push({
       updateOne: {
         filter: { actShortCode: prov.actShortCode, sectionNumber: secNum },
-        update: { $set: prov },
+        update: {
+          $set: prov,
+          $setOnInsert: { createdAt: new Date() },
+        },
         upsert: true,
+        timestamps: false,
       },
     });
   }

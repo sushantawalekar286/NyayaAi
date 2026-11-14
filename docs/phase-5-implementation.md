@@ -67,14 +67,14 @@ From `data/legal-corpus/metadata/ingestion-report.json`:
 
 | Source ID | Act Name | Pages | Characters | Sections Detected | Successfully Parsed | Chunks Generated | Chunks File |
 |---|---|---|---|---|---|---|---|
-| `src_constitution_india` | Constitution of India | 402 | 967,314 | 1,568 | 453 | 573 | `src_constitution_india_chunks.json` |
+| `src_constitution_india` | Constitution of India | 402 | 967,314 | 845 | 437 | 526 | `src_constitution_india_chunks.json` |
 | `src_bns_2023` | Bharatiya Nyaya Sanhita, 2023 | 112 | 440,248 | 355 | 351 | 468 | `src_bns_2023_chunks.json` |
 | `src_bnss_2023` | Bharatiya Nagarik Suraksha Sanhita, 2023 | 249 | 948,012 | 487 | 484 | 905 | `src_bnss_2023_chunks.json` |
-| `src_bsa_2023` | Bharatiya Sakshya Adhiniyam, 2023 | 47 | 155,274 | 160 | 155 | 225 | `src_bsa_2023_chunks.json` |
+| `src_bsa_2023` | Bharatiya Sakshya Adhiniyam, 2023 | 47 | 155,274 | 160 | 159 | 225 | `src_bsa_2023_chunks.json` |
 | `src_ipc_1860` | Indian Penal Code, 1860 | 205 | 450,210 | 1,170 | 486 | 552 | `src_ipc_1860_chunks.json` |
 | `src_crpc_1973` | Code of Criminal Procedure, 1973 | 368 | 652,112 | 963 | 498 | 827 | `src_crpc_1973_chunks.json` |
 | `src_cp_act_2019` | Consumer Protection Act, 2019 | 40 | 154,100 | 102 | 102 | 154 | `src_cp_act_2019_chunks.json` |
-| **Totals** | **7 Legal Sources** | **1,423** | **3,767,260** | **4,805** | **2,529** | **3,704** | — |
+| **Totals** | **7 Legal Sources** | **1,423** | **3,767,260** | **4,082** | **2,517** | **3,657** | — |
 
 ---
 
@@ -82,15 +82,15 @@ From `data/legal-corpus/metadata/ingestion-report.json`:
 
 Synchronized into MongoDB `nyaya_ai` collections:
 - `legal_sources`: 7 canonical documents tracking source authority, publication dates, and storage keys.
-- `legal_provisions`: 2,536 section records with temporal validity (`effectiveFrom`, `effectiveTo`, `isCurrent`) and cross-mappings.
+- `legal_provisions`: 2,517 section records with temporal validity (`effectiveFrom`, `effectiveTo`, `isCurrent`) and cross-mappings.
   - `CRPC`: 498 provisions
   - `IPC`: 486 provisions
   - `BNSS`: 484 provisions
-  - `COI`: 456 provisions
+  - `COI`: 437 provisions
   - `BNS`: 351 provisions
   - `BSA`: 159 provisions
   - `CPA`: 102 provisions
-- **Idempotency**: Enforced via unique compound index `{ actShortCode: 1, sectionNumber: 1 }`. Running sync repeatedly results in `upserted: 0, modified: 2536, matched: 2536`.
+- **Idempotency**: Enforced via unique compound index `{ actShortCode: 1, sectionNumber: 1 }` and `timestamps: false` on unchanged data. Running sync repeatedly results in `upserted: 0, modified: 0, matched: 2517`.
 
 ---
 

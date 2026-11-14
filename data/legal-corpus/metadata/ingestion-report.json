@@ -1,10 +1,10 @@
 {
   "executionMode": "live",
-  "timestamp": "2026-11-14T16:15:42Z",
-  "durationSeconds": 53.08,
+  "timestamp": "2026-11-14T16:57:11Z",
+  "durationSeconds": 52.65,
   "totalSourcesProcessed": 7,
-  "totalSectionsExtracted": 2529,
-  "totalChunksGenerated": 3704,
+  "totalSectionsExtracted": 2517,
+  "totalChunksGenerated": 3657,
   "totalCharactersProcessed": 3767260,
   "results": [
     {
@@ -13,11 +13,11 @@
       "status": "success",
       "pageCount": 402,
       "isScanned": false,
-      "sectionsDetected": 1568,
-      "sectionsParsed": 453,
+      "sectionsDetected": 845,
+      "sectionsParsed": 437,
       "requiresManualReview": 0,
-      "incompleteSections": 3,
-      "chunksGenerated": 573
+      "incompleteSections": 0,
+      "chunksGenerated": 526
     },
     {
       "sourceId": "src_bns_2023",
@@ -50,9 +50,9 @@
       "pageCount": 47,
       "isScanned": false,
       "sectionsDetected": 160,
-      "sectionsParsed": 155,
+      "sectionsParsed": 159,
       "requiresManualReview": 26,
-      "incompleteSections": 4,
+      "incompleteSections": 0,
       "chunksGenerated": 225
     },
     {

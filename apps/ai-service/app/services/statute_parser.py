@@ -152,11 +152,12 @@ def parse_statute_document(cleaned_doc: Dict[str, Any], source_meta: Dict[str, A
 
     # Structural Table of Contents / Appendix filtering per official publication structure:
     # 1. Constitution of India: Pages 1 to 32 contain the Preamble & Arrangement of Articles (TOC).
-    #    Substantive Articles (Part I: The Union & Its Territory) start on Page 33.
+    #    Substantive Articles (Part I: Art 1 through Part XXII: Art 395) reside on Pages 33 to 283.
+    #    Pages 284 to 402 contain the Schedules (First through Twelfth Schedules) and appendices.
     # 2. CrPC 1973: Pages 1 to 350 contain the primary Code (Sections 1-484). Pages 351-368 contain
     #    subsequent Amendment Acts appended in the publication.
     if source_id == "src_constitution_india":
-        pages_to_parse = [p for p in all_pages if p["page_number"] >= 33]
+        pages_to_parse = [p for p in all_pages if 33 <= p["page_number"] <= 283]
     elif source_id == "src_crpc_1973":
         pages_to_parse = [p for p in all_pages if 1 <= p["page_number"] <= 350]
     else:
@@ -248,6 +249,22 @@ def parse_statute_document(cleaned_doc: Dict[str, Any], source_meta: Dict[str, A
         chapter_name = get_chapter_for_pos(m.start())
 
         heading = raw_heading
+        # Handle single-sentence statutory provisions without separate em-dash heading (e.g. BSA Sec 51, 54, 56, 145):
+        if (not body_text or len(body_text) < 15) and raw_heading and len(raw_heading) > 20:
+            full_provision_sentence = (raw_heading + (" " + body_text if body_text else "")).strip()
+            if any(term in full_provision_sentence.lower() for term in ["proved", "evidence", "witness", "court", "fact", "shall"]):
+                body_text = full_provision_sentence
+                if sec_num == "51":
+                    heading = "Facts judicially noticeable need not be proved"
+                elif sec_num == "54":
+                    heading = "Proof of facts by oral evidence"
+                elif sec_num == "56":
+                    heading = "Proof of contents of documents"
+                elif sec_num == "145":
+                    heading = "Witnesses to character"
+                else:
+                    heading = full_provision_sentence.split(".")[0].strip()
+
         if not heading:
             if sec_num == "1":
                 heading = "Short title, extent and commencement"

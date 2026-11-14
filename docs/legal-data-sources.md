@@ -12,7 +12,7 @@ The following 7 official legal PDF documents were identified in the repository r
 
 | Source ID | Document Title | Act Name | Short Code | Category | Path in Corpus | Pages | Sections Extracted | Chunks Generated | Enactment / Effective Date |
 |---|---|---|---|---|---|---|---|---|---|
-| `src_constitution_india` | The Constitution of India | Constitution of India | `COI` | `constitution` | `data/legal-corpus/raw/constitution/Constitution_of_India.pdf` | 402 | 456 | 573 | 1950-01-26 (Active) |
+| `src_constitution_india` | The Constitution of India | Constitution of India | `COI` | `constitution` | `data/legal-corpus/raw/constitution/Constitution_of_India.pdf` | 402 | 437 | 526 | 1950-01-26 (Active) |
 | `src_bns_2023` | The Bharatiya Nyaya Sanhita, 2023 (Act No. 45 of 2023) | Bharatiya Nyaya Sanhita, 2023 | `BNS` | `current-criminal-laws` | `data/legal-corpus/raw/current-criminal-laws/BNS_2023.pdf` | 112 | 351 | 468 | 2024-07-01 (Active) |
 | `src_bnss_2023` | The Bharatiya Nagarik Suraksha Sanhita, 2023 (Act No. 46 of 2023) | Bharatiya Nagarik Suraksha Sanhita, 2023 | `BNSS` | `current-criminal-laws` | `data/legal-corpus/raw/current-criminal-laws/BNSS_2023.pdf` | 249 | 484 | 905 | 2024-07-01 (Active) |
 | `src_bsa_2023` | The Bharatiya Sakshya Adhiniyam, 2023 (Act No. 47 of 2023) | Bharatiya Sakshya Adhiniyam, 2023 | `BSA` | `current-criminal-laws` | `data/legal-corpus/raw/current-criminal-laws/BSA_2023.pdf` | 47 | 159 | 225 | 2024-07-01 (Active) |
@@ -22,8 +22,8 @@ The following 7 official legal PDF documents were identified in the repository r
 
 **Totals**:
 - **Total Physical Pages Processed**: 1,423 pages
-- **Total Statutory Sections Parsed & Synced**: 2,536 provisions
-- **Total Text Chunks Generated**: 3,704 chunks
+- **Total Statutory Sections Parsed & Synced**: 2,517 provisions
+- **Total Text Chunks Generated**: 3,657 chunks
 - **Total Characters Processed**: 3,767,260 characters
 
 ---
