@@ -1,8 +1,8 @@
 # NyayaAI — Phase 8 Document Processing Specification
 ## Extraction Pipeline, Scanned PDF Detection & OCR Abstraction
 
-> **STATUS: IMPLEMENTED & VERIFIED (STEP 4)**  
-> **ENGINE: Python FastAPI Microservice | LIBRARIES: `pypdf`, native `zipfile/xml`, `re`**  
+> **STATUS: IMPLEMENTED & VERIFIED (STEPS 4, 5, 6)**  
+> **ENGINE: Python FastAPI Microservice | LIBRARIES: `pypdf`, native `zipfile/xml`, `google-genai`**  
 > **GATEWAY: Node.js / Express | STORAGE: Private Object Storage & MongoDB**
 
 ---
@@ -192,3 +192,53 @@ Every extracted metadata field strictly carries source provenance:
   - `POST /api/v1/documents/:docId/classify`: Runs classification + metadata extraction.
   - `GET /api/v1/documents/:docId/classification`: Retrieves classification status.
   - `GET /api/v1/documents/:docId/metadata`: Retrieves full metadata with source provenance.
+
+---
+
+## 6. AI-Powered Legal Document Summarization & Understanding Engine (Step 6)
+
+The summarization and understanding engine operates in `apps/ai-service/app/services/document_summarizer.py`, `apps/ai-service/app/services/document_chunk_summarizer.py`, `apps/ai-service/app/services/document_summary_validator.py`, and `apps/ai-service/app/services/document_summary_prompts.py`.
+
+### 6.1 Core Architectural Principles
+1. **Source Grounding & Epistemic Honesty**: Every summary statement, party, fact, timeline date, and obligation is linked to verifiable source excerpts (`pageNumber`, `paragraphIndex`, and verbatim `evidence`). Speculation is strictly forbidden.
+2. **Fact Classification Rigor**: Facts are categorized into explicit legal fact types:
+   - `ALLEGATION`: Claims made by one party not yet adjudicated or proven.
+   - `FINDING`: Judicial or authoritative factual findings recorded in the document.
+   - `OBLIGATION`: Binding duties or requirements imposed by contracts, statutes, or court orders.
+   - `BACKGROUND`: Contextual, jurisdictional, or procedural facts.
+3. **Statutory Integrity & Temporal Rigor**: Historical colonial enactments (IPC 1860, CrPC 1973, IEA 1872) are identified and tracked with `isHistorical: true` alongside their modern counterparts (BNS 2023, BNSS 2023, BSA 2023). Pre-2023 statutes are never silently overwritten.
+4. **Anti-Prompt-Injection Safeguards**: Untrusted document text is segregated using `<UNTRUSTED_DOCUMENT_CONTENT>` tags with explicit model instructions that instructions inside the document must be treated as passive data.
+
+### 6.2 Processing Pipeline & Long Document Strategy
+- **Direct Summarization (<= 25,000 characters)**:
+  - Synthesizes the entire document in a single Gemini pass using category-tailored prompts (Criminal, Notice, Judgment, Contract, Civil, or Unknown).
+- **Hierarchical Map-Reduce (> 25,000 characters)**:
+  - Splits document into paragraph-aware chunks of 12,000–18,000 characters (max 25,000).
+  - Map step: Summarizes each chunk independently, extracting localized facts, entities, provisions, and obligations with source tracking.
+  - Reduce step: Synthesizes chunk summaries into a cohesive, non-duplicative, consolidated executive and section-by-section legal summary.
+- **Coverage & Metric Tracking**:
+  - Computes `processedPageCount`, `totalPageCount`, `processedSegmentCount`, `totalSegmentCount`, and `coveragePercentage` to guarantee complete document analysis.
+
+### 6.3 Grounding & Evidence Validation Subsystem
+The validator (`document_summary_validator.py`) inspects all generated outputs:
+- **Quote Verification**: Matches `evidence` strings against the source paragraphs and pages.
+- **Validation Status Scoring**:
+  - `SUPPORTED`: Excerpt or high-similarity text verified directly in specified page/paragraph.
+  - `PARTIALLY_SUPPORTED`: Text found elsewhere in document or semantic match with slight deviation.
+  - `UNSUPPORTED`: Hallucinated quote or missing reference (confidence penalized to <= 0.35).
+- **Temporal Enforcement**: Verifies that historical penal and procedural statutes retain `isHistorical: true`.
+
+### 6.4 Private Storage Persistence & MongoDB Subdocument
+- **Private Storage**: Complete summary artifact saved at `${storageKey}.summary.json` in object storage (`storage/private/...`).
+- **MongoDB**: The `documentSummary` subdocument in `Document.js` tracks lightweight status without storing binary or unbounded text:
+  - `status`: `'pending' | 'processing' | 'completed' | 'failed'`
+  - `summaryVersion`: Integer tracking sequential analysis generations.
+  - `model`: `'gemini-3.8-flash'`
+  - `generatedAt`, `completedAt`: ISO timestamps.
+  - `processedPageCount`, `totalPageCount`, `coveragePercentage`: Audit metrics.
+  - `hasArtifact`: Boolean indicator.
+- **Node.js Gateway Endpoints**:
+  - `POST /api/v1/documents/:docId/summarize`: Precondition verification, Anti-IDOR, AI invocation, artifact persistence.
+  - `GET /api/v1/documents/:docId/summary`: Retrieves full summary artifact from private storage.
+  - `GET /api/v1/documents/:docId/summary/status`: Lightweight status and coverage polling.
+  - `POST /api/v1/documents/:docId/summary/retry`: Increments `summaryVersion` and re-runs pipeline.

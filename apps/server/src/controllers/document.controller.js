@@ -7,7 +7,7 @@ import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
-import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata } from '../services/ai.service.js';
+import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent } from '../services/ai.service.js';
 
 /**
  * POST /api/v1/documents/upload
@@ -735,6 +735,11 @@ export const deleteDocument = async (req, res) => {
       } catch {
         // Intelligence file may not exist
       }
+      try {
+        await storageService.deleteFile({ storageKey: `${doc.storageKey}.summary.json` });
+      } catch {
+        // Summary file may not exist
+      }
     }
 
     await Document.deleteOne({ _id: doc._id });
@@ -1408,6 +1413,369 @@ export const getDocumentMetadata = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to retrieve metadata: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/summarize
+ * Generates structured AI summary and legal understanding artifact using Gemini
+ * (Phase 8 Step 6)
+ */
+export const summarizeDocument = async (req, res) => {
+  let doc = null;
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to summarize this document' },
+      });
+    }
+
+    // 1. Precondition: extraction artifact must exist
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    let extractionData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: extractionKey });
+      extractionData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // File not found
+    }
+
+    if (!extractionData) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_NOT_EXTRACTED',
+          message: 'Document must be processed and text extracted before summarization',
+        },
+      });
+    }
+
+    // 2. Precondition: Scanned PDF without OCR
+    if (doc.isScanned && doc.ocrStatus !== 'COMPLETED') {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'OCR_REQUIRED_FOR_SUMMARY',
+          message: 'Document is scanned and requires OCR transcription before AI summarization can be performed',
+        },
+      });
+    }
+
+    // 3. Precondition: Concurrency guard
+    if (doc.documentSummary && doc.documentSummary.status === 'PROCESSING') {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'SUMMARY_ALREADY_PROCESSING',
+          message: 'Document summarization is already currently in progress',
+        },
+      });
+    }
+
+    // Set status to PROCESSING
+    if (!doc.documentSummary) {
+      doc.documentSummary = {};
+    }
+    doc.documentSummary.status = 'PROCESSING';
+    doc.documentSummary.generatedAt = new Date();
+    await doc.save();
+
+    // Read optional Step 5 intelligence artifact if available
+    const intelligenceKey = `${doc.storageKey}.intelligence.json`;
+    let intelligenceData = null;
+    try {
+      const intelBuffer = await storageService.readFile({ storageKey: intelligenceKey });
+      intelligenceData = JSON.parse(intelBuffer.toString('utf-8'));
+    } catch {
+      // Step 5 may not have been run yet; fallback to Document model properties
+    }
+
+    const classification = intelligenceData?.classification || {
+      documentType: doc.documentIntelligence?.documentType || (doc.documentCategory !== 'OTHER' ? doc.documentCategory : null) || 'UNKNOWN',
+      documentCategory: doc.documentIntelligence?.documentCategory || (doc.documentCategory !== 'OTHER' ? doc.documentCategory : null) || 'UNKNOWN',
+    };
+    const commonMetadata = intelligenceData?.commonMetadata || {};
+    const categoryMetadata = intelligenceData?.categoryMetadata || {};
+    const legalReferences = intelligenceData?.legalReferences || [];
+
+    // Invoke Python AI summarization service
+    const summaryResponse = await summarizeDocumentContent({
+      documentId: doc._id.toString(),
+      fileName: doc.fileName,
+      format: extractionData.format || 'PDF',
+      pages: extractionData.pages || [],
+      paragraphs: extractionData.paragraphs || [],
+      segments: extractionData.segments || [],
+      tables: extractionData.tables || [],
+      classification,
+      commonMetadata,
+      categoryMetadata,
+      legalReferences,
+      options: req.body?.options || {},
+    });
+
+    const sum = summaryResponse.summary;
+
+    // Persist full summary artifact in private object storage
+    const summaryKey = `${doc.storageKey}.summary.json`;
+    await storageService.saveFile({
+      storageKey: summaryKey,
+      buffer: Buffer.from(JSON.stringify(sum)),
+    });
+
+    // Update Document model
+    doc.documentSummary = {
+      status: sum.status || 'COMPLETED',
+      summaryVersion: (doc.documentSummary.summaryVersion || 1),
+      model: sum.modelUsed || 'gemini-3.8-flash',
+      generatedAt: doc.documentSummary.generatedAt || new Date(),
+      completedAt: new Date(),
+      processedPageCount: sum.coverage?.processedPages || doc.pageCount || 1,
+      totalPageCount: sum.coverage?.totalPages || doc.pageCount || 1,
+      processedSegmentCount: sum.coverage?.processedSegments || doc.paragraphCount || 0,
+      totalSegmentCount: sum.coverage?.totalSegments || doc.paragraphCount || 0,
+      coveragePercentage: sum.coverage?.coveragePercentage || 100,
+      errorCode: null,
+      lastError: null,
+      hasArtifact: true,
+    };
+
+    if (doc.status === 'processing' || doc.status === 'uploaded') {
+      doc.status = 'analyzed';
+    }
+
+    await doc.save();
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'DOCUMENT_SUMMARIZE',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: {
+        fileName: doc.fileName,
+        model: doc.documentSummary.model,
+        coveragePercentage: doc.documentSummary.coveragePercentage,
+        status: doc.documentSummary.status,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        summary: sum,
+        summaryStatus: doc.documentSummary,
+      },
+      message: 'Document summarized and analyzed successfully',
+    });
+  } catch (error) {
+    console.error('[Document Summarization Error]:', error);
+
+    if (doc) {
+      try {
+        doc.documentSummary.status = 'FAILED';
+        doc.documentSummary.errorCode = error.code || 'SUMMARIZE_ERROR';
+        doc.documentSummary.lastError = error.message;
+        await doc.save();
+      } catch (saveErr) {
+        console.error('[Document Status Save Error]:', saveErr);
+      }
+    }
+
+    const statusCode = error.statusCode || 500;
+    return res.status(statusCode).json({
+      success: false,
+      error: { code: error.code || 'SERVER_ERROR', message: 'Failed to summarize document: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/summary
+ * Retrieves full persisted document summary artifact
+ * (Phase 8 Step 6)
+ */
+export const getDocumentSummary = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this document summary' },
+      });
+    }
+
+    const summaryKey = `${doc.storageKey}.summary.json`;
+    let summaryData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: summaryKey });
+      summaryData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // Summary artifact not found in private storage
+    }
+
+    if (!summaryData) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'SUMMARY_NOT_FOUND',
+          message: 'Document summary has not been generated yet or artifact is missing',
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        fileName: doc.fileName,
+        summary: summaryData,
+        summaryStatus: doc.documentSummary,
+      },
+      message: 'Document summary retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve summary: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/summary/status
+ * Retrieves lightweight document summary status and coverage metrics
+ * (Phase 8 Step 6)
+ */
+export const getDocumentSummaryStatus = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this document summary status' },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        summaryStatus: doc.documentSummary || { status: 'NOT_STARTED' },
+      },
+      message: 'Document summary status retrieved',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve summary status: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/summary/retry
+ * Retries failed or re-executes document summarization
+ * (Phase 8 Step 6)
+ */
+export const retryDocumentSummary = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to retry summarization' },
+      });
+    }
+
+    // Reset status and increment version
+    if (!doc.documentSummary) {
+      doc.documentSummary = {};
+    }
+    doc.documentSummary.status = 'NOT_STARTED';
+    doc.documentSummary.summaryVersion = (doc.documentSummary.summaryVersion || 1) + 1;
+    doc.documentSummary.errorCode = null;
+    doc.documentSummary.lastError = null;
+    await doc.save();
+
+    // Delegate directly to summarizeDocument
+    return await summarizeDocument(req, res);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retry summary: ' + error.message },
     });
   }
 };

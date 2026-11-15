@@ -380,6 +380,126 @@ Retrieves full extracted metadata artifact including common attributes, category
 }
 ```
 
+### 1.12 `POST /api/v1/documents/:documentId/summarize`
+Generates an AI-powered, source-grounded structured legal document summary using Google Gemini (`gemini-3.8-flash`).
+- **Preconditions**:
+  - Document extraction (Step 4) must be completed (`status: "analyzed"`). If not, returns `400 Bad Request` with `DOCUMENT_NOT_EXTRACTED`.
+  - Scanned documents with no OCR available are rejected with `422 Unprocessable Entity` (`SCANNED_DOCUMENT_REQUIRES_OCR`).
+  - Text must not be empty.
+  - Concurrency guard: Rejects concurrent summarization requests with `409 Conflict` (`SUMMARY_ALREADY_IN_PROGRESS`).
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "executiveSummary": "First Information Report No. 0124/2024 registered at Vasant Kunj Police Station on 10/05/2024 concerning alleged motorcycle theft...",
+    "sections": [
+      {
+        "sectionTitle": "Incident Details",
+        "content": "On 09/05/2024 at 10:00 PM, a motorcycle was reported stolen outside the complainant's residence.",
+        "keyPoints": ["Theft occurred at night", "Motorcycle parked outside residence"],
+        "pageReferences": [1],
+        "validationStatus": "SUPPORTED"
+      }
+    ],
+    "importantFacts": [
+      {
+        "statement": "On 09/05/2024 at 10:00 PM, the accused stole a motorcycle parked outside the residence.",
+        "factType": "ALLEGATION",
+        "pageNumber": 1,
+        "paragraphIndex": 5,
+        "evidence": "Alleged that on 09/05/2024 at 10:00 PM, the accused stole a motorcycle parked outside the residence.",
+        "confidence": 0.95,
+        "validationStatus": "SUPPORTED"
+      }
+    ],
+    "partiesInvolved": [
+      {
+        "name": "Ramesh Kumar",
+        "role": "COMPLAINANT",
+        "description": "Son of Mohan Lal, residing at Vasant Kunj",
+        "pageNumber": 1,
+        "paragraphIndex": 3,
+        "evidence": "Complainant: Ramesh Kumar",
+        "validationStatus": "SUPPORTED"
+      }
+    ],
+    "timeline": [
+      {
+        "date": "09/05/2024",
+        "event": "Motorcycle stolen from outside complainant's residence",
+        "significance": "Date and time of alleged offence",
+        "pageNumber": 1,
+        "paragraphIndex": 5,
+        "evidence": "on 09/05/2024 at 10:00 PM",
+        "validationStatus": "SUPPORTED"
+      }
+    ],
+    "legalProvisions": [
+      {
+        "section": "379",
+        "act": "Indian Penal Code, 1860",
+        "actShortCode": "IPC",
+        "description": "Punishment for theft",
+        "isHistorical": true,
+        "pageNumber": 1,
+        "paragraphIndex": 6,
+        "evidence": "Section 379 IPC",
+        "validationStatus": "SUPPORTED"
+      }
+    ],
+    "keyObligationsOrDemands": [],
+    "unclearOrMissingInformation": [],
+    "overallConfidence": 0.92,
+    "coverage": {
+      "totalCharacters": 640,
+      "totalParagraphs": 7,
+      "totalPages": 1,
+      "processedPages": 1,
+      "processedSegments": 1,
+      "totalSegments": 1,
+      "coveragePercentage": 100.0
+    },
+    "disclaimer": "This AI-generated legal document summary is for informational and educational purposes only and does not constitute formal legal advice...",
+    "generatedAt": "2026-11-15T11:00:00.000Z",
+    "summaryVersion": 1
+  },
+  "message": "Document summarized successfully"
+}
+```
+
+### 1.13 `GET /api/v1/documents/:documentId/summary`
+Retrieves the persisted document summary artifact from private object storage (`.summary.json`).
+- **Response `200 OK`**: Returns the complete summary payload.
+- **Errors**: `404 Not Found` (`SUMMARY_NOT_FOUND`) if summary has not been generated yet.
+
+### 1.14 `GET /api/v1/documents/:documentId/summary/status`
+Retrieves lightweight summary status, version, and coverage metrics from MongoDB document record.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "status": "completed",
+    "summaryVersion": 1,
+    "model": "gemini-3.8-flash",
+    "coveragePercentage": 100.0,
+    "processedPageCount": 1,
+    "totalPageCount": 1,
+    "hasArtifact": true,
+    "generatedAt": "2026-11-15T11:00:00.000Z",
+    "completedAt": "2026-11-15T11:00:01.000Z"
+  },
+  "message": "Document summary status retrieved"
+}
+```
+
+### 1.15 `POST /api/v1/documents/:documentId/summary/retry`
+Re-runs AI document summarization, safely resetting any prior error state and incrementing `summaryVersion`.
+- **Response `200 OK`**: Returns refreshed summary payload with incremented `summaryVersion`.
+
 ### 1.12 `POST /api/v1/documents/:documentId/analyze`
 Generates structured legal intelligence based on document category.
 - **Request Body**:
@@ -480,6 +600,9 @@ Protected by `X-AI-Service-Secret` header.
 | `/api/v1/internal/documents/extract` | `POST` | Multi-format text extraction (PDF, DOCX, TXT), scanned detection (JSON Base64) |
 | `/api/v1/internal/documents/extract-raw` | `POST` | Binary streaming document text extraction with header metadata |
 | `/api/v1/internal/documents/ocr-status` | `GET` | Reports Tesseract binary and pytesseract availability in Python environment |
+| `/api/v1/internal/documents/classify` | `POST` | Document classification into controlled legal taxonomy |
+| `/api/v1/internal/documents/analyze-structure` | `POST` | Multi-indicator classification & structured metadata extraction with field-level provenance |
+| `/api/v1/internal/documents/summarize` | `POST` | AI-powered source-grounded summarization & map-reduce orchestrator |
 | `/api/v1/internal/documents/index` | `POST` | Paragraph chunking, embedding generation, Qdrant upsert |
 | `/api/v1/internal/documents/analyze` | `POST` | Structured Gemini generation (FIR, Notice, Contract, Summary) |
 | `/api/v1/internal/documents/chat` | `POST` | Document-grounded RAG retrieval & answer generation |

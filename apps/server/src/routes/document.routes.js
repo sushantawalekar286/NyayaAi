@@ -13,6 +13,10 @@ import {
   classifyDocument,
   getDocumentClassification,
   getDocumentMetadata,
+  summarizeDocument,
+  getDocumentSummary,
+  getDocumentSummaryStatus,
+  retryDocumentSummary,
 } from '../controllers/document.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
@@ -51,6 +55,18 @@ router.get('/:docId/classification', getDocumentClassification);
 
 // GET /api/v1/documents/:docId/metadata - Retrieve extracted metadata with field provenance
 router.get('/:docId/metadata', getDocumentMetadata);
+
+// POST /api/v1/documents/:docId/summarize - Generate AI document summary
+router.post('/:docId/summarize', summarizeDocument);
+
+// GET /api/v1/documents/:docId/summary - Retrieve persisted document summary
+router.get('/:docId/summary', getDocumentSummary);
+
+// GET /api/v1/documents/:docId/summary/status - Retrieve document summary status & coverage
+router.get('/:docId/summary/status', getDocumentSummaryStatus);
+
+// POST /api/v1/documents/:docId/summary/retry - Retry failed or re-execute summarization
+router.post('/:docId/summary/retry', retryDocumentSummary);
 
 // GET /api/v1/documents/:docId/download - Download raw file binary from private storage
 router.get('/:docId/download', downloadDocument);

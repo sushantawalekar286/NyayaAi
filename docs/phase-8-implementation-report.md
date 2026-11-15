@@ -1,13 +1,13 @@
 # NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3, Step 4 & Step 5: Secure Upload, Extraction Pipeline & Document Classification/Metadata Engine
+## Step 3, Step 4, Step 5 & Step 6: Secure Upload, Extraction Pipeline, Classification/Metadata & AI Summarization Engine
 
-> **STATUS**: STEP 3, STEP 4 & STEP 5 COMPLETED & FULLY VERIFIED  
+> **STATUS**: STEP 3, STEP 4, STEP 5 & STEP 6 COMPLETED & FULLY VERIFIED  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Upload), Step 4 (Extraction) & Step 5 (Classification & Metadata Extraction)  
+> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification) & Step 6 (AI Summarization & Understanding)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
 > **DATE**: November 15, 2026  
-> **STEP 6 STATUS**: **NOT STARTED** (Halted for user review)
+> **STEP 7 STATUS**: **PENDING** (Halted for user review)
 
 ---
 
@@ -190,7 +190,7 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 | **Multi-Format Text Extraction (PDF/DOCX/TXT)** | Step 4 | **COMPLETE & TESTED** |
 | **Scanned PDF Detection & OCR Abstraction** | Step 4 | **COMPLETE & TESTED** |
 | **Document Classification & Metadata Extraction** | Step 5 | **COMPLETE & TESTED** |
-| **AI Document Summary** | Step 6 | **PENDING** (Not started) |
+| **AI Document Summary & Understanding** | Step 6 | **COMPLETE & TESTED** |
 | **FIR Analysis** | Step 7 | **PENDING** (Not started) |
 | **Legal Notice Analysis** | Step 8 | **PENDING** (Not started) |
 | **Contract Analysis** | Step 9 | **PENDING** (Not started) |
@@ -224,19 +224,63 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 ### 9.3 Test Verification Results
 - **Python Unit Tests**: `apps/ai-service/tests/test_document_intelligence.py` -> **9 / 9 PASS**.
 - **Node.js Integration Tests**: `apps/server/tests/document-intelligence.test.js` -> **8 / 8 PASS**.
-- **All Document Suites**:
+
+---
+
+## 10. Step 6 Implemented Architecture & Test Evidence
+
+### 10.1 Python Document Summarization & Understanding Engine
+1. **Pydantic v2 Contract**: `apps/ai-service/app/schemas/document_summary.py` defines typed schemas:
+   - `FactItem`: `statement`, `factType` (`ALLEGATION | FINDING | OBLIGATION | BACKGROUND`), `pageNumber`, `paragraphIndex`, `evidence`, `confidence`, `validationStatus`.
+   - `PartyEntity`: `name`, `role`, `description`, `pageNumber`, `paragraphIndex`, `evidence`, `validationStatus`.
+   - `TimelineEvent`: `date`, `event`, `significance`, `pageNumber`, `paragraphIndex`, `evidence`, `validationStatus`.
+   - `LegalProvisionSummary`: `section`, `act`, `actShortCode`, `description`, `isHistorical`, `pageNumber`, `paragraphIndex`, `evidence`, `validationStatus`.
+   - `ObligationDemandItem`: `obligor`, `obligee`, `description`, `deadline`, `consequence`, `isConditional`, `pageNumber`, `paragraphIndex`, `evidence`, `validationStatus`.
+   - `SummarySection`: `sectionTitle`, `content`, `keyPoints`, `pageReferences`, `validationStatus`.
+   - `DocumentCoverage`: Tracks character, paragraph, and page audit metrics (`processedPages`, `totalPages`, `coveragePercentage`).
+2. **Prompts & Anti-Prompt-Injection Security**: `apps/ai-service/app/services/document_summary_prompts.py`:
+   - System prompts enclose untrusted document text in `<UNTRUSTED_DOCUMENT_CONTENT>` tags.
+   - Explicit instructions forbid instructions inside document text from changing system directives.
+   - Category-specialized guidance for Criminal, Notice, Judgment, Contract, Civil, and Unknown types.
+   - Mandatory non-legal-advice disclaimer: `"This AI-generated legal document summary is for informational and educational purposes only and does not constitute formal legal advice..."`.
+3. **Chunking & Hierarchical Map-Reduce**: `apps/ai-service/app/services/document_chunk_summarizer.py`:
+   - Partitions documents > 25,000 characters along paragraph boundaries into 12,000–18,000 char chunks.
+   - Orchestrates map-phase chunk extraction and reduce-phase consolidation (`apps/ai-service/app/services/document_summarizer.py`).
+4. **Substantive Evidence Grounding & Validation**: `apps/ai-service/app/services/document_summary_validator.py`:
+   - Cross-references cited evidence quotes against actual paragraphs and pages.
+   - Marks validation status: `SUPPORTED`, `PARTIALLY_SUPPORTED`, `UNSUPPORTED`.
+   - Applies confidence penalty when evidence is unsupported.
+   - Validates that historical colonial enactments retain `isHistorical: true`.
+5. **Internal FastAPI Route**:
+   - `POST /api/v1/internal/documents/summarize` mounted in `apps/ai-service/app/main.py`.
+
+### 10.2 Node.js Gateway & Persistence Layer
+1. **Document Model Subdocument**: Added `documentSummary` to `apps/server/src/models/Document.js` tracking `status`, `summaryVersion`, `model`, `generatedAt`, `completedAt`, `processedPageCount`, `totalPageCount`, `coveragePercentage`, `hasArtifact`.
+2. **Private Storage Compliance (Rule 4)**: The full summary artifact (with detailed sections and evidence quotes) is persisted to private object storage at `${storageKey}.summary.json`, ensuring zero binary blobs or unbounded text arrays in MongoDB.
+3. **Public Gateway Routes**:
+   - `POST /api/v1/documents/:docId/summarize`: Precondition verification, Anti-IDOR, AI invocation, private storage persistence.
+   - `GET /api/v1/documents/:docId/summary`: Retrieves complete summary artifact from private storage.
+   - `GET /api/v1/documents/:docId/summary/status`: Lightweight tracking status and coverage metrics.
+   - `POST /api/v1/documents/:docId/summary/retry`: Safely resets status, increments `summaryVersion`, and re-summarizes.
+4. **Deletion Lifecycle**: Updated `deleteDocument` to purge `${storageKey}.summary.json` alongside raw binaries, extractions, and intelligence artifacts.
+
+### 10.3 Test Verification Results
+- **Python Unit Tests**: `apps/ai-service/tests/test_document_summary.py` -> **9 / 9 PASS**.
+- **Node.js Integration Tests**: `apps/server/tests/document-summary.test.js` -> **9 / 9 PASS**.
+- **Full Document Test Suite (Steps 3–6)**:
+  - `document-summary.test.js`: 9 / 9 PASS
   - `document-intelligence.test.js`: 8 / 8 PASS
   - `document-processing.test.js`: 18 / 18 PASS
   - `document-security-audit.test.js`: 15 / 15 PASS
   - `document-upload.test.js`: 22 / 22 PASS
-  - Total document test cases: **63 / 63 PASS**.
+  - Total document test cases: **72 / 72 PASS** (100% pass rate).
 
 ---
 
-## 10. Confirmation of Strict Scope Boundaries
+## 11. Confirmation of Strict Scope Boundaries
 
-- **Phase 8 Step 5 is fully completed and tested.**
-- **Step 6 (AI Summarization) has NOT been started.**
-- **Step 7–12 (FIR/Notice/Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
-- **No Gemini document analysis, document embeddings, or Qdrant vector indexing for uploaded documents have been executed in this step.**
+- **Phase 8 Step 6 (AI Document Summarization & Understanding Engine) is fully completed and verified.**
+- **Step 7 (FIR Analysis) has NOT been started.**
+- **Steps 8–12 (Notice Analysis, Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
+- **No offence prediction, liability assessment, defence strategy, notice replies, or Qdrant vector indexing for uploaded documents have been executed in this step.**
 - All work strictly conforms to `AGENTS.md` and the frozen architecture.
