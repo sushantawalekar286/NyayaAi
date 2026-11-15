@@ -164,17 +164,34 @@ const documentSchema = new mongoose.Schema(
     documentSummary: {
       status: {
         type: String,
-        enum: ['NOT_STARTED', 'PROCESSING', 'COMPLETED', 'FAILED', 'PARTIAL'],
-        default: 'NOT_STARTED',
+        enum: ['pending', 'processing', 'completed', 'partial', 'failed'],
+        default: 'pending',
         index: true,
       },
       summaryVersion: {
         type: Number,
         default: 1,
       },
+      generationMode: {
+        type: String,
+        enum: ['GEMINI', 'DETERMINISTIC_FALLBACK', null],
+        default: null,
+      },
       model: {
         type: String,
         default: null,
+      },
+      fallbackReason: {
+        type: String,
+        default: null,
+      },
+      isLiveGenerated: {
+        type: Boolean,
+        default: false,
+      },
+      geminiSuccess: {
+        type: Boolean,
+        default: false,
       },
       generatedAt: {
         type: Date,

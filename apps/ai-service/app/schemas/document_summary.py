@@ -89,10 +89,13 @@ class DocumentSummaryResult(BaseModel):
     legal_provisions: List[LegalProvisionSummary] = Field(default_factory=list, alias="legalProvisions")
     key_obligations_or_demands: List[ObligationDemandItem] = Field(default_factory=list, alias="keyObligationsOrDemands")
     unclear_or_missing_information: List[str] = Field(default_factory=list, alias="unclearOrMissingInformation")
-    status: str = Field("COMPLETED", description="COMPLETED | PARTIAL | FAILED")
+    status: str = Field("completed", description="pending | processing | completed | partial | failed")
+    generation_mode: str = Field("GEMINI", alias="generationMode", description="GEMINI | DETERMINISTIC_FALLBACK")
     coverage: DocumentCoverage
-    model_used: str = Field(..., alias="modelUsed")
+    model_used: Optional[str] = Field(None, alias="modelUsed")
     is_live_generated: bool = Field(False, alias="isLiveGenerated")
+    gemini_success: bool = Field(False, alias="geminiSuccess")
+    fallback_reason: Optional[str] = Field(None, alias="fallbackReason")
     disclaimer: str
     generated_at: str = Field(..., alias="generatedAt")
     processing_duration_ms: int = Field(0, alias="processingDurationMs")

@@ -93,15 +93,22 @@ class DocumentChunkSummarizer:
     ) -> Dict[str, Any]:
         """
         Calculates honest coverage metrics for the document summary.
+        A summary with incomplete page or segment coverage must never be reported as fully completed.
         """
         all_pages = set(range(1, total_pages + 1)) if total_pages > 0 else {1}
         unprocessed = sorted(list(all_pages - processed_page_set))
         processed_count = len(processed_page_set.intersection(all_pages))
 
-        if total_pages > 0:
+        if total_pages > 0 and total_segments > 0:
+            page_pct = (processed_count / total_pages) * 100.0
+            segment_pct = (processed_segments / total_segments) * 100.0
+            coverage_pct = round(min(page_pct, segment_pct), 1)
+        elif total_pages > 0:
             coverage_pct = round((processed_count / total_pages) * 100.0, 1)
         else:
             coverage_pct = 100.0
+
+        is_fully_covered = (processed_count >= total_pages) and (processed_segments >= total_segments) and (coverage_pct >= 100.0)
 
         return {
             "processedPages": processed_count,
@@ -110,6 +117,7 @@ class DocumentChunkSummarizer:
             "totalSegments": total_segments,
             "coveragePercentage": min(100.0, coverage_pct),
             "unprocessedPages": unprocessed,
+            "isFullyCovered": is_fully_covered,
         }
 
 

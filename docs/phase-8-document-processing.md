@@ -231,14 +231,27 @@ The validator (`document_summary_validator.py`) inspects all generated outputs:
 ### 6.4 Private Storage Persistence & MongoDB Subdocument
 - **Private Storage**: Complete summary artifact saved at `${storageKey}.summary.json` in object storage (`storage/private/...`).
 - **MongoDB**: The `documentSummary` subdocument in `Document.js` tracks lightweight status without storing binary or unbounded text:
-  - `status`: `'pending' | 'processing' | 'completed' | 'failed'`
+  - `status`: Strictly `'pending' | 'processing' | 'completed' | 'partial' | 'failed'`. Incomplete page or segment coverage is strictly marked `'partial'`, never `'completed'`.
+  - `generationMode`: Strictly `'GEMINI' | 'DETERMINISTIC_FALLBACK'`. Deterministic extraction-based output is never labeled as Gemini-generated.
+  - `model`: `'gemini-3.8-flash'` when Gemini is used, or `null` when deterministic fallback is used.
+  - `fallbackReason`: Safe error code (`GEMINI_AUTH_FAILED`, `GEMINI_ACCESS_RESTRICTED`, `GEMINI_SERVICE_UNAVAILABLE`, `GEMINI_CLIENT_NOT_CONFIGURED`, `MOCK_MODE_ENABLED`) without leaking API keys or credentials.
   - `summaryVersion`: Integer tracking sequential analysis generations.
-  - `model`: `'gemini-3.8-flash'`
+  - `isLiveGenerated`: Boolean indicating if real AI generation was performed.
+  - `geminiSuccess`: Boolean indicating whether Gemini call succeeded.
   - `generatedAt`, `completedAt`: ISO timestamps.
-  - `processedPageCount`, `totalPageCount`, `coveragePercentage`: Audit metrics.
+  - `processedPageCount`, `totalPageCount`, `processedSegmentCount`, `totalSegmentCount`, `coveragePercentage`: Audit metrics.
   - `hasArtifact`: Boolean indicator.
 - **Node.js Gateway Endpoints**:
   - `POST /api/v1/documents/:docId/summarize`: Precondition verification, Anti-IDOR, AI invocation, artifact persistence.
   - `GET /api/v1/documents/:docId/summary`: Retrieves full summary artifact from private storage.
   - `GET /api/v1/documents/:docId/summary/status`: Lightweight status and coverage polling.
   - `POST /api/v1/documents/:docId/summary/retry`: Increments `summaryVersion` and re-runs pipeline.
+
+### 6.5 Verification Status & Coverage Truthfulness
+1. **Live Gemini Verification Status**:
+   - **Mocked Gemini tests**: VERIFIED & PASSING (`test_gemini_generation_mode_success`).
+   - **Deterministic Fallback tests**: VERIFIED & PASSING (`test_fir_summary_generation_and_grounding`, etc.).
+   - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Egress to `generativelanguage.googleapis.com` is forbidden by sandbox policy. Live internet requests require unsandboxed mode with external network connectivity and remain pending.
+2. **Code Coverage Clarification**:
+   - Automated tests verify 100% of tested assertions (123 / 123 tests passing across Node.js and Python test suites).
+   - No line/branch coverage reporting tool (e.g. coverage.py, c8, nyc) was run. Claims refer strictly to test pass rate.

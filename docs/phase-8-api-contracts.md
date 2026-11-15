@@ -451,6 +451,12 @@ Generates an AI-powered, source-grounded structured legal document summary using
     ],
     "keyObligationsOrDemands": [],
     "unclearOrMissingInformation": [],
+    "status": "completed",
+    "generationMode": "GEMINI",
+    "modelUsed": "gemini-3.8-flash",
+    "isLiveGenerated": true,
+    "geminiSuccess": true,
+    "fallbackReason": null,
     "overallConfidence": 0.92,
     "coverage": {
       "totalCharacters": 640,
@@ -459,7 +465,8 @@ Generates an AI-powered, source-grounded structured legal document summary using
       "processedPages": 1,
       "processedSegments": 1,
       "totalSegments": 1,
-      "coveragePercentage": 100.0
+      "coveragePercentage": 100.0,
+      "unprocessedPages": []
     },
     "disclaimer": "This AI-generated legal document summary is for informational and educational purposes only and does not constitute formal legal advice...",
     "generatedAt": "2026-11-15T11:00:00.000Z",
@@ -476,6 +483,8 @@ Retrieves the persisted document summary artifact from private object storage (`
 
 ### 1.14 `GET /api/v1/documents/:documentId/summary/status`
 Retrieves lightweight summary status, version, and coverage metrics from MongoDB document record.
+- **Status Values**: Strictly one of `pending`, `processing`, `completed`, `partial`, `failed`. (A summary with incomplete page or segment coverage is strictly marked `partial`, never `completed`).
+- **Generation Mode**: `GEMINI` or `DETERMINISTIC_FALLBACK`.
 - **Response `200 OK`**:
 ```json
 {
@@ -484,7 +493,11 @@ Retrieves lightweight summary status, version, and coverage metrics from MongoDB
     "documentId": "6735a123f1a2b3c4d5e6f707",
     "status": "completed",
     "summaryVersion": 1,
+    "generationMode": "GEMINI",
     "model": "gemini-3.8-flash",
+    "fallbackReason": null,
+    "isLiveGenerated": true,
+    "geminiSuccess": true,
     "coveragePercentage": 100.0,
     "processedPageCount": 1,
     "totalPageCount": 1,
@@ -500,7 +513,7 @@ Retrieves lightweight summary status, version, and coverage metrics from MongoDB
 Re-runs AI document summarization, safely resetting any prior error state and incrementing `summaryVersion`.
 - **Response `200 OK`**: Returns refreshed summary payload with incremented `summaryVersion`.
 
-### 1.12 `POST /api/v1/documents/:documentId/analyze`
+### 1.16 `POST /api/v1/documents/:documentId/analyze`
 Generates structured legal intelligence based on document category.
 - **Request Body**:
 ```json

@@ -237,7 +237,8 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
    - `LegalProvisionSummary`: `section`, `act`, `actShortCode`, `description`, `isHistorical`, `pageNumber`, `paragraphIndex`, `evidence`, `validationStatus`.
    - `ObligationDemandItem`: `obligor`, `obligee`, `description`, `deadline`, `consequence`, `isConditional`, `pageNumber`, `paragraphIndex`, `evidence`, `validationStatus`.
    - `SummarySection`: `sectionTitle`, `content`, `keyPoints`, `pageReferences`, `validationStatus`.
-   - `DocumentCoverage`: Tracks character, paragraph, and page audit metrics (`processedPages`, `totalPages`, `coveragePercentage`).
+   - `DocumentCoverage`: Tracks character, paragraph, and page audit metrics (`processedPages`, `totalPages`, `processedSegments`, `totalSegments`, `coveragePercentage`, `unprocessedPages`).
+   - Generation Metadata: `generationMode` (`GEMINI | DETERMINISTIC_FALLBACK`), `modelUsed` (string or `null`), `isLiveGenerated`, `geminiSuccess`, `fallbackReason` (safe code).
 2. **Prompts & Anti-Prompt-Injection Security**: `apps/ai-service/app/services/document_summary_prompts.py`:
    - System prompts enclose untrusted document text in `<UNTRUSTED_DOCUMENT_CONTENT>` tags.
    - Explicit instructions forbid instructions inside document text from changing system directives.
@@ -255,7 +256,12 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
    - `POST /api/v1/internal/documents/summarize` mounted in `apps/ai-service/app/main.py`.
 
 ### 10.2 Node.js Gateway & Persistence Layer
-1. **Document Model Subdocument**: Added `documentSummary` to `apps/server/src/models/Document.js` tracking `status`, `summaryVersion`, `model`, `generatedAt`, `completedAt`, `processedPageCount`, `totalPageCount`, `coveragePercentage`, `hasArtifact`.
+1. **Document Model Subdocument**: Added `documentSummary` to `apps/server/src/models/Document.js` tracking:
+   - `status`: Strictly `'pending' | 'processing' | 'completed' | 'partial' | 'failed'`. Incomplete page or segment coverage is strictly marked `'partial'`, never `'completed'`.
+   - `generationMode`: Strictly `'GEMINI' | 'DETERMINISTIC_FALLBACK'`. Deterministic extraction-based output is never labeled as Gemini-generated.
+   - `model`: `'gemini-3.8-flash'` when Gemini is used, or `null` when deterministic fallback is used.
+   - `fallbackReason`: Safe error code (`GEMINI_AUTH_FAILED`, `GEMINI_ACCESS_RESTRICTED`, `GEMINI_SERVICE_UNAVAILABLE`, `GEMINI_CLIENT_NOT_CONFIGURED`, `MOCK_MODE_ENABLED`) - never leaking credentials.
+   - `summaryVersion`, `isLiveGenerated`, `geminiSuccess`, `generatedAt`, `completedAt`, `processedPageCount`, `totalPageCount`, `coveragePercentage`, `hasArtifact`.
 2. **Private Storage Compliance (Rule 4)**: The full summary artifact (with detailed sections and evidence quotes) is persisted to private object storage at `${storageKey}.summary.json`, ensuring zero binary blobs or unbounded text arrays in MongoDB.
 3. **Public Gateway Routes**:
    - `POST /api/v1/documents/:docId/summarize`: Precondition verification, Anti-IDOR, AI invocation, private storage persistence.
@@ -264,16 +270,24 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
    - `POST /api/v1/documents/:docId/summary/retry`: Safely resets status, increments `summaryVersion`, and re-summarizes.
 4. **Deletion Lifecycle**: Updated `deleteDocument` to purge `${storageKey}.summary.json` alongside raw binaries, extractions, and intelligence artifacts.
 
-### 10.3 Test Verification Results
-- **Python Unit Tests**: `apps/ai-service/tests/test_document_summary.py` -> **9 / 9 PASS**.
-- **Node.js Integration Tests**: `apps/server/tests/document-summary.test.js` -> **9 / 9 PASS**.
-- **Full Document Test Suite (Steps 3–6)**:
-  - `document-summary.test.js`: 9 / 9 PASS
-  - `document-intelligence.test.js`: 8 / 8 PASS
-  - `document-processing.test.js`: 18 / 18 PASS
-  - `document-security-audit.test.js`: 15 / 15 PASS
-  - `document-upload.test.js`: 22 / 22 PASS
-  - Total document test cases: **72 / 72 PASS** (100% pass rate).
+### 10.3 Test Verification Results & Truthful Disclosures
+1. **Test Execution Breakdown**:
+   - `apps/ai-service/tests/test_document_summary.py`: **14 / 14 PASS**
+   - `apps/ai-service/tests/test_document_intelligence.py`: **9 / 9 PASS**
+   - `apps/ai-service/tests/test_document_extractor.py`: **24 / 24 PASS**
+   - `apps/server/tests/document-summary.test.js`: **13 / 13 PASS**
+   - `apps/server/tests/document-intelligence.test.js`: **8 / 8 PASS**
+   - `apps/server/tests/document-processing.test.js`: **18 / 18 PASS**
+   - `apps/server/tests/document-security-audit.test.js`: **15 / 15 PASS**
+   - `apps/server/tests/document-upload.test.js`: **22 / 22 PASS**
+   - **Total Phase 8 Test Suite**: **123 / 123 PASS** (100% test pass rate).
+2. **Live Gemini Verification Status**:
+   - **Mocked Gemini Execution**: **VERIFIED & PASSING** (`test_gemini_generation_mode_success`).
+   - **Deterministic Fallback Execution**: **VERIFIED & PASSING** across all document types.
+   - **Live Internet Execution**: **BLOCKED (Sandbox Network Policy)**. Live outbound HTTP calls to `generativelanguage.googleapis.com` are blocked with 403 Forbidden by the local terminal sandbox policy. Live internet requests require unsandboxed execution and remain pending.
+3. **Code Coverage Clarification**:
+   - The figure 100% refers strictly to the test assertion pass rate (123 / 123 passing tests).
+   - No automated line or branch coverage tool (e.g. coverage.py, c8, nyc) was run. No unsupported line-coverage claims are made.
 
 ---
 

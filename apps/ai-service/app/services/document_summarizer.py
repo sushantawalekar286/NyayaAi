@@ -3,7 +3,7 @@ import json
 import time
 import logging
 from datetime import datetime, timezone
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple, Set
 
 from app.core.config import settings
 from app.schemas.document_summary import (
@@ -112,9 +112,13 @@ class DocumentSummarizer:
 
         summary_dict = None
         is_live = False
-        model_used = self.model_name
+        gemini_success = False
+        fallback_reason = None
+        model_used = None
+        generation_mode = "GEMINI"
         processed_pages = set([p.get("pageNumber", 1) for p in pages]) if pages else {1}
-        summary_status = "COMPLETED"
+        processed_segments = total_segments
+        partial_map_reduce = False
 
         if client is not None and self.is_live_ready:
             try:
@@ -131,9 +135,12 @@ class DocumentSummarizer:
                         legal_refs=legal_refs,
                     )
                     is_live = True
+                    gemini_success = True
+                    generation_mode = "GEMINI"
+                    model_used = self.model_name
                 else:
                     # Hierarchical Map-Reduce summarization for long documents
-                    summary_dict, processed_pages, summary_status = self._generate_hierarchical_summary(
+                    summary_dict, processed_pages, processed_segments, partial_map_reduce = self._generate_hierarchical_summary(
                         client=client,
                         paragraphs=paragraphs,
                         pages=pages,
@@ -145,9 +152,27 @@ class DocumentSummarizer:
                         legal_refs=legal_refs,
                     )
                     is_live = True
+                    gemini_success = True
+                    generation_mode = "GEMINI"
+                    model_used = self.model_name
             except Exception as e:
-                logger.warning(f"Gemini live invocation failed: {e}. Falling back to deterministic synthesis.")
+                ex_str = str(e)
+                if "401" in ex_str or "API_KEY_INVALID" in ex_str or "UNAUTHENTICATED" in ex_str or "auth" in ex_str.lower():
+                    fallback_reason = "GEMINI_AUTH_FAILED"
+                elif "403" in ex_str or "Forbidden" in ex_str or "PERMISSION_DENIED" in ex_str or "policy" in ex_str:
+                    fallback_reason = "GEMINI_ACCESS_RESTRICTED"
+                elif "503" in ex_str or "429" in ex_str or "UNAVAILABLE" in ex_str or "RESOURCE_EXHAUSTED" in ex_str:
+                    fallback_reason = "GEMINI_SERVICE_UNAVAILABLE"
+                elif "timeout" in ex_str.lower() or "deadline" in ex_str.lower():
+                    fallback_reason = "GEMINI_TIMEOUT"
+                else:
+                    fallback_reason = "GEMINI_EXECUTION_ERROR"
+                logger.warning(f"Gemini live invocation failed: {fallback_reason}. Falling back to deterministic synthesis.")
                 summary_dict = None
+        elif self.mock_mode:
+            fallback_reason = "MOCK_MODE_ENABLED"
+        else:
+            fallback_reason = "GEMINI_CLIENT_NOT_CONFIGURED"
 
         # Fallback to grounded deterministic synthesis when client is unavailable or failed
         if not summary_dict:
@@ -162,8 +187,12 @@ class DocumentSummarizer:
                 cat_meta=cat_meta,
                 legal_refs=legal_refs,
             )
-            model_used = "DETERMINISTIC_EXTRACTION_SYNTHESIS"
+            generation_mode = "DETERMINISTIC_FALLBACK"
+            model_used = None
             is_live = False
+            gemini_success = False
+            if not fallback_reason:
+                fallback_reason = "GEMINI_CLIENT_NOT_CONFIGURED"
 
         # 3. Substantive Evidence Validation & Provenance Verification
         validated_summary = self.validator.validate_summary(
@@ -174,12 +203,24 @@ class DocumentSummarizer:
         )
 
         # 4. Compute Coverage Metrics
+        options = request.options or {}
+        if "processedPages" in options:
+            processed_pages = set(options["processedPages"])
+        if "processedSegments" in options:
+            processed_segments = int(options["processedSegments"])
+
         coverage_metrics = self.chunker.calculate_coverage(
             total_pages=total_pages,
             processed_page_set=processed_pages,
             total_segments=total_segments,
-            processed_segments=total_segments if summary_status == "COMPLETED" else int(total_segments * 0.8),
+            processed_segments=processed_segments,
         )
+
+        # Enforce rule: Incomplete page or segment coverage must NEVER be reported as completed
+        if partial_map_reduce or not coverage_metrics.get("isFullyCovered", False) or coverage_metrics["coveragePercentage"] < 100.0:
+            summary_status = "partial"
+        else:
+            summary_status = "completed"
 
         duration_ms = int((time.time() - start_time) * 1000)
 
@@ -262,9 +303,12 @@ class DocumentSummarizer:
             keyObligationsOrDemands=key_obligations,
             unclearOrMissingInformation=validated_summary.get("unclearOrMissingInformation", []),
             status=summary_status,
+            generationMode=generation_mode,
             coverage=DocumentCoverage(**coverage_metrics),
             modelUsed=model_used,
             isLiveGenerated=is_live,
+            geminiSuccess=gemini_success,
+            fallbackReason=fallback_reason,
             disclaimer=LEGAL_SUMMARY_DISCLAIMER,
             generatedAt=datetime.now(timezone.utc).isoformat(),
             processingDurationMs=duration_ms,
@@ -327,11 +371,12 @@ class DocumentSummarizer:
         common_meta: Dict[str, Any],
         cat_meta: Dict[str, Any],
         legal_refs: List[Dict[str, Any]],
-    ) -> Tuple[Dict[str, Any], set, str]:
+    ) -> Tuple[Dict[str, Any], Set[int], int, bool]:
         """Map-Reduce pipeline for documents exceeding direct context window."""
         chunks = self.chunker.partition_into_chunks(paragraphs, pages)
         chunk_summaries = []
-        processed_pages = set()
+        processed_pages: Set[int] = set()
+        processed_segments = 0
         partial_failure = False
 
         # Map phase
@@ -352,6 +397,7 @@ class DocumentSummarizer:
                 parsed["pageNumbers"] = c["pageNumbers"]
                 chunk_summaries.append(parsed)
                 processed_pages.update(c["pageNumbers"])
+                processed_segments += c.get("paragraphCount", 1)
             except Exception as ex:
                 logger.warning(f"Chunk {c['chunkIndex']} processing failed: {ex}")
                 partial_failure = True
@@ -373,8 +419,7 @@ class DocumentSummarizer:
             contents=consolidation_prompt,
         )
         final_dict = self._clean_and_parse_json(final_res.text or "")
-        status = "PARTIAL" if partial_failure else "COMPLETED"
-        return final_dict, processed_pages, status
+        return final_dict, processed_pages, processed_segments, partial_failure
 
     def _clean_and_parse_json(self, raw_str: str) -> Dict[str, Any]:
         """Strips markdown code fences and parses JSON safely."""

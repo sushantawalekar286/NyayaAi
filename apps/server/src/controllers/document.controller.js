@@ -1482,7 +1482,7 @@ export const summarizeDocument = async (req, res) => {
     }
 
     // 3. Precondition: Concurrency guard
-    if (doc.documentSummary && doc.documentSummary.status === 'PROCESSING') {
+    if (doc.documentSummary && doc.documentSummary.status === 'processing') {
       return res.status(409).json({
         success: false,
         error: {
@@ -1492,11 +1492,11 @@ export const summarizeDocument = async (req, res) => {
       });
     }
 
-    // Set status to PROCESSING
+    // Set status to processing
     if (!doc.documentSummary) {
       doc.documentSummary = {};
     }
-    doc.documentSummary.status = 'PROCESSING';
+    doc.documentSummary.status = 'processing';
     doc.documentSummary.generatedAt = new Date();
     await doc.save();
 
@@ -1536,6 +1536,29 @@ export const summarizeDocument = async (req, res) => {
 
     const sum = summaryResponse.summary;
 
+    // Enforce rule: A summary with incomplete page or segment coverage must never be reported as fully completed
+    const coveragePct = sum.coverage?.coveragePercentage ?? 100;
+    const processedPages = sum.coverage?.processedPages ?? doc.pageCount ?? 1;
+    const totalPages = sum.coverage?.totalPages ?? doc.pageCount ?? 1;
+    const processedSegments = sum.coverage?.processedSegments ?? 0;
+    const totalSegments = sum.coverage?.totalSegments ?? 0;
+
+    let finalStatus = 'completed';
+    const rawStatus = (sum.status || '').toLowerCase();
+    if (
+      rawStatus === 'partial' ||
+      coveragePct < 100 ||
+      processedPages < totalPages ||
+      (totalSegments > 0 && processedSegments < totalSegments)
+    ) {
+      finalStatus = 'partial';
+    } else if (rawStatus === 'failed') {
+      finalStatus = 'failed';
+    }
+
+    // Standardize status on summary object
+    sum.status = finalStatus;
+
     // Persist full summary artifact in private object storage
     const summaryKey = `${doc.storageKey}.summary.json`;
     await storageService.saveFile({
@@ -1545,16 +1568,20 @@ export const summarizeDocument = async (req, res) => {
 
     // Update Document model
     doc.documentSummary = {
-      status: sum.status || 'COMPLETED',
+      status: finalStatus,
       summaryVersion: (doc.documentSummary.summaryVersion || 1),
-      model: sum.modelUsed || 'gemini-3.8-flash',
+      generationMode: sum.generationMode || (sum.isLiveGenerated ? 'GEMINI' : 'DETERMINISTIC_FALLBACK'),
+      model: sum.modelUsed || null,
+      fallbackReason: sum.fallbackReason || null,
+      isLiveGenerated: Boolean(sum.isLiveGenerated),
+      geminiSuccess: Boolean(sum.geminiSuccess),
       generatedAt: doc.documentSummary.generatedAt || new Date(),
       completedAt: new Date(),
-      processedPageCount: sum.coverage?.processedPages || doc.pageCount || 1,
-      totalPageCount: sum.coverage?.totalPages || doc.pageCount || 1,
-      processedSegmentCount: sum.coverage?.processedSegments || doc.paragraphCount || 0,
-      totalSegmentCount: sum.coverage?.totalSegments || doc.paragraphCount || 0,
-      coveragePercentage: sum.coverage?.coveragePercentage || 100,
+      processedPageCount: processedPages,
+      totalPageCount: totalPages,
+      processedSegmentCount: processedSegments,
+      totalSegmentCount: totalSegments,
+      coveragePercentage: coveragePct,
       errorCode: null,
       lastError: null,
       hasArtifact: true,
@@ -1575,6 +1602,7 @@ export const summarizeDocument = async (req, res) => {
       metadata: {
         fileName: doc.fileName,
         model: doc.documentSummary.model,
+        generationMode: doc.documentSummary.generationMode,
         coveragePercentage: doc.documentSummary.coveragePercentage,
         status: doc.documentSummary.status,
       },
@@ -1594,7 +1622,7 @@ export const summarizeDocument = async (req, res) => {
 
     if (doc) {
       try {
-        doc.documentSummary.status = 'FAILED';
+        doc.documentSummary.status = 'failed';
         doc.documentSummary.errorCode = error.code || 'SUMMARIZE_ERROR';
         doc.documentSummary.lastError = error.message;
         await doc.save();
@@ -1716,7 +1744,7 @@ export const getDocumentSummaryStatus = async (req, res) => {
       success: true,
       data: {
         documentId: doc._id,
-        summaryStatus: doc.documentSummary || { status: 'NOT_STARTED' },
+        summaryStatus: doc.documentSummary || { status: 'pending' },
       },
       message: 'Document summary status retrieved',
     });
@@ -1764,7 +1792,7 @@ export const retryDocumentSummary = async (req, res) => {
     if (!doc.documentSummary) {
       doc.documentSummary = {};
     }
-    doc.documentSummary.status = 'NOT_STARTED';
+    doc.documentSummary.status = 'pending';
     doc.documentSummary.summaryVersion = (doc.documentSummary.summaryVersion || 1) + 1;
     doc.documentSummary.errorCode = null;
     doc.documentSummary.lastError = null;

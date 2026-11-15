@@ -4,7 +4,10 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.core.config import settings
 from app.schemas.document_summary import DocumentSummaryRequest
-from app.services.document_summarizer import default_document_summarizer
+from app.services.document_summarizer import (
+    default_document_summarizer,
+    DocumentSummarizer,
+)
 from app.services.document_summary_validator import default_summary_validator
 from app.services.document_chunk_summarizer import default_chunk_summarizer
 from app.services.document_summary_prompts import (
@@ -62,6 +65,11 @@ class TestDocumentSummary(unittest.TestCase):
         self.assertEqual(summary.document_category, "CRIMINAL")
         self.assertIn("FIRST INFORMATION REPORT", summary.executive_summary)
         self.assertIn("Ramesh Kumar", summary.executive_summary)
+        self.assertEqual(summary.status, "completed")
+        self.assertEqual(summary.generation_mode, "DETERMINISTIC_FALLBACK")
+        self.assertIsNone(summary.model_used)
+        self.assertFalse(summary.is_live_generated)
+        self.assertFalse(summary.gemini_success)
 
         # 2. Fact labeling check: Allegations must NOT be proven findings
         self.assertTrue(len(summary.important_facts) > 0)
@@ -281,7 +289,218 @@ class TestDocumentSummary(unittest.TestCase):
         self.assertTrue(data["success"])
         self.assertEqual(data["documentId"], "doc-api-summary-test")
         self.assertEqual(data["summary"]["documentType"], "FIR")
-        self.assertEqual(data["summary"]["status"], "COMPLETED")
+        self.assertEqual(data["summary"]["status"], "completed")
+        self.assertEqual(data["summary"]["generationMode"], "DETERMINISTIC_FALLBACK")
+        self.assertIsNone(data["summary"]["modelUsed"])
+        self.assertFalse(data["summary"]["geminiSuccess"])
+
+    def test_full_vs_partial_coverage_status_enforcement(self):
+        # 1. Full coverage test
+        paragraphs = [
+            {"pageNumber": 1, "paragraphIndex": 0, "text": "FIRST INFORMATION REPORT (Section 154 CrPC)"},
+            {"pageNumber": 2, "paragraphIndex": 1, "text": "Details of stolen property and complaint statement."},
+        ]
+        pages = [{"pageNumber": 1, "text": "Page 1"}, {"pageNumber": 2, "text": "Page 2"}]
+
+        req_full = DocumentSummaryRequest(
+            documentId="doc-full-cov",
+            fileName="full.pdf",
+            format="PDF",
+            paragraphs=paragraphs,
+            pages=pages,
+            classification={"documentType": "FIR"},
+        )
+        res_full = default_document_summarizer.summarize_document(req_full)
+        self.assertEqual(res_full.summary.status, "completed")
+        self.assertEqual(res_full.summary.coverage.coverage_percentage, 100.0)
+
+        # 2. Incomplete page coverage must NEVER be reported as completed
+        req_partial_pages = DocumentSummaryRequest(
+            documentId="doc-partial-pages",
+            fileName="partial_pages.pdf",
+            format="PDF",
+            paragraphs=paragraphs,
+            pages=pages,
+            classification={"documentType": "FIR"},
+            options={"processedPages": [1]},  # Only 1 of 2 pages processed
+        )
+        res_partial_pages = default_document_summarizer.summarize_document(req_partial_pages)
+        self.assertEqual(res_partial_pages.summary.status, "partial")
+        self.assertEqual(res_partial_pages.summary.coverage.coverage_percentage, 50.0)
+        self.assertIn(2, res_partial_pages.summary.coverage.unprocessed_pages)
+
+        # 3. Incomplete segment coverage must NEVER be reported as completed
+        req_partial_segments = DocumentSummaryRequest(
+            documentId="doc-partial-segments",
+            fileName="partial_segments.pdf",
+            format="PDF",
+            paragraphs=paragraphs,
+            pages=pages,
+            classification={"documentType": "FIR"},
+            options={"processedSegments": 1},  # Only 1 of 2 paragraphs processed
+        )
+        res_partial_segments = default_document_summarizer.summarize_document(req_partial_segments)
+        self.assertEqual(res_partial_segments.summary.status, "partial")
+        self.assertEqual(res_partial_segments.summary.coverage.coverage_percentage, 50.0)
+
+    def test_gemini_generation_mode_success(self):
+        # Test successful Gemini AI generation
+        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="valid-test-key-12345")
+        mock_client = MockGeminiClient()
+        summarizer._genai_client = mock_client
+
+        req = DocumentSummaryRequest(
+            documentId="doc-gemini-test",
+            fileName="gemini_doc.pdf",
+            format="PDF",
+            paragraphs=[
+                {"pageNumber": 1, "paragraphIndex": 0, "text": "FIRST INFORMATION REPORT"},
+                {"pageNumber": 1, "paragraphIndex": 1, "text": "Complainant: Arvind Kumar. Section 420 IPC."},
+            ],
+            pages=[{"pageNumber": 1, "text": "FIRST INFORMATION REPORT Arvind Kumar Section 420 IPC"}],
+            classification={"documentType": "FIR", "documentCategory": "CRIMINAL"},
+        )
+
+        res = summarizer.summarize_document(req)
+        self.assertTrue(res.success)
+        sum_result = res.summary
+        self.assertEqual(sum_result.generation_mode, "GEMINI")
+        self.assertEqual(sum_result.model_used, "gemini-3.8-flash")
+        self.assertTrue(sum_result.is_live_generated)
+        self.assertTrue(sum_result.gemini_success)
+        self.assertIsNone(sum_result.fallback_reason)
+        self.assertEqual(sum_result.status, "completed")
+        self.assertIn("verified live-mode executive summary", sum_result.executive_summary)
+
+    def test_gemini_auth_failure_fallback_and_credential_protection(self):
+        # Test Gemini 401 Unauthorized / Invalid API Key
+        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="secret-gemini-key-xyz")
+        mock_client = MockGeminiClient(should_fail=True, fail_type="auth")
+        summarizer._genai_client = mock_client
+
+        req = DocumentSummaryRequest(
+            documentId="doc-auth-fail-test",
+            fileName="auth_fail.pdf",
+            format="PDF",
+            paragraphs=[
+                {"pageNumber": 1, "paragraphIndex": 0, "text": "FIRST INFORMATION REPORT"},
+                {"pageNumber": 1, "paragraphIndex": 1, "text": "Complainant: Arvind Kumar. Section 420 IPC."},
+            ],
+            pages=[{"pageNumber": 1, "text": "FIRST INFORMATION REPORT Arvind Kumar Section 420 IPC"}],
+            classification={"documentType": "FIR", "documentCategory": "CRIMINAL"},
+        )
+
+        res = summarizer.summarize_document(req)
+        self.assertTrue(res.success)
+        sum_result = res.summary
+        self.assertEqual(sum_result.generation_mode, "DETERMINISTIC_FALLBACK")
+        self.assertIsNone(sum_result.model_used)
+        self.assertFalse(sum_result.is_live_generated)
+        self.assertFalse(sum_result.gemini_success)
+        self.assertEqual(sum_result.fallback_reason, "GEMINI_AUTH_FAILED")
+        # Ensure credentials/secrets are NEVER exposed in response or fallbackReason
+        self.assertNotIn("secret_key", str(sum_result.model_dump()))
+        self.assertNotIn("secret-gemini-key", str(sum_result.model_dump()))
+
+    def test_gemini_service_unavailable_fallback(self):
+        # Test Gemini 503 / 429 Service Unavailable
+        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="valid-test-key-12345")
+        mock_client = MockGeminiClient(should_fail=True, fail_type="unavailable")
+        summarizer._genai_client = mock_client
+
+        req = DocumentSummaryRequest(
+            documentId="doc-unavail-test",
+            fileName="unavail.pdf",
+            format="PDF",
+            paragraphs=[
+                {"pageNumber": 1, "paragraphIndex": 0, "text": "FIRST INFORMATION REPORT"},
+                {"pageNumber": 1, "paragraphIndex": 1, "text": "Complainant: Arvind Kumar."},
+            ],
+            pages=[{"pageNumber": 1, "text": "FIRST INFORMATION REPORT Arvind Kumar"}],
+            classification={"documentType": "FIR", "documentCategory": "CRIMINAL"},
+        )
+
+        res = summarizer.summarize_document(req)
+        self.assertTrue(res.success)
+        sum_result = res.summary
+        self.assertEqual(sum_result.generation_mode, "DETERMINISTIC_FALLBACK")
+        self.assertIsNone(sum_result.model_used)
+        self.assertEqual(sum_result.fallback_reason, "GEMINI_SERVICE_UNAVAILABLE")
+
+    def test_incomplete_chunk_processing_in_map_reduce(self):
+        # Test map-reduce when one chunk fails
+        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="valid-test-key-12345")
+        # Fail chunk 1 in map stage
+        mock_client = MockGeminiClient(fail_chunk_index=1)
+        summarizer._genai_client = mock_client
+
+        paragraphs = [
+            {"pageNumber": (i // 10) + 1, "paragraphIndex": i, "text": f"Paragraph {i}: " + ("Agreement clause and statutory obligation. " * 30)}
+            for i in range(30)
+        ]
+        pages = [{"pageNumber": 1, "text": "Page 1"}, {"pageNumber": 2, "text": "Page 2"}, {"pageNumber": 3, "text": "Page 3"}]
+
+        req = DocumentSummaryRequest(
+            documentId="doc-chunk-fail-test",
+            fileName="long_contract.pdf",
+            format="PDF",
+            paragraphs=paragraphs,
+            pages=pages,
+            classification={"documentType": "GENERAL_CONTRACT", "documentCategory": "CONTRACT"},
+        )
+
+        res = summarizer.summarize_document(req)
+        self.assertTrue(res.success)
+        sum_result = res.summary
+        # Partial failure in map phase must mark status as partial
+        self.assertEqual(sum_result.status, "partial")
+        self.assertTrue(sum_result.coverage.coverage_percentage < 100.0)
+
+
+class MockGeminiModel:
+    def __init__(self, should_fail=False, fail_type="auth", fail_chunk_index=None):
+        self.should_fail = should_fail
+        self.fail_type = fail_type
+        self.fail_chunk_index = fail_chunk_index
+        self.call_count = 0
+
+    def generate_content(self, model, contents):
+        self.call_count += 1
+        if self.should_fail:
+            if self.fail_type == "auth":
+                raise Exception("401 Unauthorized: API_KEY_INVALID secret_key_12345")
+            elif self.fail_type == "unavailable":
+                raise Exception("503 Service Unavailable: overloaded")
+            elif self.fail_type == "restricted":
+                raise Exception("403 Forbidden: not allowed by policy")
+            elif self.fail_type == "timeout":
+                raise Exception("Deadline Exceeded")
+            else:
+                raise Exception("Generic failure")
+
+        if self.fail_chunk_index is not None and self.call_count == self.fail_chunk_index:
+            raise Exception("500 Internal error processing chunk")
+
+        import json
+
+        class MockResponse:
+            text = json.dumps({
+                "documentTitle": "Verified Legal Summary",
+                "executiveSummary": "This is a verified live-mode executive summary.",
+                "detailedSummary": [{"heading": "Overview", "content": "Detailed overview content", "sourcePages": [1]}],
+                "importantFacts": [{"fact": "Test factual event", "factType": "FINDING", "source": {"pageNumber": 1, "evidence": "FIRST INFORMATION REPORT"}, "confidence": 0.95}],
+                "partiesInvolved": [{"name": "Arvind Kumar", "role": "Complainant", "source": {"pageNumber": 1, "evidence": "Arvind Kumar"}}],
+                "importantDates": [],
+                "legalProvisions": [{"referenceText": "Section 420 IPC", "actName": "Indian Penal Code, 1860", "sectionNumber": "420", "isHistorical": True, "source": {"pageNumber": 1, "evidence": "Section 420 IPC"}}],
+                "keyObligationsOrDemands": [],
+                "unclearOrMissingInformation": []
+            })
+        return MockResponse()
+
+
+class MockGeminiClient:
+    def __init__(self, **kwargs):
+        self.models = MockGeminiModel(**kwargs)
 
 
 if __name__ == "__main__":

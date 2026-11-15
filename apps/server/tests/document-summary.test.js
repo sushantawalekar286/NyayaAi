@@ -159,7 +159,8 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
                   ],
                   keyObligationsOrDemands: [],
                   unclearOrMissingInformation: ['Identity of additional accomplices remains unstated in initial report.'],
-                  status: 'COMPLETED',
+                  status: 'completed',
+                  generationMode: 'GEMINI',
                   coverage: {
                     processedPages: 1,
                     totalPages: 1,
@@ -170,6 +171,8 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
                   },
                   modelUsed: 'gemini-3.8-flash',
                   isLiveGenerated: true,
+                  geminiSuccess: true,
+                  fallbackReason: null,
                   disclaimer: 'This is an AI-generated summary of the uploaded document for informational purposes.',
                   generatedAt: new Date().toISOString(),
                   processingDurationMs: 120,
@@ -409,7 +412,8 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
 
     // Verify MongoDB update
     const updatedDoc = await Document.findById(doc._id);
-    assert.equal(updatedDoc.documentSummary.status, 'COMPLETED');
+    assert.equal(updatedDoc.documentSummary.status, 'completed');
+    assert.equal(updatedDoc.documentSummary.generationMode, 'GEMINI');
     assert.equal(updatedDoc.documentSummary.model, 'gemini-3.8-flash');
     assert.equal(updatedDoc.documentSummary.hasArtifact, true);
     assert.equal(updatedDoc.documentSummary.coveragePercentage, 100);
@@ -419,6 +423,8 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
     assert.ok(summaryArtifact && summaryArtifact.length > 0);
     const parsedArtifact = JSON.parse(summaryArtifact.toString('utf-8'));
     assert.equal(parsedArtifact.documentType, 'FIR');
+    assert.equal(parsedArtifact.status, 'completed');
+    assert.equal(parsedArtifact.generationMode, 'GEMINI');
   });
 
   it('6. GET /api/v1/documents/:docId/summary retrieves persisted summary artifact', async () => {
@@ -452,7 +458,8 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
     const dataPost = await resPost.json();
     assert.equal(dataPost.success, true);
     assert.ok(dataPost.data.summary.executiveSummary);
-    assert.equal(dataPost.data.summaryStatus.status, 'COMPLETED');
+    assert.equal(dataPost.data.summaryStatus.status, 'completed');
+    assert.equal(dataPost.data.summaryStatus.generationMode, 'GEMINI');
   });
 
   it('7. GET /api/v1/documents/:docId/summary/status returns lightweight tracking status', async () => {
@@ -466,7 +473,7 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
     });
     assert.equal(resPre.status, 200);
     const dataPre = await resPre.json();
-    assert.equal(dataPre.data.summaryStatus.status, 'NOT_STARTED');
+    assert.equal(dataPre.data.summaryStatus.status, 'pending');
 
     // Summarize
     await fetch(`${BASE_URL}/documents/${doc._id}/summarize`, {
@@ -482,7 +489,7 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
     });
     assert.equal(resPost.status, 200);
     const dataPost = await resPost.json();
-    assert.equal(dataPost.data.summaryStatus.status, 'COMPLETED');
+    assert.equal(dataPost.data.summaryStatus.status, 'completed');
     assert.equal(dataPost.data.summaryStatus.coveragePercentage, 100);
   });
 
@@ -516,7 +523,7 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
 
     const docV2 = await Document.findById(doc._id);
     assert.equal(docV2.documentSummary.summaryVersion, 2);
-    assert.equal(docV2.documentSummary.status, 'COMPLETED');
+    assert.equal(docV2.documentSummary.status, 'completed');
   });
 
   it('9. Deletion of document purges the .summary.json artifact from private storage', async () => {
@@ -546,5 +553,193 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
 
     // Verify .summary.json is purged
     assert.equal(await storageService.fileExists({ storageKey: summaryKey }), false);
+  });
+
+  it('10. Distinguishes deterministic fallback with generationMode and fallbackReason in response & storage', async () => {
+    const doc = await seedExtractedDocument({
+      fileName: 'fallback_audit_doc.pdf',
+      storageKey: 'userA/fallback_audit_doc.pdf',
+    });
+
+    // Mock AI service returning deterministic fallback
+    nextAiResponse = {
+      httpStatus: 200,
+      body: {
+        success: true,
+        documentId: doc._id.toString(),
+        summary: {
+          documentId: doc._id.toString(),
+          documentTitle: 'FIRST INFORMATION REPORT',
+          documentType: 'FIR',
+          documentCategory: 'CRIMINAL',
+          executiveSummary: 'Deterministic synthesis: FIR No. 0124/2024 registered at Vasant Kunj.',
+          detailedSummary: [],
+          importantFacts: [],
+          partiesInvolved: [],
+          importantDates: [],
+          legalProvisions: [],
+          keyObligationsOrDemands: [],
+          unclearOrMissingInformation: [],
+          status: 'completed',
+          generationMode: 'DETERMINISTIC_FALLBACK',
+          coverage: {
+            processedPages: 1,
+            totalPages: 1,
+            processedSegments: 5,
+            totalSegments: 5,
+            coveragePercentage: 100.0,
+            unprocessedPages: [],
+          },
+          modelUsed: null,
+          isLiveGenerated: false,
+          geminiSuccess: false,
+          fallbackReason: 'GEMINI_ACCESS_RESTRICTED',
+          disclaimer: 'Informational legal document summary.',
+          generatedAt: new Date().toISOString(),
+          processingDurationMs: 45,
+        },
+      },
+    };
+
+    const res = await fetch(`${BASE_URL}/documents/${doc._id}/summarize`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.summary.generationMode, 'DETERMINISTIC_FALLBACK');
+    assert.equal(body.data.summary.modelUsed, null);
+    assert.equal(body.data.summary.fallbackReason, 'GEMINI_ACCESS_RESTRICTED');
+    assert.equal(body.data.summaryStatus.generationMode, 'DETERMINISTIC_FALLBACK');
+    assert.equal(body.data.summaryStatus.model, null);
+    assert.equal(body.data.summaryStatus.fallbackReason, 'GEMINI_ACCESS_RESTRICTED');
+
+    const updatedDoc = await Document.findById(doc._id);
+    assert.equal(updatedDoc.documentSummary.generationMode, 'DETERMINISTIC_FALLBACK');
+    assert.equal(updatedDoc.documentSummary.model, null);
+    assert.equal(updatedDoc.documentSummary.fallbackReason, 'GEMINI_ACCESS_RESTRICTED');
+  });
+
+  it('11. Incomplete coverage results in partial summary status (never completed)', async () => {
+    const doc = await seedExtractedDocument({
+      fileName: 'partial_coverage_doc.pdf',
+      storageKey: 'userA/partial_coverage_doc.pdf',
+      pageCount: 4,
+      paragraphCount: 20,
+    });
+
+    // Mock AI service returning partial summary (only 2 of 4 pages processed)
+    nextAiResponse = {
+      httpStatus: 200,
+      body: {
+        success: true,
+        documentId: doc._id.toString(),
+        summary: {
+          documentId: doc._id.toString(),
+          documentTitle: 'COMMERCIAL CONTRACT',
+          documentType: 'GENERAL_CONTRACT',
+          documentCategory: 'CONTRACT',
+          executiveSummary: 'Partial summary of first 2 pages of contract.',
+          detailedSummary: [],
+          importantFacts: [],
+          partiesInvolved: [],
+          importantDates: [],
+          legalProvisions: [],
+          keyObligationsOrDemands: [],
+          unclearOrMissingInformation: [],
+          status: 'partial',
+          generationMode: 'GEMINI',
+          coverage: {
+            processedPages: 2,
+            totalPages: 4,
+            processedSegments: 10,
+            totalSegments: 20,
+            coveragePercentage: 50.0,
+            unprocessedPages: [3, 4],
+          },
+          modelUsed: 'gemini-3.8-flash',
+          isLiveGenerated: true,
+          geminiSuccess: true,
+          fallbackReason: null,
+          disclaimer: 'Informational legal document summary.',
+          generatedAt: new Date().toISOString(),
+          processingDurationMs: 90,
+        },
+      },
+    };
+
+    const res = await fetch(`${BASE_URL}/documents/${doc._id}/summarize`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.summary.status, 'partial');
+    assert.equal(body.data.summaryStatus.status, 'partial');
+    assert.equal(body.data.summaryStatus.coveragePercentage, 50.0);
+
+    const updatedDoc = await Document.findById(doc._id);
+    assert.equal(updatedDoc.documentSummary.status, 'partial');
+    assert.equal(updatedDoc.documentSummary.coveragePercentage, 50.0);
+  });
+
+  it('12. Concurrency guard rejects duplicate requests while status is processing (409 Conflict)', async () => {
+    const doc = await seedExtractedDocument({
+      fileName: 'concurrency_doc.pdf',
+      storageKey: 'userA/concurrency_doc.pdf',
+    });
+
+    doc.documentSummary = {
+      status: 'processing',
+      summaryVersion: 1,
+    };
+    await doc.save();
+
+    const res = await fetch(`${BASE_URL}/documents/${doc._id}/summarize`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    assert.equal(res.status, 409);
+    const data = await res.json();
+    assert.equal(data.error.code, 'SUMMARY_ALREADY_PROCESSING');
+  });
+
+  it('13. Failed AI service execution marks documentSummary status as failed (500)', async () => {
+    const doc = await seedExtractedDocument({
+      fileName: 'failure_doc.pdf',
+      storageKey: 'userA/failure_doc.pdf',
+    });
+
+    // Mock AI service failure
+    nextAiResponse = {
+      httpStatus: 500,
+      body: {
+        detail: 'Simulated internal AI service fatal crash',
+      },
+    };
+
+    const res = await fetch(`${BASE_URL}/documents/${doc._id}/summarize`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    assert.equal(res.status, 500);
+    const updatedDoc = await Document.findById(doc._id);
+    assert.equal(updatedDoc.documentSummary.status, 'failed');
   });
 });
