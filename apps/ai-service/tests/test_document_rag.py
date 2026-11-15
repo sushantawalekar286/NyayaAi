@@ -56,6 +56,7 @@ class TestDocumentRAGAndChat(unittest.TestCase):
     """
 
     def setUp(self):
+        self.orig_mock_qdrant = os.environ.get("NYAYA_MOCK_QDRANT")
         os.environ["NYAYA_MOCK_QDRANT"] = "1"
         self.client = TestClient(app)
         self.valid_secret = settings.AI_SERVICE_SECRET or "nyaya-ai-local-dev-secret"
@@ -79,6 +80,12 @@ class TestDocumentRAGAndChat(unittest.TestCase):
             retriever=self.retriever,
             citation_verifier=self.citation_verifier,
         )
+
+    def tearDown(self):
+        if self.orig_mock_qdrant is not None:
+            os.environ["NYAYA_MOCK_QDRANT"] = self.orig_mock_qdrant
+        else:
+            os.environ.pop("NYAYA_MOCK_QDRANT", None)
 
     def test_document_indexing_and_idempotency(self):
         """Validates that extracted segments are indexed into Qdrant idempotently."""

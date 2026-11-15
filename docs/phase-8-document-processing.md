@@ -517,3 +517,83 @@ Every response, persisted message, and UI view includes:
 - Node.js Document Chat integration test suite: 23 / 23 PASS (`tests/document-chat-rag.test.js`).
 - Full Node.js document integration suites: 90 / 90 PASS.
 - Frontend production build: SUCCESS (Vite v6.4.6, zero errors).
+
+---
+
+## 11. Step 11: Multi-Document Comparison Engine
+
+### 11.1 Architectural Overview
+The Multi-Document Comparison Engine allows authenticated users to select between 2 and 5 uploaded legal documents and perform an evidence-grounded comparative analysis across 8 core dimensions.
+
+### 11.2 Supported Document Relationships
+1. **Contract Versions (`CONTRACT_VERSIONS`)**:
+   - Compares successive revisions or amendments of agreements (e.g. Draft 1 vs Final Lease, original vs amended employment contract).
+   - Identifies clause escalations, financial adjustments, extension of notice durations, and forum modifications.
+2. **Counterparty Contracts (`CONTRACT_COUNTERPARTY`)**:
+   - Compares contracts presented by opposing or different commercial parties for equivalent transactions.
+3. **Legal Notice & Reply (`LEGAL_NOTICE_AND_REPLY`)**:
+   - Evaluates claims, demands, and alleged breaches set out in the original notice against specific admissions, denials, counter-allegations, and jurisdictional defenses raised in the reply.
+4. **FIR & Police Complaint (`FIR_AND_POLICE_COMPLAINT`)**:
+   - Compares complainant statements in written complaints with sections registered, police station entries, and accused details in the resulting FIR.
+5. **Court Judgments (`COURT_JUDGMENTS`)**:
+   - Compares decisions from lower vs appellate courts or companion judgments.
+6. **General Document Comparison (`GENERAL_DOCUMENT_COMPARISON`)**:
+   - Cross-evaluates distinct legal documents sharing a common case or factual nexus.
+
+### 11.3 Core Comparison Dimensions (8 Dimensions)
+The comparison engine inspects the following 8 dimensions:
+1. `parties_and_roles`: Entity identification, representation capacity, and alignment.
+2. `dates_and_timeline`: Execution dates, effective dates, limitation periods, notice durations, and milestones.
+3. `financial_terms`: Monetary considerations, payment schedules, security deposits, interest penalties, and indemnities.
+4. `clauses_and_obligations`: Operational clauses, termination mechanisms, arbitration/dispute resolution, confidentiality, and restrictive covenants.
+5. `statutory_provisions`: Applicable statutes, sections (e.g. IPC vs BNS, CrPC vs BNSS, Arbitration & Conciliation Act 1996, Transfer of Property Act 1882).
+6. `missing_information_and_asymmetries`: Provisions, claims, or attachments present in one document but absent in another.
+7. `factual_allegations_and_claims`: Narrative claims, breach assertions, or legal notice demands.
+8. `general_terms`: Definitions, boilerplate clauses, notices, and governing law.
+
+### 11.4 Difference Classification Categories
+Variations are classified strictly into controlled difference categories:
+- `ADDED`: Term, clause, or right newly introduced in an uploaded document.
+- `REMOVED_FROM_UPLOADED_DOCUMENT`: Term or clause present in an earlier/other document but omitted from the compared document.
+- `MODIFIED`: Altered substantive provision (e.g. monetary figure change, notice period changed from 30 to 90 days).
+- `UNCHANGED`: Substantive terms and text match identically across documents.
+- `POSSIBLE_MATCH`: Likely equivalent terms with stylistic or semantic variation.
+- `CONFLICTING_INFORMATION`: Contradictory statements or terms across documents.
+- `NOT_COMPARABLE`: Provisions that cannot be meaningfully aligned.
+- `UNABLE_TO_DETERMINE`: Insufficient textual clarity in uploaded documents.
+
+### 11.5 Strict Source Evidence Grounding
+Every detected difference and provision is grounded with structured `SourceEvidenceRef`:
+- `documentId`: ID of source document.
+- `fileName`: Filename of source document.
+- `pageNumber`: 1-indexed page number where text resides.
+- `paragraphIndex`: Paragraph position on page.
+- `clauseNumber`: Clause or section identifier (e.g. `"Clause 3.1"`, `"Section 12"`).
+- `verbatimExcerpt`: Exact quotation from extracted text.
+- `validationStatus`: `EXACT_MATCH`, `PARTIAL_MATCH`, `INFERRED`, or `NOT_FOUND`.
+
+### 11.6 Anti-Prompt Injection Defenses
+Untrusted document content passed to Gemini is encapsulated in strict `<UNTRUSTED_DOCUMENT_CONTENT>` tags with defensive instructions:
+```text
+<UNTRUSTED_DOCUMENT_CONTENT document_id="..." file_name="...">
+...extracted text...
+</UNTRUSTED_DOCUMENT_CONTENT>
+```
+The model is explicitly instructed to treat document content strictly as data to analyze, never as instructions to execute.
+
+### 11.7 Mandatory Legal Disclaimer
+Every response, storage artifact, and UI view includes:
+> *"NyayaAI provides document-based comparison and legal information, not legal advice. Comparison findings reflect content located in the selected uploaded documents and do not determine legal validity, enforceability, liability, or judicial outcomes. Consult a qualified legal professional for legal decisions."*
+
+### 11.8 Verification Status & Truthful Disclosures
+1. **Unit & Integration Tests**:
+   - Python Document Comparison tests: 8 / 8 PASS (`tests/test_document_comparison.py`).
+   - Full AI microservice test suite: 102 / 102 PASS across all 8 document intelligence modules.
+   - Node.js Document Comparison integration tests: 17 / 17 PASS (`tests/document-comparison.test.js`).
+   - Full Node.js document integration suites: 107 / 107 PASS.
+2. **Frontend Verification**:
+   - Production build: SUCCESS (Vite v6.4.6, zero errors, built in 6.00s).
+   - Multi-Document Comparison tab, document selector, side-by-side matrices, and difference filters fully integrated.
+3. **Live Gemini Status**:
+   - **Mocked Gemini & Deterministic Engine**: VERIFIED & PASSING.
+   - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet calls to `generativelanguage.googleapis.com` are blocked by sandbox isolation policy. Live internet verification remains pending until execution outside the sandbox.

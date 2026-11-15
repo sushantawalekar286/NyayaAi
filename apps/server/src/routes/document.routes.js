@@ -40,6 +40,14 @@ import {
   sendMessage,
   getMessages,
 } from '../controllers/documentChat.controller.js';
+import {
+  createComparison,
+  listComparisons,
+  getComparison,
+  getComparisonStatus,
+  retryComparison,
+  deleteComparison,
+} from '../controllers/documentComparison.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
 
@@ -47,6 +55,16 @@ const router = Router();
 
 // All document operations require authentication
 router.use(authMiddleware);
+
+// ==========================================
+// Multi-Document Comparison Routes (Mounted before /:docId to prevent param collisions)
+// ==========================================
+router.post('/comparisons', createComparison);
+router.get('/comparisons', listComparisons);
+router.get('/comparisons/:comparisonId', getComparison);
+router.get('/comparisons/:comparisonId/status', getComparisonStatus);
+router.post('/comparisons/:comparisonId/retry', retryComparison);
+router.delete('/comparisons/:comparisonId', deleteComparison);
 
 // ==========================================
 // Document Chat Routes (Mounted before /:docId to prevent param collisions)

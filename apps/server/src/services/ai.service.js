@@ -971,3 +971,77 @@ export const generateDocumentChatAnswer = async ({
   }
 };
 
+/**
+ * Invokes the internal Python FastAPI Document Comparison Engine.
+ * (Phase 8 Step 11: Multi-Document Comparison Engine)
+ */
+export const compareDocumentsContent = async ({
+  comparisonType = 'GENERAL',
+  documents = [],
+  title = null,
+  options = {},
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    comparisonType: String(comparisonType),
+    title: title ? String(title) : null,
+    options,
+    documents: documents.map((doc) => ({
+      documentId: String(doc.documentId || doc._id),
+      fileName: String(doc.fileName || 'Document'),
+      documentCategory: String(doc.documentCategory || doc.category || 'OTHER'),
+      documentType: doc.documentType ? String(doc.documentType) : null,
+      documentDate: doc.documentDate ? String(doc.documentDate) : null,
+      executionDate: doc.executionDate ? String(doc.executionDate) : null,
+      effectiveDate: doc.effectiveDate ? String(doc.effectiveDate) : null,
+      pages: doc.pages || [],
+      paragraphs: doc.paragraphs || [],
+      segments: doc.segments || [],
+      existingAnalysis: doc.existingAnalysis || null,
+    })),
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/compare`,
+      payload,
+      {
+        headers,
+        timeout: 90000,
+        proxy: false,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Document comparison error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Intelligence comparison service is temporarily unreachable.'
+        : `AI comparison service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
+

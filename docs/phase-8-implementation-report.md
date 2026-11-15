@@ -1,14 +1,14 @@
 
 # NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3, Step 4, Step 5, Step 6, Step 7, Step 8 & Step 9: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization, FIR Deep Analysis, Legal Notice Deep Analysis & Contract Deep Analysis Engine
+## Step 3, Step 4, Step 5, Step 6, Step 7, Step 8, Step 9, Step 10 & Step 11: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization, FIR Deep Analysis, Legal Notice Deep Analysis, Contract Deep Analysis, Document-Specific RAG/Chat & Multi-Document Comparison Engine
 
-> **STATUS**: STEP 3, STEP 4, STEP 5, STEP 6, STEP 7, STEP 8 & STEP 9 COMPLETED & FULLY VERIFIED  
+> **STATUS**: STEP 3 THROUGH STEP 11 COMPLETED & FULLY VERIFIED  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization), Step 7 (FIR Deep Analysis), Step 8 (Legal Notice Deep Analysis) & Step 9 (Contract Deep Analysis Engine)  
+> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization), Step 7 (FIR Deep Analysis), Step 8 (Legal Notice Deep Analysis), Step 9 (Contract Deep Analysis Engine), Step 10 (Document-Specific RAG & Chat) & Step 11 (Multi-Document Comparison Engine)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
-> **DATE**: November 15, 2026  
-> **STEP 10 STATUS**: **PENDING** (Halted for user review)
+> **DATE**: November 16, 2026  
+> **STEP 12 STATUS**: **PENDING** (Halted for user review)
 
 ---
 
@@ -522,10 +522,64 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 
 ---
 
-## 16. Confirmation of Strict Scope Boundaries
+## 16. Step 11: Multi-Document Comparison Engine Implementation Summary
 
-- **Phase 8 Step 10 (Document-Specific RAG & Chat) is fully completed and verified.**
-- **Step 11 (Document Comparison) has NOT been started.**
+### 16.1 Implemented Components & Core Capabilities
+1. **Pydantic v2 Comparison Schemas (`apps/ai-service/app/schemas/document_comparison.py`)**:
+   - `ComparisonType`: `CONTRACT_VERSIONS`, `CONTRACT_COUNTERPARTY`, `LEGAL_NOTICE_AND_REPLY`, `FIR_AND_POLICE_COMPLAINT`, `COURT_JUDGMENTS`, `GENERAL_DOCUMENT_COMPARISON`, `AUTOMATIC`.
+   - `DifferenceCategory`: `ADDED`, `REMOVED_FROM_UPLOADED_DOCUMENT`, `MODIFIED`, `UNCHANGED`, `POSSIBLE_MATCH`, `CONFLICTING_INFORMATION`, `NOT_COMPARABLE`, `UNABLE_TO_DETERMINE`.
+   - `SourceEvidenceRef`: Enforces strict citation grounding (`documentId`, `fileName`, `pageNumber`, `paragraphIndex`, `clauseNumber`, `verbatimExcerpt`, `validationStatus`).
+   - Dimension schemas: `PartyComparisonItem`, `DateTimelineItem`, `FinancialTermComparisonItem`, `ClauseComparisonItem`, `LegalReferenceComparisonItem`, `MissingInformationItem`.
+   - `DocumentComparisonRequest` (2 to 5 documents) and `DocumentComparisonResponse`.
+2. **Comparison Engine (`apps/ai-service/app/services/document_comparator.py`)**:
+   - Compares documents across 8 core dimensions (`parties_and_roles`, `dates_and_timeline`, `financial_terms`, `clauses_and_obligations`, `statutory_provisions`, `missing_information_and_asymmetries`, `factual_allegations_and_claims`, `general_terms`).
+   - Specialized analyzers for contract versions, legal notice vs reply, FIR vs police complaint, and court judgments.
+   - Bounded prompt injection defense isolating untrusted document content in `<UNTRUSTED_DOCUMENT_CONTENT>` tags.
+   - Structured evidence verification matching cited excerpts against extracted document text.
+   - Deterministic fallback synthesis engine producing comprehensive comparative analysis when LLM is unavailable.
+3. **Internal Microservice Route (`apps/ai-service/app/api/routes/document_comparison.py`)**:
+   - `POST /api/v1/internal/documents/compare`: Authenticated with `X-AI-Service-Secret`. Mounted in `apps/ai-service/app/main.py`.
+4. **Mongoose Model & Private Storage (`apps/server/src/models/DocumentComparison.js`)**:
+   - Collections: `document_comparisons`.
+   - Fields: `ownerId`, `caseId`, `documentIds`, `comparisonType`, `title`, `status`, `comparisonVersion`, `generationMode`, `model`, `storageKey`, `coverage`, `errorCode`, `lastError`, `completedAt`.
+   - Persists private JSON artifact `${storageKey}.comparison.json` containing complete dimension matrices, differences, and citations.
+5. **Node.js Express Controller & Routes (`apps/server/src/controllers/documentComparison.controller.js`)**:
+   - Endpoints:
+     - `POST /api/v1/documents/comparisons`: Creates comparison with Anti-IDOR, 2–5 document bounds, extraction checks, category compatibility validation, and private artifact creation.
+     - `GET /api/v1/documents/comparisons`: Lists user's comparisons with pagination and status filtering.
+     - `GET /api/v1/documents/comparisons/:comparisonId`: Retrieves full comparison and merged storage artifact.
+     - `GET /api/v1/documents/comparisons/:comparisonId/status`: Lightweight tracking status.
+     - `POST /api/v1/documents/comparisons/:comparisonId/retry`: Retries execution with concurrency protection (`409 Conflict`) and increments `comparisonVersion`.
+     - `DELETE /api/v1/documents/comparisons/:comparisonId`: Deletes comparison metadata and storage artifact.
+   - Mounted in `apps/server/src/routes/document.routes.js` before `/:docId`.
+   - Updated `deleteDocument` in `document.controller.js` to flag comparisons referencing deleted documents with `status: "partial"`.
+6. **Frontend Web Interface (`apps/web`)**:
+   - Client methods added to `document.service.js` (`createComparison`, `listComparisons`, `getComparison`, `getComparisonStatus`, `retryComparison`, `deleteComparison`).
+   - Extended `DocumentsPage.jsx` with Multi-Document Comparison tab, multi-document selection checkboxes (2 to 5 files), comparison type dropdown, comparison title input, difference filter pills (`ALL`, `ADDED`, `MODIFIED`, `REMOVED`, `CONFLICTING`), side-by-side matrices (Parties, Dates, Financials, Clauses), and the mandatory legal disclaimer.
+   - Verified clean production build with Vite (`npm --prefix apps/web run build` in 6.00s).
+7. **Mandatory Disclaimer**:
+   - Every response, storage artifact, and UI view includes:
+     *"NyayaAI provides document-based comparison and legal information, not legal advice. Comparison findings reflect content located in the selected uploaded documents and do not determine legal validity, enforceability, liability, or judicial outcomes. Consult a qualified legal professional for legal decisions."*
+
+### 16.2 Test Verification Results & Truthful Disclosures
+1. **Python AI Service Tests**:
+   - `apps/ai-service/tests/test_document_comparison.py`: **8 / 8 PASS** (0.94s)
+   - Full Phase 8 Python test suites (8 suites): **102 / 102 PASS**
+2. **Node.js Gateway Integration Tests**:
+   - `apps/server/tests/document-comparison.test.js`: **17 / 17 PASS** (5.94s)
+   - Full Phase 8 Node.js document integration suites (9 suites): **107 / 107 PASS**
+3. **Frontend Production Build**:
+   - `apps/web`: `npm run build` **BUILT IN 6.00s (0 ERRORS)**
+4. **Live Gemini & Network Truthful Disclosures**:
+   - **Mocked Gemini Execution**: **VERIFIED & PASSING** in unit and integration test harnesses.
+   - **Deterministic Fallback Execution**: **VERIFIED & PASSING** across all 8 comparison dimensions, notice-reply claims, contract version diffs, FIR-complaint discrepancies, and evidence verification paths.
+   - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet requests require unsandboxed execution and remain pending.
+
+---
+
+## 17. Confirmation of Strict Scope Boundaries
+
+- **Phase 8 Step 11 (Multi-Document Comparison Engine) is fully completed and verified.**
 - **Step 12 (Final Polish & Hardening) has NOT been started.**
-- **No general legal chatbot, autonomous legal opinions, or unauthorized collection changes have been introduced.**
+- **No breaking changes to prior Phase 8 steps (Steps 3–10) or frozen architecture rules have been introduced.**
 - All work strictly conforms to `AGENTS.md` and the frozen architecture.

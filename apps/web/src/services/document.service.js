@@ -133,6 +133,37 @@ export const documentService = {
     const res = await api.get(`/documents/chat/sessions/${sessionId}/messages`);
     return res.data;
   },
+
+  // Multi-Document Comparison Engine (Phase 8 Step 11)
+  createComparison: async (payload) => {
+    const res = await api.post('/documents/comparisons', payload);
+    return res.data;
+  },
+
+  listComparisons: async (params = {}) => {
+    const res = await api.get('/documents/comparisons', { params });
+    return res.data;
+  },
+
+  getComparison: async (comparisonId) => {
+    const res = await api.get(`/documents/comparisons/${comparisonId}`);
+    return res.data;
+  },
+
+  getComparisonStatus: async (comparisonId) => {
+    const res = await api.get(`/documents/comparisons/${comparisonId}/status`);
+    return res.data;
+  },
+
+  retryComparison: async (comparisonId) => {
+    const res = await api.post(`/documents/comparisons/${comparisonId}/retry`);
+    return res.data;
+  },
+
+  deleteComparison: async (comparisonId) => {
+    const res = await api.delete(`/documents/comparisons/${comparisonId}`);
+    return res.data;
+  },
 };
 
 export default documentService;

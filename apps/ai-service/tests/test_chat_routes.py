@@ -7,11 +7,12 @@ from app.core.config import settings
 class TestChatRoutes(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
+        self.orig_secret = settings.AI_SERVICE_SECRET
         self.secret = "test-ai-secret-xyz"
         settings.AI_SERVICE_SECRET = self.secret
 
     def tearDown(self):
-        settings.AI_SERVICE_SECRET = None
+        settings.AI_SERVICE_SECRET = self.orig_secret
 
     def test_internal_chat_generate_unauthorized(self):
         res = self.client.post(

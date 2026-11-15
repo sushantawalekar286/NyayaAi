@@ -4,6 +4,7 @@ import Case from '../models/Case.js';
 import CaseMember from '../models/CaseMember.js';
 import EvidenceItem from '../models/EvidenceItem.js';
 import TimelineEvent from '../models/TimelineEvent.js';
+import DocumentComparison from '../models/DocumentComparison.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
@@ -765,6 +766,16 @@ export const deleteDocument = async (req, res) => {
       });
     } catch (idxErr) {
       console.warn('[Vector Index Delete Warning]:', idxErr.message);
+    }
+
+    // Mark any comparisons referencing this document as partial
+    try {
+      await DocumentComparison.updateMany(
+        { documentIds: doc._id, status: 'completed' },
+        { status: 'partial', lastError: 'One or more source documents were deleted' }
+      );
+    } catch {
+      // Non-blocking
     }
 
     await Document.deleteOne({ _id: doc._id });

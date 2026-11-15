@@ -1057,6 +1057,113 @@ Retrieves chronologically ordered messages in a chat session.
 
 ---
 
+### 1.37 `POST /api/v1/documents/comparisons`
+Initiates a structured multi-document comparison across 2 to 5 selected legal documents.
+
+- **Preconditions**:
+  - Documents must belong to authenticated user (`ownerId`).
+  - Minimum 2, maximum 5 documents required (`INSUFFICIENT_DOCUMENTS`, `MAX_DOCUMENTS_EXCEEDED`).
+  - All documents must have completed text extraction (`DOCUMENT_NOT_EXTRACTED`).
+  - Document categories must be compatible with selected `comparisonType` (`DOCUMENT_TYPE_NOT_SUPPORTED`).
+- **Request Body**:
+  ```json
+  {
+    "documentIds": ["6735a123f1a2b3c4d5e6f710", "6735a123f1a2b3c4d5e6f711"],
+    "comparisonType": "CONTRACT_VERSIONS",
+    "title": "Commercial Lease Agreement v1 vs Revised v2"
+  }
+  ```
+- **Response `201 Created`**:
+  ```json
+  {
+    "success": true,
+    "data": {
+      "_id": "6735a123f1a2b3c4d5e6f901",
+      "ownerId": "6735a123f1a2b3c4d5e6f701",
+      "documentIds": ["6735a123f1a2b3c4d5e6f710", "6735a123f1a2b3c4d5e6f711"],
+      "comparisonType": "CONTRACT_VERSIONS",
+      "title": "Commercial Lease Agreement v1 vs Revised v2",
+      "status": "completed",
+      "comparisonVersion": 1,
+      "generationMode": "GEMINI",
+      "model": "gemini-3.8-flash",
+      "coverage": {
+        "documentsCompared": 2,
+        "totalDocumentsProvided": 2,
+        "dimensionsAnalyzed": 8,
+        "unsupportedDocumentsCount": 0
+      },
+      "documentsCompared": [
+        {
+          "documentId": "6735a123f1a2b3c4d5e6f710",
+          "fileName": "Lease_Draft_v1.pdf",
+          "documentType": "LEASE_AGREEMENT",
+          "pages": 12
+        },
+        {
+          "documentId": "6735a123f1a2b3c4d5e6f711",
+          "fileName": "Lease_Draft_v2.pdf",
+          "documentType": "LEASE_AGREEMENT",
+          "pages": 14
+        }
+      ],
+      "summary": "Version 2 increases monthly rent consideration from Rs. 4,50,000/- to Rs. 5,00,000/- and incorporates an institutional arbitration clause seated in New Delhi under the Arbitration and Conciliation Act, 1996.",
+      "differences": [
+        {
+          "differenceId": "diff-001",
+          "dimension": "financial_terms",
+          "category": "MODIFIED",
+          "title": "Monthly Rent Escalation",
+          "description": "Monthly rent increased by Rs. 50,000 per calendar month.",
+          "affectedDocumentIds": ["6735a123f1a2b3c4d5e6f710", "6735a123f1a2b3c4d5e6f711"],
+          "evidence": [
+            {
+              "documentId": "6735a123f1a2b3c4d5e6f710",
+              "fileName": "Lease_Draft_v1.pdf",
+              "pageNumber": 2,
+              "clauseNumber": "Clause 3.1",
+              "verbatimExcerpt": "The Lessee shall pay monthly rent of Rs. 4,50,000/-",
+              "validationStatus": "EXACT_MATCH"
+            }
+          ]
+        }
+      ],
+      "parties": [...],
+      "dates": [...],
+      "financialTerms": [...],
+      "clauses": [...],
+      "legalReferences": [...],
+      "missingInformation": [...],
+      "similarities": [...],
+      "disclaimer": "NyayaAI provides document-based comparison and legal information, not legal advice. Comparison findings reflect content located in the selected uploaded documents and do not determine legal validity, enforceability, liability, or judicial outcomes. Consult a qualified legal professional for legal decisions."
+    }
+  }
+  ```
+
+### 1.38 `GET /api/v1/documents/comparisons`
+Lists comparisons owned by the authenticated user.
+- **Query Params**: `page` (default: 1), `limit` (default: 20), `status` (optional).
+- **Response `200 OK`**: `{ success: true, data: [...], pagination: { ... } }`
+
+### 1.39 `GET /api/v1/documents/comparisons/:comparisonId`
+Retrieves the full comparison record and merges the private storage artifact (`${storageKey}.comparison.json`).
+- **Response `200 OK`**: Full comparison record with complete dimension arrays and citations.
+
+### 1.40 `GET /api/v1/documents/comparisons/:comparisonId/status`
+Lightweight tracking status endpoint.
+- **Response `200 OK`**: `{ success: true, data: { status, comparisonVersion, generationMode, coverage, completedAt } }`
+
+### 1.41 `POST /api/v1/documents/comparisons/:comparisonId/retry`
+Retries comparison execution.
+- **Guardrails**: Rejects with `409 Conflict` if currently in `processing` state. Increments `comparisonVersion`.
+- **Response `200 OK`**: Newly synthesized comparison record and updated private storage artifact.
+
+### 1.42 `DELETE /api/v1/documents/comparisons/:comparisonId`
+Deletes comparison metadata and purges the private storage artifact `${storageKey}.comparison.json`.
+- **Response `200 OK`**: `{ success: true, message: "Document comparison deleted successfully" }`
+
+---
+
 ## 2. Internal Python AI Microservice API (`:8000`)
 
 Protected by `X-AI-Service-Secret` header.
@@ -1075,4 +1182,4 @@ Protected by `X-AI-Service-Secret` header.
 | `/api/v1/internal/documents/index` | `POST` | Embeds segments with `gemini-embedding-2` (768d) and upserts idempotently to Qdrant collection `case_document_chunks` |
 | `/api/v1/internal/documents/delete-index` | `POST` | Deletes vector points matching `document_id` and `owner_user_id` from Qdrant |
 | `/api/v1/internal/documents/chat/generate` | `POST` | Executes isolated semantic/lexical retrieval, prompt defense assembly, Gemini invocation, and citation verification |
-| `/api/v1/internal/documents/compare` | `POST` | Clause-by-clause comparative analysis |
+| `/api/v1/internal/documents/compare` | `POST` | Executes multi-document comparison across 8 core dimensions with sandboxed untrusted boundaries and evidence verification |

@@ -7,12 +7,13 @@ from app.core.config import settings
 class TestJudgmentRoutes(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
+        self.orig_secret = settings.AI_SERVICE_SECRET
         self.secret = "test-judgment-secret-123"
         settings.AI_SERVICE_SECRET = self.secret
         self.headers = {"X-AI-Service-Secret": self.secret}
 
     def tearDown(self):
-        settings.AI_SERVICE_SECRET = None
+        settings.AI_SERVICE_SECRET = self.orig_secret
 
     def test_search_judgments_unauthorized(self):
         res = self.client.post(
