@@ -264,7 +264,123 @@ Returns environment OCR engine capability and installation status.
 }
 ```
 
-### 1.9 `POST /api/v1/documents/:documentId/analyze`
+### 1.9 `POST /api/v1/documents/:documentId/classify`
+Classifies an extracted legal document and extracts structured metadata with field provenance.
+- **Precondition**: Document must have been extracted via Step 4 (`${storageKey}.extraction.json` present). If not extracted, returns `400 Bad Request` with `code: "DOCUMENT_NOT_EXTRACTED"`.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "classification": {
+      "documentType": "FIR",
+      "documentCategory": "CRIMINAL",
+      "subcategory": "POLICE_RECORD",
+      "confidence": 0.95,
+      "classificationMethod": "RULE_BASED",
+      "alternativeTypes": [],
+      "reasoning": [
+        "Document header contains First Information Report declaration",
+        "Contains Police Station identification"
+      ],
+      "status": "CLASSIFIED"
+    },
+    "commonMetadata": {
+      "documentTitle": {
+        "value": "FIRST INFORMATION REPORT",
+        "confidence": 0.95,
+        "source": { "pageNumber": 1, "paragraphIndex": 0, "evidence": "FIRST INFORMATION REPORT" },
+        "extractionMethod": "RULE_BASED"
+      },
+      "caseNumber": {
+        "value": "0124/2024",
+        "confidence": 0.96,
+        "source": { "pageNumber": 1, "paragraphIndex": 1, "evidence": "FIR No. 0124/2024" },
+        "extractionMethod": "RULE_BASED"
+      }
+    },
+    "categoryMetadata": {
+      "firNumber": {
+        "value": "0124/2024",
+        "confidence": 0.96,
+        "source": { "pageNumber": 1, "paragraphIndex": 1, "evidence": "FIR No. 0124/2024" },
+        "extractionMethod": "RULE_BASED"
+      },
+      "policeStation": {
+        "value": "Vasant Kunj",
+        "confidence": 0.93,
+        "source": { "pageNumber": 1, "paragraphIndex": 1, "evidence": "Police Station Vasant Kunj" },
+        "extractionMethod": "RULE_BASED"
+      }
+    },
+    "legalReferences": [
+      {
+        "referenceText": "Section 379 of IPC",
+        "actName": "Indian Penal Code, 1860",
+        "actShortCode": "IPC",
+        "sectionNumber": "379",
+        "subSection": null,
+        "isHistorical": true,
+        "pageNumber": 1,
+        "paragraphIndex": 4,
+        "confidence": 0.96
+      }
+    ],
+    "documentCategory": "FIR",
+    "processedAt": "2026-11-15T10:30:00.000Z"
+  },
+  "message": "Document classified and metadata extracted successfully"
+}
+```
+
+### 1.10 `GET /api/v1/documents/:documentId/classification`
+Retrieves lightweight persisted classification summary from MongoDB document model.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "classification": {
+      "status": "COMPLETED",
+      "documentType": "FIR",
+      "documentCategory": "CRIMINAL",
+      "subcategory": "POLICE_RECORD",
+      "confidence": 0.95,
+      "classificationStatus": "CLASSIFIED",
+      "classifiedAt": "2026-11-15T10:30:00.000Z",
+      "hasMetadata": true,
+      "hasLegalReferences": true
+    },
+    "documentCategory": "FIR"
+  },
+  "message": "Document classification retrieved successfully"
+}
+```
+
+### 1.11 `GET /api/v1/documents/:documentId/metadata`
+Retrieves full extracted metadata artifact including common attributes, category attributes, and field-level provenance from private object storage (`.intelligence.json`).
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "fileName": "police_fir_0124.pdf",
+    "documentCategory": "FIR",
+    "classification": { ... },
+    "commonMetadata": { ... },
+    "categoryMetadata": { ... },
+    "legalReferences": [ ... ],
+    "processedAt": "2026-11-15T10:30:00.000Z",
+    "processingDurationMs": 85
+  },
+  "message": "Document metadata retrieved successfully"
+}
+```
+
+### 1.12 `POST /api/v1/documents/:documentId/analyze`
 Generates structured legal intelligence based on document category.
 - **Request Body**:
 ```json

@@ -119,6 +119,48 @@ const documentSchema = new mongoose.Schema(
       default: null,
       trim: true,
     },
+    documentIntelligence: {
+      status: {
+        type: String,
+        enum: ['PENDING', 'COMPLETED', 'FAILED'],
+        default: null,
+      },
+      documentType: {
+        type: String,
+        default: null,
+      },
+      documentCategory: {
+        type: String,
+        default: null,
+      },
+      subcategory: {
+        type: String,
+        default: null,
+      },
+      confidence: {
+        type: Number,
+        default: null,
+        min: 0,
+        max: 1,
+      },
+      classificationStatus: {
+        type: String,
+        enum: ['CLASSIFIED', 'NEEDS_REVIEW', 'UNKNOWN', null],
+        default: null,
+      },
+      classifiedAt: {
+        type: Date,
+        default: null,
+      },
+      hasMetadata: {
+        type: Boolean,
+        default: false,
+      },
+      hasLegalReferences: {
+        type: Boolean,
+        default: false,
+      },
+    },
   },
   {
     timestamps: true,

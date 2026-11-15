@@ -388,3 +388,71 @@ export const getOcrStatus = async () => {
     throw err;
   }
 };
+
+/**
+ * Invokes the internal Python AI service to classify document structure and extract legal metadata.
+ * (Phase 8 Step 5)
+ */
+export const classifyAndExtractDocumentMetadata = async ({
+  documentId,
+  fileName,
+  format,
+  pages = [],
+  paragraphs = [],
+  tables = [],
+  options = {},
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    documentId: String(documentId),
+    fileName: String(fileName),
+    format: String(format),
+    pages,
+    paragraphs,
+    tables,
+    options,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/analyze-structure`,
+      payload,
+      {
+        headers,
+        timeout: 45000,
+        proxy: false,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Document classification and metadata extraction error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Intelligence classification service is temporarily unreachable.'
+        : `AI classification service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};

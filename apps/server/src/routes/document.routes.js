@@ -10,6 +10,9 @@ import {
   getProcessingStatus,
   getExtractionMetadata,
   getOcrCapabilities,
+  classifyDocument,
+  getDocumentClassification,
+  getDocumentMetadata,
 } from '../controllers/document.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
@@ -39,6 +42,15 @@ router.get('/:docId/processing-status', getProcessingStatus);
 
 // GET /api/v1/documents/:docId/extraction - Structured extraction, paragraphs & tables
 router.get('/:docId/extraction', getExtractionMetadata);
+
+// POST /api/v1/documents/:docId/classify - Classify document & extract metadata
+router.post('/:docId/classify', classifyDocument);
+
+// GET /api/v1/documents/:docId/classification - Retrieve document classification
+router.get('/:docId/classification', getDocumentClassification);
+
+// GET /api/v1/documents/:docId/metadata - Retrieve extracted metadata with field provenance
+router.get('/:docId/metadata', getDocumentMetadata);
 
 // GET /api/v1/documents/:docId/download - Download raw file binary from private storage
 router.get('/:docId/download', downloadDocument);

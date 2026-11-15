@@ -123,3 +123,72 @@ All client requests enter via authenticated Node.js Express routes:
 | Legacy Word Detection | OLE2 binary header check | `UNSUPPORTED_EXTRACTION_FORMAT` |
 | Microservice Auth | Server-to-server `X-AI-Service-Secret` | `403 Forbidden` |
 | Tenancy Isolation | Anti-IDOR ownership and case-member permission check | `403 FORBIDDEN` |
+
+---
+
+## 5. Document Classification & Metadata Extraction Engine (Step 5)
+
+The classification and metadata extraction engine operates in `apps/ai-service/app/services/document_classifier.py`, `apps/ai-service/app/services/metadata_extractor.py`, `apps/ai-service/app/services/legal_reference_extractor.py`, and `apps/ai-service/app/services/metadata_validation.py`.
+
+### 5.1 Controlled Document Taxonomy
+1. **Criminal Law Documents (`CRIMINAL`)**:
+   - `FIR` (First Information Report)
+   - `POLICE_COMPLAINT` (Police Complaint / SHO Petition)
+   - `CHARGE_SHEET` (Police Final Report under Sec 173 CrPC / 193 BNSS)
+   - `BAIL_APPLICATION` (Regular, Anticipatory, Interim)
+   - `BAIL_ORDER` / `CRIMINAL_ORDER` / `CRIMINAL_JUDGMENT`
+2. **Civil Law Documents (`CIVIL`)**:
+   - `CIVIL_SUIT` (Plaint)
+   - `WRITTEN_STATEMENT` (Defendant Response)
+   - `AFFIDAVIT` (Sworn Statement & Verification)
+   - `CIVIL_ORDER` / `CIVIL_JUDGMENT`
+3. **Legal Notices & Demands (`LEGAL_NOTICE`)**:
+   - `LEGAL_NOTICE` (Pre-litigation demand, statutory notice under Sec 138 NI Act, Sec 106 TPA)
+   - `NOTICE_REPLY` (Response to legal notice)
+   - `DEMAND_NOTICE`
+4. **Agreements & Contracts (`CONTRACT`)**:
+   - `LEASE_AGREEMENT` / `RENTAL_AGREEMENT`
+   - `NON_DISCLOSURE_AGREEMENT`
+   - `EMPLOYMENT_AGREEMENT`
+   - `GENERAL_CONTRACT` / `SERVICE_AGREEMENT`
+5. **Legislation (`LEGISLATION`)**:
+   - `ACT_STATUTE`, `RULES_REGULATIONS`, `CONSTITUTIONAL_DOCUMENT`
+6. **Unknown / Unclassified (`UNKNOWN`)**:
+   - Fallback when legal indicators are insufficient or confidence < 0.40.
+
+### 5.2 Deterministic Multi-Indicator Scoring
+- Evaluates document titles, court headings, introductory formulas, statutory citations, and structural markers.
+- Scoring includes transparent indicators and conflict penalties.
+- Emits confidence level:
+  - `confidence >= 0.85`: `CLASSIFIED` (High confidence)
+  - `0.60 <= confidence < 0.85`: `CLASSIFIED` (Medium confidence)
+  - `0.40 <= confidence < 0.60`: `NEEDS_REVIEW`
+  - `confidence < 0.40`: `UNKNOWN`
+
+### 5.3 Provenance-Backed Metadata Extraction
+Every extracted metadata field strictly carries source provenance:
+```json
+{
+  "value": "0124/2024",
+  "confidence": 0.96,
+  "source": {
+    "pageNumber": 1,
+    "paragraphIndex": 1,
+    "evidence": "FIR No. 0124/2024"
+  },
+  "extractionMethod": "RULE_BASED"
+}
+```
+
+### 5.4 Statutory & Legal Reference Extraction
+- Extracts citations across BNS (2023), IPC (1860), BNSS (2023), CrPC (1973), BSA (2023), IEA (1872), Constitution of India, NI Act, CPC, and special acts.
+- Tracks `isHistorical: true` for pre-2023 colonial statutes without lossy or premature automatic rewriting.
+- All non-null citations preserve verifiable paragraph and page numbers.
+
+### 5.5 Object Storage Persistence & Gateway Routes
+- Intelligence artifact stored at `${storageKey}.intelligence.json` in private object storage.
+- MongoDB `Document` subdocument `documentIntelligence` stores lightweight queryable status, documentType, documentCategory, and confidence.
+- Endpoints:
+  - `POST /api/v1/documents/:docId/classify`: Runs classification + metadata extraction.
+  - `GET /api/v1/documents/:docId/classification`: Retrieves classification status.
+  - `GET /api/v1/documents/:docId/metadata`: Retrieves full metadata with source provenance.

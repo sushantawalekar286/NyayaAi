@@ -7,7 +7,7 @@ import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
-import { extractDocumentContent, getOcrStatus } from '../services/ai.service.js';
+import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata } from '../services/ai.service.js';
 
 /**
  * POST /api/v1/documents/upload
@@ -730,6 +730,11 @@ export const deleteDocument = async (req, res) => {
       } catch {
         // Extraction file may not exist
       }
+      try {
+        await storageService.deleteFile({ storageKey: `${doc.storageKey}.intelligence.json` });
+      } catch {
+        // Intelligence file may not exist
+      }
     }
 
     await Document.deleteOne({ _id: doc._id });
@@ -1120,6 +1125,289 @@ export const getOcrCapabilities = async (req, res) => {
     return res.status(503).json({
       success: false,
       error: { code: 'OCR_SERVICE_UNAVAILABLE', message: error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/classify
+ * Classifies document and extracts structured legal metadata with field provenance
+ * (Phase 8 Step 5)
+ */
+export const classifyDocument = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to classify this document' },
+      });
+    }
+
+    // Ensure document has already been extracted in Step 4
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    let extractionData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: extractionKey });
+      extractionData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // File not found in storage
+    }
+
+    if (!extractionData) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_NOT_EXTRACTED',
+          message: 'Document must be processed and extracted before classification and metadata extraction',
+        },
+      });
+    }
+
+    // Call internal Python AI service for deterministic classification & metadata extraction
+    const intelligence = await classifyAndExtractDocumentMetadata({
+      documentId: doc._id.toString(),
+      fileName: doc.fileName,
+      format: extractionData.format || 'PDF',
+      pages: extractionData.pages || [],
+      paragraphs: extractionData.paragraphs || [],
+      tables: extractionData.tables || [],
+      options: req.body?.options || {},
+    });
+
+    // Persist full intelligence artifact in private object storage
+    const intelligenceKey = `${doc.storageKey}.intelligence.json`;
+    await storageService.saveFile({
+      storageKey: intelligenceKey,
+      buffer: Buffer.from(JSON.stringify(intelligence)),
+    });
+
+    // Update MongoDB document model with lightweight summary
+    const cls = intelligence.classification || {};
+    doc.documentIntelligence = {
+      status: 'COMPLETED',
+      documentType: cls.documentType || 'UNKNOWN',
+      documentCategory: cls.documentCategory || 'UNKNOWN',
+      subcategory: cls.subcategory || null,
+      confidence: cls.confidence || 0,
+      classificationStatus: cls.status || 'CLASSIFIED',
+      classifiedAt: new Date(),
+      hasMetadata: !!(intelligence.commonMetadata && Object.keys(intelligence.commonMetadata).length > 0),
+      hasLegalReferences: !!(intelligence.legalReferences && intelligence.legalReferences.length > 0),
+    };
+
+    // Auto-update documentCategory if classification confidence >= 0.70 and maps cleanly to DOCUMENT_CATEGORIES
+    const typeToCategoryMap = {
+      FIR: 'FIR',
+      LEGAL_NOTICE: 'LEGAL_NOTICE',
+      NOTICE_REPLY: 'LEGAL_NOTICE',
+      DEMAND_NOTICE: 'LEGAL_NOTICE',
+      EMPLOYMENT_AGREEMENT: 'CONTRACT',
+      RENTAL_AGREEMENT: 'CONTRACT',
+      LEASE_AGREEMENT: 'CONTRACT',
+      GENERAL_CONTRACT: 'CONTRACT',
+      NON_DISCLOSURE_AGREEMENT: 'CONTRACT',
+      AFFIDAVIT: 'AFFIDAVIT',
+      CIVIL_JUDGMENT: 'JUDGMENT',
+      CRIMINAL_JUDGMENT: 'JUDGMENT',
+      CIVIL_ORDER: 'COURT_ORDER',
+      CRIMINAL_ORDER: 'COURT_ORDER',
+      BAIL_ORDER: 'COURT_ORDER',
+    };
+    const mappedCategory = typeToCategoryMap[cls.documentType];
+    if (mappedCategory && DOCUMENT_CATEGORIES.includes(mappedCategory) && (cls.confidence || 0) >= 0.70) {
+      doc.documentCategory = mappedCategory;
+    }
+
+    if (doc.status === 'processing' || doc.status === 'uploaded') {
+      doc.status = 'analyzed';
+    }
+
+    await doc.save();
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'DOCUMENT_CLASSIFY',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: {
+        fileName: doc.fileName,
+        documentType: cls.documentType,
+        documentCategory: cls.documentCategory,
+        confidence: cls.confidence,
+        status: cls.status,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        classification: intelligence.classification,
+        commonMetadata: intelligence.commonMetadata,
+        categoryMetadata: intelligence.categoryMetadata,
+        legalReferences: intelligence.legalReferences,
+        documentCategory: doc.documentCategory,
+        processedAt: intelligence.processedAt,
+      },
+      message: 'Document classified and metadata extracted successfully',
+    });
+  } catch (error) {
+    console.error('[Document Classification Error]:', error);
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to classify document: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/classification
+ * Retrieve document classification results and categories
+ * (Phase 8 Step 5)
+ */
+export const getDocumentClassification = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this document classification' },
+      });
+    }
+
+    if (!doc.documentIntelligence || doc.documentIntelligence.status !== 'COMPLETED') {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'CLASSIFICATION_NOT_FOUND',
+          message: 'Document classification has not been performed yet',
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        classification: doc.documentIntelligence,
+        documentCategory: doc.documentCategory,
+      },
+      message: 'Document classification retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve classification: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/metadata
+ * Retrieve full extracted metadata, category attributes, legal references, and provenance
+ * (Phase 8 Step 5)
+ */
+export const getDocumentMetadata = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this document metadata' },
+      });
+    }
+
+    const intelligenceKey = `${doc.storageKey}.intelligence.json`;
+    let intelligenceData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: intelligenceKey });
+      intelligenceData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // File not found in storage
+    }
+
+    if (!intelligenceData) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'METADATA_NOT_FOUND',
+          message: 'Document metadata has not been extracted yet or is unavailable',
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        fileName: doc.fileName,
+        documentCategory: doc.documentCategory,
+        classification: intelligenceData.classification,
+        commonMetadata: intelligenceData.commonMetadata || {},
+        categoryMetadata: intelligenceData.categoryMetadata || {},
+        legalReferences: intelligenceData.legalReferences || [],
+        processedAt: intelligenceData.processedAt,
+        processingDurationMs: intelligenceData.processingDurationMs || 0,
+      },
+      message: 'Document metadata retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve metadata: ' + error.message },
     });
   }
 };

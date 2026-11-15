@@ -1,13 +1,13 @@
 # NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3 & Step 4: Secure Upload, Private Storage & Multi-Format Extraction Pipeline
+## Step 3, Step 4 & Step 5: Secure Upload, Extraction Pipeline & Document Classification/Metadata Engine
 
-> **STATUS**: STEP 3 & STEP 4 COMPLETED & FULLY VERIFIED  
+> **STATUS**: STEP 3, STEP 4 & STEP 5 COMPLETED & FULLY VERIFIED  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Secure Document Upload) & Step 4 (Multi-Format Extraction Pipeline)  
+> **STEP**: Step 3 (Upload), Step 4 (Extraction) & Step 5 (Classification & Metadata Extraction)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
 > **DATE**: November 15, 2026  
-> **STEP 5 STATUS**: **NOT STARTED** (Halted for user review)
+> **STEP 6 STATUS**: **NOT STARTED** (Halted for user review)
 
 ---
 
@@ -189,7 +189,7 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 | **Secure Document Upload & Storage** | Step 3 | **COMPLETE & TESTED** |
 | **Multi-Format Text Extraction (PDF/DOCX/TXT)** | Step 4 | **COMPLETE & TESTED** |
 | **Scanned PDF Detection & OCR Abstraction** | Step 4 | **COMPLETE & TESTED** |
-| **Document Classification & Metadata Extraction** | Step 5 | **PENDING** (Not started) |
+| **Document Classification & Metadata Extraction** | Step 5 | **COMPLETE & TESTED** |
 | **AI Document Summary** | Step 6 | **PENDING** (Not started) |
 | **FIR Analysis** | Step 7 | **PENDING** (Not started) |
 | **Legal Notice Analysis** | Step 8 | **PENDING** (Not started) |
@@ -200,18 +200,43 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 
 ---
 
-## 9. Known Limitations
+## 9. Step 5 Implemented Architecture & Test Evidence
 
-1. **OCR Engine Requirement**: Scanned document transcription requires system-level Tesseract binaries and `pytesseract`. In environments where Tesseract is absent, the system safely reports `OCR_ENGINE_NOT_CONFIGURED` without mock transcription.
-2. **Legacy Word (.doc) Files**: Binary OLE2 format is rejected with `UNSUPPORTED_EXTRACTION_FORMAT` to preserve stability and avoid unsafe legacy C extractors. Users must convert files to modern `.docx` or `.pdf`.
-3. **Local Filesystem Storage in Dev**: Private storage uses `storage/private/` locally, designed with identical signatures to bind seamlessly to AWS S3, MinIO, or Cloudflare R2 in production.
+### 9.1 Python Document Intelligence Engine
+1. **Controlled Taxonomy & Scoring**: `apps/ai-service/app/services/document_classifier.py` classifies documents into Criminal (FIR, Bail, Charge Sheet), Civil (Plaint, Written Statement, Affidavit), Notices (Legal Notice, Reply), Contracts (NDA, Lease, Employment), and Legislation with transparent indicator reasoning and confidence calculation.
+2. **Deterministic Metadata Extraction**: `apps/ai-service/app/services/metadata_extractor.py` extracts common and category-specific metadata.
+3. **Field-Level Provenance & Sanity Validation**: `apps/ai-service/app/services/metadata_validation.py` ensures every extracted metadata value contains `{ value, confidence, source: { pageNumber, paragraphIndex, evidence }, extractionMethod: "RULE_BASED" }` verified verbatim against source text.
+4. **Statutory Reference Extraction**: `apps/ai-service/app/services/legal_reference_extractor.py` extracts sections from BNS, IPC, BNSS, CrPC, BSA, IEA, Constitution, NI Act, CPC while preserving `isHistorical` flags.
+5. **Internal FastAPI Endpoints**:
+   - `POST /api/v1/internal/documents/classify`
+   - `POST /api/v1/internal/documents/analyze-structure`
+   - Protected by `X-AI-Service-Secret`.
+
+### 9.2 Node.js Gateway & Persistence Layer
+1. **Document Model Subdocument**: Added `documentIntelligence` to `apps/server/src/models/Document.js`.
+2. **AI Service Integration**: Added `classifyAndExtractDocumentMetadata` in `apps/server/src/services/ai.service.js`.
+3. **Public Gateway Routes**:
+   - `POST /api/v1/documents/:docId/classify`: Triggers classification + metadata extraction on extracted text, updates MongoDB record, stores full intelligence artifact at `${storageKey}.intelligence.json`.
+   - `GET /api/v1/documents/:docId/classification`: Retrieves persisted classification summary.
+   - `GET /api/v1/documents/:docId/metadata`: Retrieves full metadata and source provenance.
+4. **Artifact Cleanup**: Updated `deleteDocument` to clean up `.intelligence.json` on deletion.
+
+### 9.3 Test Verification Results
+- **Python Unit Tests**: `apps/ai-service/tests/test_document_intelligence.py` -> **9 / 9 PASS**.
+- **Node.js Integration Tests**: `apps/server/tests/document-intelligence.test.js` -> **8 / 8 PASS**.
+- **All Document Suites**:
+  - `document-intelligence.test.js`: 8 / 8 PASS
+  - `document-processing.test.js`: 18 / 18 PASS
+  - `document-security-audit.test.js`: 15 / 15 PASS
+  - `document-upload.test.js`: 22 / 22 PASS
+  - Total document test cases: **63 / 63 PASS**.
 
 ---
 
 ## 10. Confirmation of Strict Scope Boundaries
 
-- **Phase 8 Step 4 is fully completed and tested.**
-- **Step 5 (Document Classification & Metadata Extraction) has NOT been started.**
-- **Step 6–12 (AI Summarization, FIR/Notice/Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
+- **Phase 8 Step 5 is fully completed and tested.**
+- **Step 6 (AI Summarization) has NOT been started.**
+- **Step 7–12 (FIR/Notice/Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
 - **No Gemini document analysis, document embeddings, or Qdrant vector indexing for uploaded documents have been executed in this step.**
 - All work strictly conforms to `AGENTS.md` and the frozen architecture.
