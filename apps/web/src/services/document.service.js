@@ -92,6 +92,47 @@ export const documentService = {
     const res = await api.post(`/documents/${docId}/contract-analysis/retry`, payload);
     return res.data;
   },
+
+  // Document-Specific RAG & Chat (Phase 8 Step 10)
+  indexDocument: async (docId) => {
+    const res = await api.post(`/documents/${docId}/index`);
+    return res.data;
+  },
+
+  getIndexingStatus: async (docId) => {
+    const res = await api.get(`/documents/${docId}/indexing-status`);
+    return res.data;
+  },
+
+  createChatSession: async (payload) => {
+    const res = await api.post('/documents/chat/sessions', payload);
+    return res.data;
+  },
+
+  listChatSessions: async (params = {}) => {
+    const res = await api.get('/documents/chat/sessions', { params });
+    return res.data;
+  },
+
+  getChatSession: async (sessionId) => {
+    const res = await api.get(`/documents/chat/sessions/${sessionId}`);
+    return res.data;
+  },
+
+  deleteChatSession: async (sessionId) => {
+    const res = await api.delete(`/documents/chat/sessions/${sessionId}`);
+    return res.data;
+  },
+
+  sendChatMessage: async (sessionId, payload) => {
+    const res = await api.post(`/documents/chat/sessions/${sessionId}/messages`, payload);
+    return res.data;
+  },
+
+  getChatMessages: async (sessionId) => {
+    const res = await api.get(`/documents/chat/sessions/${sessionId}/messages`);
+    return res.data;
+  },
 };
 
 export default documentService;

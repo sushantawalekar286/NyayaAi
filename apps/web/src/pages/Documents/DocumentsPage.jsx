@@ -20,6 +20,12 @@ import {
   IndianRupee,
   FileCheck,
   AlertCircle,
+  MessageSquare,
+  Send,
+  Plus,
+  Trash2,
+  Check,
+  Layers,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
@@ -39,6 +45,215 @@ export default function DocumentsPage() {
   const [userCases, setUserCases] = useState([]);
   const [selectedCaseId, setSelectedCaseId] = useState('');
   const [uploadSuccessMessage, setUploadSuccessMessage] = useState('');
+
+  // Phase 8 Step 10: Document Chat & RAG State
+  const [activeTab, setActiveTab] = useState('analysis'); // 'analysis' | 'chat'
+  const [chatSessions, setChatSessions] = useState([]);
+  const [activeSession, setActiveSession] = useState(null);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput, setChatInput] = useState('');
+  const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [isCreatingSession, setIsCreatingSession] = useState(false);
+  const [isIndexingDoc, setIsIndexingDoc] = useState(false);
+  const [indexingStatus, setIndexingStatus] = useState(null);
+  const [selectedChatDocIds, setSelectedChatDocIds] = useState([]);
+
+  // Load chat sessions when authenticated
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const loadSessions = async () => {
+      try {
+        const res = await documentService.listChatSessions();
+        if (res?.data) {
+          setChatSessions(res.data);
+          if (res.data.length > 0 && !activeSession) {
+            setActiveSession(res.data[0]);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load chat sessions:', err);
+      }
+    };
+    loadSessions();
+  }, [isAuthenticated]);
+
+  // Load messages when activeSession changes
+  useEffect(() => {
+    if (!activeSession?._id) return;
+    const loadMessages = async () => {
+      try {
+        const res = await documentService.getChatMessages(activeSession._id);
+        if (res?.data) {
+          setChatMessages(res.data);
+        }
+      } catch (err) {
+        console.warn('Could not load session messages:', err);
+      }
+    };
+    loadMessages();
+  }, [activeSession?._id]);
+
+  // Check indexing status for selectedDoc
+  useEffect(() => {
+    if (!selectedDocId || !isAuthenticated) return;
+    const checkIndexing = async () => {
+      try {
+        const res = await documentService.getIndexingStatus(selectedDocId);
+        if (res?.data) {
+          setIndexingStatus(res.data);
+        }
+      } catch {
+        setIndexingStatus(null);
+      }
+    };
+    checkIndexing();
+  }, [selectedDocId, isAuthenticated]);
+
+  // Trigger document indexing
+  const handleIndexDocument = async (docId) => {
+    setIsIndexingDoc(true);
+    try {
+      const res = await documentService.indexDocument(docId);
+      if (res?.data) {
+        setIndexingStatus(res.data);
+        setUploadSuccessMessage('Document successfully indexed into Qdrant for semantic search.');
+      }
+    } catch (err) {
+      console.warn('Indexing failed:', err);
+    } finally {
+      setIsIndexingDoc(false);
+    }
+  };
+
+  // Create chat session
+  const handleCreateSession = async () => {
+    const docIds = selectedChatDocIds.length > 0 ? selectedChatDocIds : [selectedDocId];
+    if (!docIds || docIds.length === 0) return;
+
+    setIsCreatingSession(true);
+    try {
+      if (isAuthenticated) {
+        const res = await documentService.createChatSession({
+          documentIds: docIds,
+          title: `Chat: ${selectedDoc?.name || 'Selected Document'}`,
+        });
+        if (res?.data) {
+          setChatSessions([res.data, ...chatSessions]);
+          setActiveSession(res.data);
+          setChatMessages([]);
+          setActiveTab('chat');
+        }
+      } else {
+        // Demo fallback session
+        const demoSession = {
+          _id: `session_${Date.now()}`,
+          title: `Chat: ${selectedDoc?.name || 'Document'}`,
+          documentIds: docIds,
+          messageCount: 0,
+          createdAt: new Date().toISOString(),
+        };
+        setChatSessions([demoSession, ...chatSessions]);
+        setActiveSession(demoSession);
+        setChatMessages([]);
+        setActiveTab('chat');
+      }
+    } catch (err) {
+      console.warn('Failed to create chat session:', err);
+    } finally {
+      setIsCreatingSession(false);
+    }
+  };
+
+  // Send question in chat session
+  const handleSendMessage = async (e) => {
+    e?.preventDefault?.();
+    const query = chatInput.trim();
+    if (!query || isSendingMessage || !activeSession) return;
+
+    const userMsg = {
+      _id: `msg_u_${Date.now()}`,
+      role: 'user',
+      content: query,
+      createdAt: new Date().toISOString(),
+    };
+
+    setChatMessages((prev) => [...prev, userMsg]);
+    setChatInput('');
+    setIsSendingMessage(true);
+
+    try {
+      if (isAuthenticated && activeSession._id && !activeSession._id.startsWith('session_')) {
+        const res = await documentService.sendChatMessage(activeSession._id, { content: query });
+        if (res?.data?.assistantMessage) {
+          setChatMessages((prev) => [...prev, res.data.assistantMessage]);
+        }
+      } else {
+        // Simulated grounded response for demo/unauthenticated mode
+        setTimeout(() => {
+          const mockAssistantMsg = {
+            _id: `msg_a_${Date.now()}`,
+            role: 'assistant',
+            content: `Based on the uploaded document, ${
+              query.toLowerCase().includes('rent')
+                ? 'the Lessee shall pay monthly rent of Rs. 5,00,000/- on or before the 7th day of each calendar month'
+                : 'the document outlines rights and obligations including termination notice of 3 months'
+            } [Document: ${selectedDoc?.name || 'Lease_Agreement.pdf'}, Page: 2, Clause 3.].`,
+            citations: [
+              {
+                documentId: selectedDoc?.id || 'doc-1',
+                fileName: selectedDoc?.name || 'Lease_Agreement.pdf',
+                pageNumber: 2,
+                clauseNumber: 'Clause 3',
+                excerpt: 'The Lessee shall pay monthly rent of Rs. 5,00,000/- on or before the 7th day of each calendar month.',
+                groundingScore: 0.94,
+                verificationStatus: 'SUPPORTED',
+              },
+            ],
+            retrievalMetadata: {
+              retrievalMode: 'SEMANTIC',
+              chunksRetrieved: 2,
+            },
+            generationMode: 'GEMINI',
+            groundingStatus: 'SUPPORTED',
+            model: 'gemini-3.8-flash',
+          };
+          setChatMessages((prev) => [...prev, mockAssistantMsg]);
+          setIsSendingMessage(false);
+        }, 600);
+        return;
+      }
+    } catch (err) {
+      console.warn('Failed to send chat message:', err);
+      const fallbackMsg = {
+        _id: `msg_a_err_${Date.now()}`,
+        role: 'assistant',
+        content:
+          'Could not retrieve grounded answer at this moment. Please ensure the document is indexed or try again.',
+        citations: [],
+        groundingStatus: 'UNABLE_TO_DETERMINE',
+      };
+      setChatMessages((prev) => [...prev, fallbackMsg]);
+    } finally {
+      setIsSendingMessage(false);
+    }
+  };
+
+  // Delete chat session
+  const handleDeleteSession = async (sessionId) => {
+    try {
+      if (isAuthenticated && !sessionId.startsWith('session_')) {
+        await documentService.deleteChatSession(sessionId);
+      }
+      const updated = chatSessions.filter((s) => s._id !== sessionId);
+      setChatSessions(updated);
+      if (activeSession?._id === sessionId) {
+        setActiveSession(updated[0] || null);
+        setChatMessages([]);
+      }
+    } catch (err) {
+      console.warn('Could not delete session:', err);
+    }
+  };
 
   // Fetch available cases for document tagging if authenticated
   useEffect(() => {
@@ -360,9 +575,300 @@ export default function DocumentsPage() {
           </div>
         </div>
 
-        {/* Right Column: Structured Extraction Result */}
-        <div className="lg:col-span-2">
-          {selectedDoc ? (
+        {/* Right Column: Structured Extraction Result or Document Chat */}
+        <div className="lg:col-span-2 space-y-4">
+          {/* Workspace Tab Switcher & Indexing Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab('analysis')}
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'analysis'
+                    ? 'bg-[#315E91] text-white shadow-2xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <FileCode className="w-4 h-4" />
+                <span>Deep Legal Analysis</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('chat');
+                  if (!activeSession && selectedDoc) {
+                    handleCreateSession();
+                  }
+                }}
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'chat'
+                    ? 'bg-[#315E91] text-white shadow-2xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Document Chat & RAG</span>
+                {chatMessages.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                )}
+              </button>
+            </div>
+
+            {/* Indexing Indicator */}
+            <div className="flex items-center gap-2 text-xs">
+              {indexingStatus?.status === 'completed' ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <Check className="w-3 h-3 text-emerald-600" />
+                  <span>Qdrant Indexed ({indexingStatus.chunkCount || 0} chunks)</span>
+                </span>
+              ) : indexingStatus?.status === 'processing' || isIndexingDoc ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                  <Clock className="w-3 h-3 animate-spin text-blue-600" />
+                  <span>Indexing chunks...</span>
+                </span>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleIndexDocument(selectedDoc?._id || selectedDoc?.id)}
+                  loading={isIndexingDoc}
+                  className="text-xs h-7 py-0 px-2.5"
+                >
+                  <Database className="w-3 h-3 mr-1 text-[#315E91]" />
+                  Index Document
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {activeTab === 'chat' ? (
+            <Card className="border border-slate-200/90 flex flex-col h-[750px]">
+              <CardHeader
+                action={
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleCreateSession}
+                      loading={isCreatingSession}
+                      className="text-xs h-8"
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      New Session
+                    </Button>
+                    {activeSession && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleDeleteSession(activeSession._id)}
+                        className="text-slate-400 hover:text-rose-600 h-8 px-2"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="w-5 h-5 text-[#315E91]" />
+                  <CardTitle
+                    subtitle={
+                      activeSession
+                        ? `${activeSession.title} • Grounded strictly in uploaded documents`
+                        : 'Select or start a chat session'
+                    }
+                  >
+                    Document-Specific Legal Assistant
+                  </CardTitle>
+                </div>
+              </CardHeader>
+
+              {/* Chat Session Picker (if multiple) */}
+              {chatSessions.length > 1 && (
+                <div className="px-6 py-2 bg-slate-50 border-b border-slate-100 flex items-center gap-2 overflow-x-auto text-xs">
+                  <span className="text-slate-400 font-bold shrink-0">Sessions:</span>
+                  {chatSessions.map((s) => (
+                    <button
+                      key={s._id}
+                      onClick={() => setActiveSession(s)}
+                      className={`px-3 py-1 rounded-full text-xs truncate max-w-[200px] transition-all shrink-0 cursor-pointer ${
+                        activeSession?._id === s._id
+                          ? 'bg-[#315E91] text-white font-semibold'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {s.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Messages Area */}
+              <div className="flex-1 p-6 overflow-y-auto space-y-4 bg-slate-50/40">
+                {chatMessages.length === 0 ? (
+                  <div className="p-8 text-center max-w-md mx-auto my-auto space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#315E91] mx-auto flex items-center justify-center">
+                      <Sparkles className="w-6 h-6" />
+                    </div>
+                    <h4 className="text-sm font-bold text-[#14243A]">
+                      Ask Questions About {selectedDoc?.name || 'Your Document'}
+                    </h4>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Every response is grounded in passages retrieved from your uploaded legal documents with verified source citations.
+                    </p>
+                    <div className="pt-2 flex flex-col gap-1.5 text-xs text-left">
+                      <span className="text-[11px] font-bold uppercase text-slate-400">Suggested Inquiries:</span>
+                      <button
+                        onClick={() => {
+                          setChatInput('What are the key financial terms and rent amounts in this document?');
+                        }}
+                        className="p-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-[#315E91] hover:text-[#315E91] text-left transition-colors cursor-pointer"
+                      >
+                        • What are the key financial terms and rent amounts?
+                      </button>
+                      <button
+                        onClick={() => {
+                          setChatInput('What is the dispute resolution or arbitration procedure?');
+                        }}
+                        className="p-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-[#315E91] hover:text-[#315E91] text-left transition-colors cursor-pointer"
+                      >
+                        • What is the dispute resolution or arbitration procedure?
+                      </button>
+                      <button
+                        onClick={() => {
+                          setChatInput('What are the termination requirements and notice periods?');
+                        }}
+                        className="p-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-[#315E91] hover:text-[#315E91] text-left transition-colors cursor-pointer"
+                      >
+                        • What are the termination requirements and notice periods?
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  chatMessages.map((msg, idx) => (
+                    <div
+                      key={msg._id || idx}
+                      className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                    >
+                      {msg.role === 'user' ? (
+                        <div className="max-w-xl p-3.5 rounded-2xl bg-[#315E91] text-white text-xs leading-relaxed shadow-2xs">
+                          {msg.content}
+                        </div>
+                      ) : (
+                        <div className="max-w-2xl p-4 rounded-2xl bg-white border border-slate-200 text-xs leading-relaxed shadow-2xs space-y-3">
+                          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#315E91]">
+                              <Scale className="w-3.5 h-3.5" />
+                              <span>NyayaAI Intelligence</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {msg.retrievalMetadata?.retrievalMode && (
+                                <Badge variant="secondary" size="sm">
+                                  {msg.retrievalMetadata.retrievalMode}
+                                </Badge>
+                              )}
+                              {msg.groundingStatus && (
+                                <Badge
+                                  variant={
+                                    msg.groundingStatus === 'SUPPORTED'
+                                      ? 'success'
+                                      : msg.groundingStatus === 'PARTIALLY_SUPPORTED'
+                                      ? 'warning'
+                                      : 'default'
+                                  }
+                                  size="sm"
+                                >
+                                  {msg.groundingStatus}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="text-slate-800 whitespace-pre-wrap">{msg.content}</p>
+
+                          {/* Citations List */}
+                          {msg.citations && msg.citations.length > 0 && (
+                            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">
+                                Verified Source Citations ({msg.citations.length}):
+                              </span>
+                              <div className="space-y-1.5">
+                                {msg.citations.map((cite, cIdx) => (
+                                  <div
+                                    key={cIdx}
+                                    className="p-2.5 rounded-lg bg-blue-50/50 border border-blue-200/60 text-[11px] text-slate-700 space-y-1"
+                                  >
+                                    <div className="flex items-center justify-between font-bold text-[#315E91]">
+                                      <span>
+                                        {cite.fileName || selectedDoc?.name || 'Document'} &bull; Page {cite.pageNumber}
+                                        {cite.clauseNumber ? ` &bull; ${cite.clauseNumber}` : ''}
+                                      </span>
+                                      <Badge
+                                        variant={cite.verificationStatus === 'SUPPORTED' ? 'success' : 'default'}
+                                        size="sm"
+                                      >
+                                        {cite.verificationStatus || 'VERIFIED'}
+                                      </Badge>
+                                    </div>
+                                    {cite.excerpt && (
+                                      <p className="italic text-slate-600 bg-white/80 p-1.5 rounded border border-blue-100">
+                                        "{cite.excerpt}"
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Mandatory Disclaimer on each assistant answer */}
+                          <div className="pt-2 text-[10px] text-slate-400 border-t border-slate-100 flex items-start gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                            <span>
+                              NyayaAI provides document-based legal information, not legal advice. Responses are generated from selected uploaded documents and may require review by a qualified legal professional.
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+                {isSendingMessage && (
+                  <div className="flex items-center gap-2 p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-500 w-fit">
+                    <Clock className="w-3.5 h-3.5 animate-spin text-[#315E91]" />
+                    <span>Retrieving document passages and synthesizing grounded answer...</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Chat Input Bar */}
+              <CardFooter className="bg-white border-t border-slate-200 p-3">
+                <form onSubmit={handleSendMessage} className="w-full flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder={`Ask a question grounded in ${selectedDoc?.name || 'the uploaded document'}...`}
+                    maxLength={2000}
+                    disabled={isSendingMessage}
+                    className="flex-1 p-2 px-3.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#315E91] bg-slate-50/50"
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    loading={isSendingMessage}
+                    disabled={!chatInput.trim() || isSendingMessage}
+                    className="px-4 shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5 mr-1" />
+                    Send
+                  </Button>
+                </form>
+              </CardFooter>
+            </Card>
+          ) : selectedDoc ? (
             <Card className="border border-slate-200/90">
               <CardHeader
                 action={

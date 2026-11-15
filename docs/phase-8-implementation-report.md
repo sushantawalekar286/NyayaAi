@@ -468,10 +468,64 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 
 ---
 
-## 15. Confirmation of Strict Scope Boundaries
+## 15. Step 10: Document-Specific RAG & Chat Engine
 
-- **Phase 8 Step 9 (Contract Deep Analysis Engine) is fully completed and verified.**
-- **Step 10 (Document-Specific RAG & Chat) has NOT been started.**
-- **Steps 11–12 (Comparison, Final Polish) have NOT been started.**
-- **No contract enforceability decisions, risk scoring, legal advice, automatic contract drafting, or Qdrant vector indexing for uploaded documents have been executed in this step.**
+### 15.1 Architecture & Implementation Summary
+1. **Vector Indexing (`DocumentIndexer`)**:
+   - Employs `gemini-embedding-2` producing 768-dimensional dense vectors with Cosine distance.
+   - Deterministic point IDs generated via `uuid5(NAMESPACE_DNS, "nyaya_doc_{docId}_seg_{idx}")` guarantee idempotent indexing.
+   - Enforces strict tenant isolation by injecting `owner_user_id`, `document_id`, `case_id`, `segment_id`, `page_number`, `start_paragraph`, `end_paragraph`, `char_count`, and `text` into each Qdrant point's payload.
+2. **Document-Specific Retrieval (`DocumentRetriever`)**:
+   - Executes semantic vector search against `case_document_chunks` strictly filtered by verified `owner_user_id` and selected `allowed_doc_ids`.
+   - Silent mixing of general corpus, other users' files, or unselected case documents is prevented by server-enforced filters.
+   - Deterministic lexical fallback searches extracted document segments when Qdrant or embedding services are offline or return 0 hits.
+3. **Citation Verification (`DocumentCitationVerifier`)**:
+   - Inspects cited statements and measures similarity against retrieved chunk texts.
+   - Classifies citation status: `SUPPORTED` (>= 0.70), `PARTIALLY_SUPPORTED` (>= 0.40), `NOT_FOUND` (< 0.40), or `UNABLE_TO_DETERMINE`.
+4. **Prompt Defenses & LLM Orchestration (`DocumentRAGService`)**:
+   - Injects untrusted extracted document text inside `<UNTRUSTED_DOCUMENT_CONTENT>` boundary tags to block prompt injection and instruction override attempts.
+   - Calls Google Gemini 3.8 Flash or gracefully falls back to deterministic grounded synthesis with truthful source citations.
+5. **Internal Python FastAPI Routes (`apps/ai-service/app/api/routes/document_rag.py`)**:
+   - `POST /api/v1/internal/documents/index`: Indexes extracted document segments.
+   - `POST /api/v1/internal/documents/delete-index`: Deletes vector points matching `documentId` and `ownerUserId`.
+   - `POST /api/v1/internal/documents/chat/generate`: Executes isolated retrieval, defense assembly, answer synthesis, and citation verification.
+6. **Node.js Express Gateway Models, Controllers & Routes**:
+   - `apps/server/src/models/DocumentChatSession.js`: Manages session metadata (`ownerId`, `documentIds`, `caseId`, `title`, `messageCount`, `lastMessageAt`).
+   - `apps/server/src/models/DocumentChatMessage.js`: Stores user & assistant messages, source citations, retrieval metadata, generation mode, grounding status, and model.
+   - `apps/server/src/models/Document.js`: Added `vectorIndexing` subdocument (`status`, `indexedAt`, `chunkCount`, `embeddingModel`, `embeddingDimension`, `collectionName`, `errorCode`, `lastError`).
+   - `apps/server/src/services/ai.service.js`: Added `indexDocumentContent`, `deleteDocumentVectorIndex`, `generateDocumentChatAnswer`.
+   - `apps/server/src/controllers/document.controller.js`: Added `indexDocument`, `getDocumentIndexingStatus`, and updated `deleteDocument` to trigger vector index point cleanup.
+   - `apps/server/src/controllers/documentChat.controller.js`: Implemented `createChatSession`, `listChatSessions`, `getChatSession`, `deleteChatSession`, `sendMessage`, `getMessages`.
+   - `apps/server/src/routes/document.routes.js`: Mounted public endpoints with Anti-IDOR protection.
+7. **Frontend Web Interface (`apps/web`)**:
+   - Added `indexDocument`, `getIndexingStatus`, `createChatSession`, `listChatSessions`, `getChatSession`, `deleteChatSession`, `sendChatMessage`, `getChatMessages` in `document.service.js`.
+   - Extended `DocumentsPage.jsx` with a workspace tab switcher: "Deep Legal Analysis" vs "Document Chat & RAG".
+   - Integrated Qdrant indexing status badge, session management, message stream, citation display with grounding badges, and the mandatory legal disclaimer.
+   - Verified clean production build with Vite (`npm --prefix apps/web run build`).
+8. **Mandatory Disclaimer**:
+   - Every response, stored message, and UI view includes:
+     *"NyayaAI provides document-based legal information, not legal advice. Responses are generated from selected uploaded documents and may require review by a qualified legal professional."*
+
+### 15.2 Test Verification Results & Truthful Disclosures
+1. **Python AI Service Tests**:
+   - `apps/ai-service/tests/test_document_rag.py`: **9 / 9 PASS** (1.55s)
+   - Full Phase 8 Python test suites (7 suites): **94 / 94 PASS**
+2. **Node.js Gateway Integration Tests**:
+   - `apps/server/tests/document-chat-rag.test.js`: **23 / 23 PASS** (4.45s)
+   - Full Phase 8 Node.js document integration suites (8 suites): **90 / 90 PASS**
+3. **Frontend Production Build**:
+   - `apps/web`: `npm run build` **BUILT IN 6.29s (0 ERRORS)**
+4. **Live Gemini & Qdrant Truthful Disclosures**:
+   - **Mocked Vector / Mocked Gemini Execution**: **VERIFIED & PASSING** in unit and integration test harnesses.
+   - **Deterministic Fallback Execution**: **VERIFIED & PASSING** across all semantic retrieval, lexical fallback, prompt defense, and citation verification paths.
+   - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet requests require unsandboxed execution and remain pending.
+
+---
+
+## 16. Confirmation of Strict Scope Boundaries
+
+- **Phase 8 Step 10 (Document-Specific RAG & Chat) is fully completed and verified.**
+- **Step 11 (Document Comparison) has NOT been started.**
+- **Step 12 (Final Polish & Hardening) has NOT been started.**
+- **No general legal chatbot, autonomous legal opinions, or unauthorized collection changes have been introduced.**
 - All work strictly conforms to `AGENTS.md` and the frozen architecture.

@@ -7,7 +7,7 @@ import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
-import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent, analyzeFIRContent, analyzeLegalNoticeContent, analyzeContractContent } from '../services/ai.service.js';
+import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent, analyzeFIRContent, analyzeLegalNoticeContent, analyzeContractContent, indexDocumentContent, deleteDocumentVectorIndex } from '../services/ai.service.js';
 
 /**
  * POST /api/v1/documents/upload
@@ -480,7 +480,7 @@ export const listDocuments = async (req, res) => {
 /**
  * Helper to check case access for standalone or case-attached document queries
  */
-const verifyDocAccess = async (req, doc) => {
+export const verifyDocAccess = async (req, doc) => {
   const userId = req.user._id;
 
   // Direct owner of the document
@@ -755,6 +755,16 @@ export const deleteDocument = async (req, res) => {
       } catch {
         // Contract analysis file may not exist
       }
+    }
+
+    // Clean up vector index points from Qdrant
+    try {
+      await deleteDocumentVectorIndex({
+        documentId: doc._id,
+        ownerUserId: doc.ownerId,
+      });
+    } catch (idxErr) {
+      console.warn('[Vector Index Delete Warning]:', idxErr.message);
     }
 
     await Document.deleteOne({ _id: doc._id });
@@ -3201,6 +3211,195 @@ export const retryContractAnalysis = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to retry contract analysis: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/index
+ * Indexes extracted document segments into Qdrant collection `case_document_chunks`.
+ * Enforces authentication, IDOR verification, extraction presence, and concurrency protection.
+ */
+export const indexDocument = async (req, res) => {
+  try {
+    const { docId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have permission to index this document' },
+      });
+    }
+
+    // Concurrency check
+    if (doc.vectorIndexing?.status === 'processing') {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'INDEXING_ALREADY_IN_PROGRESS',
+          message: 'Document indexing is currently in progress. Please wait for it to complete.',
+        },
+      });
+    }
+
+    // Precondition: Document must be extracted
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    let extractionData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: extractionKey });
+      extractionData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // Not found in storage
+    }
+
+    if (!extractionData || (!extractionData.segments?.length && !extractionData.paragraphs?.length && !extractionData.pages?.length)) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_NOT_EXTRACTED',
+          message: 'Document must be extracted before it can be indexed for chat.',
+        },
+      });
+    }
+
+    // Prepare segments
+    let segments = extractionData.segments || [];
+    if (!segments.length) {
+      if (extractionData.paragraphs && extractionData.paragraphs.length > 0) {
+        segments = extractionData.paragraphs.map((p, idx) => ({
+          segmentIndex: idx,
+          pageNumber: p.pageNumber || 1,
+          startParagraph: idx,
+          endParagraph: idx,
+          charCount: p.text?.length || 0,
+          text: p.text || '',
+        }));
+      } else if (extractionData.pages && extractionData.pages.length > 0) {
+        segments = extractionData.pages.map((p, idx) => ({
+          segmentIndex: idx,
+          pageNumber: p.pageNumber || idx + 1,
+          startParagraph: 0,
+          endParagraph: 0,
+          charCount: p.text?.length || 0,
+          text: p.text || '',
+        }));
+      }
+    }
+
+    // Mark as processing
+    doc.vectorIndexing = {
+      ...(doc.vectorIndexing?.toObject?.() || doc.vectorIndexing || {}),
+      status: 'processing',
+      errorCode: null,
+      lastError: null,
+    };
+    await doc.save();
+
+    try {
+      const indexResult = await indexDocumentContent({
+        documentId: doc._id,
+        ownerUserId: doc.ownerId,
+        caseId: doc.caseId,
+        fileName: doc.fileName,
+        documentCategory: doc.documentCategory,
+        segments,
+      });
+
+      doc.vectorIndexing = {
+        status: indexResult.status || (indexResult.success ? 'completed' : 'failed'),
+        indexedAt: new Date(),
+        chunkCount: indexResult.indexedChunks || 0,
+        embeddingModel: indexResult.embeddingModel || 'gemini-embedding-2',
+        embeddingDimension: indexResult.embeddingDimension || 768,
+        collectionName: indexResult.collectionName || 'case_document_chunks',
+        errorCode: indexResult.error || null,
+        lastError: indexResult.error ? indexResult.message : null,
+      };
+      await doc.save();
+
+      return res.status(200).json({
+        success: true,
+        data: doc.vectorIndexing,
+        message: 'Document indexed successfully for chat',
+      });
+    } catch (indexErr) {
+      doc.vectorIndexing = {
+        ...(doc.vectorIndexing?.toObject?.() || doc.vectorIndexing || {}),
+        status: 'failed',
+        errorCode: indexErr.data?.error || 'INDEXING_FAILED',
+        lastError: indexErr.message,
+      };
+      await doc.save();
+
+      return res.status(indexErr.statusCode || 500).json({
+        success: false,
+        error: {
+          code: indexErr.data?.error || 'INDEXING_FAILED',
+          message: indexErr.message,
+        },
+      });
+    }
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to index document: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/indexing-status
+ * Retrieves vector indexing status and chunk count for a document.
+ */
+export const getDocumentIndexingStatus = async (req, res) => {
+  try {
+    const { docId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have permission to view indexing status' },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: doc.vectorIndexing || { status: 'pending', chunkCount: 0 },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to get indexing status: ' + error.message },
     });
   }
 };

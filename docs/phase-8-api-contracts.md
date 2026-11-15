@@ -961,6 +961,102 @@ Retries failed or re-executes contract analysis, resetting status to `pending` a
 
 ---
 
+### 1.29 `POST /api/v1/documents/:documentId/index`
+Indexes extracted document segments into Qdrant collection `case_document_chunks` (dim: 768, Cosine).
+- **Authentication**: Required (`Bearer <JWT>`). Anti-IDOR enforced.
+- **Preconditions**: Document must be extracted (`extraction.status === 'completed'`). Otherwise returns `400 DOCUMENT_NOT_EXTRACTED`.
+- **Concurrency**: Guarded against concurrent indexing (`409 INDEXING_ALREADY_IN_PROGRESS`).
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "status": "completed",
+    "indexedAt": "2026-11-15T18:00:00.000Z",
+    "chunkCount": 8,
+    "embeddingModel": "gemini-embedding-2",
+    "embeddingDimension": 768,
+    "collectionName": "case_document_chunks",
+    "errorCode": null,
+    "lastError": null
+  },
+  "message": "Document indexed successfully for chat"
+}
+```
+
+### 1.30 `GET /api/v1/documents/:documentId/indexing-status`
+Retrieves vector indexing status and chunk count for a document.
+- **Response `200 OK`**: Returns `vectorIndexing` object.
+
+### 1.31 `POST /api/v1/documents/chat/sessions`
+Creates a new document chat session with selected document IDs.
+- **Payload**:
+  - `documentIds`: Array of MongoDB ObjectIds (min 1, required).
+  - `title`: String (optional).
+  - `caseId`: ObjectId (optional).
+- **Anti-IDOR**: Verifies access/ownership for every document in `documentIds`.
+- **Response `201 Created`**: Returns populated `DocumentChatSession`.
+
+### 1.32 `GET /api/v1/documents/chat/sessions`
+Lists active document chat sessions owned by the authenticated user, sorted by `lastMessageAt: -1`.
+- **Query Params**: `caseId` (optional).
+- **Response `200 OK`**: Returns array of sessions with populated document metadata.
+
+### 1.33 `GET /api/v1/documents/chat/sessions/:sessionId`
+Retrieves a specific document chat session. Enforces anti-IDOR ownership.
+
+### 1.34 `DELETE /api/v1/documents/chat/sessions/:sessionId`
+Deletes a chat session and cascades deletion of its associated messages.
+
+### 1.35 `POST /api/v1/documents/chat/sessions/:sessionId/messages`
+Submits a user question in the document chat session.
+- **Payload**: `{ "content": "What is the monthly rent under Clause 3?" }` (1–2000 chars).
+- **Orchestration**: Retrieves relevant chunks via Qdrant or deterministic lexical fallback, assembles prompt with `<UNTRUSTED_DOCUMENT_CONTENT>` boundaries, invokes Gemini (or deterministic synthesizer), verifies citations, saves user and assistant messages.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "userMessage": {
+      "_id": "6735a123f1a2b3c4d5e6f801",
+      "role": "user",
+      "content": "What is the monthly rent under Clause 3?"
+    },
+    "assistantMessage": {
+      "_id": "6735a123f1a2b3c4d5e6f802",
+      "role": "assistant",
+      "content": "Based on the uploaded document, the monthly rent is Rs. 5,00,000/- on or before the 7th day of each calendar month [Document: Commercial_Lease.pdf, Page: 2, Clause 3.].",
+      "citations": [
+        {
+          "documentId": "6735a123f1a2b3c4d5e6f710",
+          "fileName": "Commercial_Lease.pdf",
+          "pageNumber": 2,
+          "clauseNumber": "Clause 3",
+          "excerpt": "The Lessee shall pay monthly rent of Rs. 5,00,000/- on or before the 7th day of each calendar month.",
+          "groundingScore": 0.95,
+          "verificationStatus": "SUPPORTED"
+        }
+      ],
+      "retrievalMetadata": {
+        "retrievalMode": "SEMANTIC",
+        "chunksRetrieved": 2,
+        "topK": 5,
+        "scoreThreshold": 0.35
+      },
+      "generationMode": "GEMINI",
+      "groundingStatus": "SUPPORTED",
+      "model": "gemini-3.8-flash"
+    },
+    "disclaimer": "NyayaAI provides document-based legal information, not legal advice. Responses are generated from selected uploaded documents and may require review by a qualified legal professional."
+  }
+}
+```
+
+### 1.36 `GET /api/v1/documents/chat/sessions/:sessionId/messages`
+Retrieves chronologically ordered messages in a chat session.
+
+---
+
 ## 2. Internal Python AI Microservice API (`:8000`)
 
 Protected by `X-AI-Service-Secret` header.
@@ -976,8 +1072,7 @@ Protected by `X-AI-Service-Secret` header.
 | `/api/v1/internal/documents/fir-analysis` | `POST` | Deep structured FIR & police complaint analysis engine with source coordinates & presumption of innocence |
 | `/api/v1/internal/documents/legal-notice-analysis` | `POST` | Deep structured Legal Notice & Notice Reply analysis engine with demand extraction, financial claim parsing, response deadlines, and notice reply comparison |
 | `/api/v1/internal/documents/contract-analysis` | `POST` | Deep structured Contract & Agreement analysis across 8 core dimensions + 24 provisions checklist + neutral review flags |
-| `/api/v1/internal/documents/index` | `POST` | Paragraph chunking, embedding generation, Qdrant upsert |
-| `/api/v1/internal/documents/analyze` | `POST` | Structured Gemini generation (FIR, Notice, Contract, Summary) |
-| `/api/v1/internal/documents/chat` | `POST` | Document-grounded RAG retrieval & answer generation |
+| `/api/v1/internal/documents/index` | `POST` | Embeds segments with `gemini-embedding-2` (768d) and upserts idempotently to Qdrant collection `case_document_chunks` |
+| `/api/v1/internal/documents/delete-index` | `POST` | Deletes vector points matching `document_id` and `owner_user_id` from Qdrant |
+| `/api/v1/internal/documents/chat/generate` | `POST` | Executes isolated semantic/lexical retrieval, prompt defense assembly, Gemini invocation, and citation verification |
 | `/api/v1/internal/documents/compare` | `POST` | Clause-by-clause comparative analysis |
-| `/api/v1/internal/documents/delete` | `POST` | Deletes vector points matching document_id in Qdrant |

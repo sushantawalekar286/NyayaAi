@@ -771,3 +771,203 @@ export const analyzeContractContent = async ({
   }
 };
 
+/**
+ * Invokes the internal Python FastAPI Document Indexer to embed segments and upsert them into Qdrant.
+ * (Phase 8 Step 10: Document-Specific RAG)
+ */
+export const indexDocumentContent = async ({
+  documentId,
+  ownerUserId,
+  caseId = null,
+  fileName,
+  documentCategory = 'OTHER',
+  segments = [],
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    documentId: String(documentId),
+    ownerUserId: String(ownerUserId),
+    caseId: caseId ? String(caseId) : null,
+    fileName: String(fileName),
+    documentCategory: String(documentCategory),
+    segments: segments.map((seg, idx) => ({
+      segmentIndex: typeof seg.segmentIndex === 'number' ? seg.segmentIndex : idx,
+      pageNumber: typeof seg.pageNumber === 'number' ? seg.pageNumber : 1,
+      startParagraph: seg.startParagraph ?? null,
+      endParagraph: seg.endParagraph ?? null,
+      charCount: seg.charCount ?? (seg.text ? seg.text.length : 0),
+      text: String(seg.text || ''),
+    })),
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/index`,
+      payload,
+      {
+        headers,
+        timeout: 45000,
+        proxy: false,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Document indexing error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Indexing service is temporarily unreachable.'
+        : `AI indexing service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
+ * Invokes the internal Python FastAPI Document Indexer to delete vector points for a document.
+ */
+export const deleteDocumentVectorIndex = async ({ documentId, ownerUserId }) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    documentId: String(documentId),
+    ownerUserId: String(ownerUserId),
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/delete-index`,
+      payload,
+      {
+        headers,
+        timeout: 15000,
+        proxy: false,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    // Non-blocking cleanup error logging
+    return {
+      success: false,
+      documentId,
+      error: error.response?.data?.message || error.message,
+    };
+  }
+};
+
+/**
+ * Invokes the internal Python FastAPI Document RAG Chat generation pipeline.
+ * (Phase 8 Step 10: Document-Specific RAG & Chat)
+ */
+export const generateDocumentChatAnswer = async ({
+  question,
+  ownerUserId,
+  caseId = null,
+  selectedDocumentIds = [],
+  history = [],
+  documents = [],
+  options = {},
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    question: String(question),
+    ownerUserId: String(ownerUserId),
+    caseId: caseId ? String(caseId) : null,
+    selectedDocumentIds: selectedDocumentIds.map(String),
+    history: history.map((h) => ({
+      role: h.role,
+      content: h.content,
+    })),
+    documents: documents.map((doc) => ({
+      documentId: String(doc.documentId || doc._id),
+      fileName: String(doc.fileName || 'Document'),
+      caseId: doc.caseId ? String(doc.caseId) : null,
+      category: doc.documentCategory || doc.category || 'OTHER',
+      segments: (doc.segments || []).map((seg, idx) => ({
+        segmentIndex: typeof seg.segmentIndex === 'number' ? seg.segmentIndex : idx,
+        pageNumber: typeof seg.pageNumber === 'number' ? seg.pageNumber : 1,
+        startParagraph: seg.startParagraph ?? null,
+        endParagraph: seg.endParagraph ?? null,
+        charCount: seg.charCount ?? (seg.text ? seg.text.length : 0),
+        text: String(seg.text || ''),
+      })),
+    })),
+    options,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/chat/generate`,
+      payload,
+      {
+        headers,
+        timeout: 60000,
+        proxy: false,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Document chat generation error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Document Chat service is temporarily unreachable.'
+        : `AI document chat service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
+

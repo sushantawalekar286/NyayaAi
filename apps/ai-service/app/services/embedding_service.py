@@ -124,8 +124,8 @@ class EmbeddingService:
         effective_task = task_type or "UNSPECIFIED"
 
         # Strict Mock Vector Isolation Boundary:
-        # Mock vectors are NEVER generated unless explicitly running with mock_mode=True
-        if self.mock_mode:
+        # Mock vectors are NEVER generated unless explicitly running with mock_mode=True or NYAYA_MOCK_QDRANT=1
+        if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
             import hashlib
             h = hashlib.sha256(normalized.encode('utf-8')).digest()
             raw_vals = [((h[i % len(h)] / 255.0) - 0.5) for i in range(self.dimension)]
@@ -211,6 +211,10 @@ class EmbeddingService:
     def embed_document(self, text: str) -> List[float]:
         """Convenience method to generate an embedding for a document/chunk."""
         return self.generate_embedding(text, task_type="RETRIEVAL_DOCUMENT")
+
+    def get_embedding(self, text: str) -> List[float]:
+        """Convenience alias for embed_document / generate_embedding."""
+        return self.embed_document(text)
 
     def generate_batch_embeddings(
         self,

@@ -29,7 +29,17 @@ import {
   getContractAnalysis,
   getContractAnalysisStatus,
   retryContractAnalysis,
+  indexDocument,
+  getDocumentIndexingStatus,
 } from '../controllers/document.controller.js';
+import {
+  createChatSession,
+  listChatSessions,
+  getChatSession,
+  deleteChatSession,
+  sendMessage,
+  getMessages,
+} from '../controllers/documentChat.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
 
@@ -37,6 +47,16 @@ const router = Router();
 
 // All document operations require authentication
 router.use(authMiddleware);
+
+// ==========================================
+// Document Chat Routes (Mounted before /:docId to prevent param collisions)
+// ==========================================
+router.post('/chat/sessions', createChatSession);
+router.get('/chat/sessions', listChatSessions);
+router.get('/chat/sessions/:sessionId', getChatSession);
+router.delete('/chat/sessions/:sessionId', deleteChatSession);
+router.post('/chat/sessions/:sessionId/messages', sendMessage);
+router.get('/chat/sessions/:sessionId/messages', getMessages);
 
 // POST /api/v1/documents/upload - Secure authenticated document upload
 router.post('/upload', documentUploadMiddleware, uploadDocument);
@@ -115,6 +135,12 @@ router.get('/:docId/contract-analysis/status', getContractAnalysisStatus);
 
 // POST /api/v1/documents/:docId/contract-analysis/retry - Retry failed or re-execute contract analysis
 router.post('/:docId/contract-analysis/retry', retryContractAnalysis);
+
+// POST /api/v1/documents/:docId/index - Index document segments for RAG chat
+router.post('/:docId/index', indexDocument);
+
+// GET /api/v1/documents/:docId/indexing-status - Retrieve vector indexing status
+router.get('/:docId/indexing-status', getDocumentIndexingStatus);
 
 // GET /api/v1/documents/:docId/download - Download raw file binary from private storage
 router.get('/:docId/download', downloadDocument);

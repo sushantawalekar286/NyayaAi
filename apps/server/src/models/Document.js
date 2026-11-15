@@ -461,6 +461,41 @@ const documentSchema = new mongoose.Schema(
         default: false,
       },
     },
+    vectorIndexing: {
+      status: {
+        type: String,
+        enum: ['pending', 'processing', 'completed', 'partial', 'failed'],
+        default: 'pending',
+      },
+      indexedAt: {
+        type: Date,
+        default: null,
+      },
+      chunkCount: {
+        type: Number,
+        default: 0,
+      },
+      embeddingModel: {
+        type: String,
+        default: 'gemini-embedding-2',
+      },
+      embeddingDimension: {
+        type: Number,
+        default: 768,
+      },
+      collectionName: {
+        type: String,
+        default: 'case_document_chunks',
+      },
+      errorCode: {
+        type: String,
+        default: null,
+      },
+      lastError: {
+        type: String,
+        default: null,
+      },
+    },
   },
   {
     timestamps: true,

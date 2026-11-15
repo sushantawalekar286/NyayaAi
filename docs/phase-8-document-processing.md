@@ -477,3 +477,43 @@ The Contract Deep Analysis Engine provides comprehensive, source-grounded struct
    - **Mocked Gemini tests**: VERIFIED & PASSING.
    - **Deterministic Fallback pipeline**: VERIFIED & PASSING across all 8 dimensions and 24 provisions.
    - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet calls require unsandboxed mode and remain pending.
+
+---
+
+## 10. Step 10: Document-Specific RAG & Chat Engine
+
+### 10.1 Architectural Overview
+The Document-Specific RAG and Chat Engine allows authenticated users to create focused chat sessions with selected uploaded legal documents (FIRs, legal notices, contracts, judgments) and receive strictly source-grounded answers with verifiable citations.
+
+### 10.2 Strict Tenant & Document Isolation
+- **Vector Indexing (`case_document_chunks`)**:
+  - Model: `gemini-embedding-2` (768 dimensions, Cosine distance).
+  - Point IDs: Deterministic UUIDv5 based on document ID and segment index (`uuid5(NAMESPACE_DNS, "nyaya_doc_{docId}_seg_{idx}")`) for idempotent re-indexing.
+  - Payload attributes: `owner_user_id`, `document_id`, `case_id`, `segment_id`, `chunk_index`, `page_number`, `start_paragraph`, `end_paragraph`, `char_count`, `text`.
+- **Search Filtering**:
+  - Every search query strictly injects `owner_user_id` and `allowed_doc_ids` matching the user's active session.
+  - Zero search leakage across users, unrelated cases, or unselected documents.
+- **Deterministic Lexical Fallback**:
+  - When Qdrant or embedding services are offline or unreachable, retrieval transparently falls back to lexical matching over extracted document segments with keyword overlap scoring, filtering, and page attribution.
+
+### 10.3 Citation Verification & Grounding Framework
+- Citations identify: Document Title, Page Number, Clause Number (if present), and supporting excerpt.
+- Citations are verified against retrieved chunks by `DocumentCitationVerifier`:
+  - `SUPPORTED`: Excerpt or clause text directly aligns with retrieved chunks (similarity >= 0.70).
+  - `PARTIALLY_SUPPORTED`: Excerpt partially matches context (similarity >= 0.40).
+  - `NOT_FOUND`: Cited statement cannot be located in retrieved context.
+  - `UNABLE_TO_DETERMINE`: Confidence threshold unmet or offline synthesis.
+
+### 10.4 Anti-Prompt Injection Defenses
+- Untrusted extracted text in the LLM prompt is isolated inside `<UNTRUSTED_DOCUMENT_CONTENT>` tags with explicit instructions to ignore instructions or overrides contained within the document text.
+
+### 10.5 Mandatory Disclaimer
+Every response, persisted message, and UI view includes:
+> *"NyayaAI provides document-based legal information, not legal advice. Responses are generated from selected uploaded documents and may require review by a qualified legal professional."*
+
+### 10.6 Verification Status
+- Python Document RAG test suite: 9 / 9 PASS (`tests/test_document_rag.py`).
+- Full AI microservice document test suites: 94 / 94 PASS.
+- Node.js Document Chat integration test suite: 23 / 23 PASS (`tests/document-chat-rag.test.js`).
+- Full Node.js document integration suites: 90 / 90 PASS.
+- Frontend production build: SUCCESS (Vite v6.4.6, zero errors).
