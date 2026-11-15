@@ -513,7 +513,143 @@ Retrieves lightweight summary status, version, and coverage metrics from MongoDB
 Re-runs AI document summarization, safely resetting any prior error state and incrementing `summaryVersion`.
 - **Response `200 OK`**: Returns refreshed summary payload with incremented `summaryVersion`.
 
-### 1.16 `POST /api/v1/documents/:documentId/analyze`
+### 1.16 `POST /api/v1/documents/:documentId/fir-analysis`
+Performs deep, structured, source-grounded analysis of First Information Reports (FIRs) and police complaints.
+- **Preconditions**:
+  - Valid user authentication and document ownership/case access authorization (401/403).
+  - Document text extraction must be completed (`.extraction.json` exists; otherwise 400 `DOCUMENT_NOT_EXTRACTED`).
+  - Scanned PDF requires completed OCR (otherwise 422 `SCANNED_DOCUMENT_REQUIRES_OCR`).
+  - Document category eligibility: Non-FIR/complaint documents rejected with 422 `DOCUMENT_TYPE_NOT_SUPPORTED`.
+  - Concurrency guard: Concurrent analysis rejected with 409 `FIR_ANALYSIS_ALREADY_IN_PROGRESS`.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "firAnalysis": {
+      "documentId": "6735a123f1a2b3c4d5e6f707",
+      "status": "completed",
+      "generationMode": "GEMINI",
+      "modelUsed": "gemini-3.8-flash",
+      "fallbackReason": null,
+      "isLiveGenerated": true,
+      "geminiSuccess": true,
+      "firIdentification": {
+        "firNumber": "102/2024",
+        "registrationDate": "2024-05-10",
+        "registrationTime": "14:30",
+        "policeStation": "Vasant Kunj North",
+        "district": "South West",
+        "state": "Delhi",
+        "investigatingOfficer": "SI Rajesh Kumar",
+        "incidentDate": "2024-05-09",
+        "incidentTime": "21:00",
+        "incidentLocation": "Near Vasant Kunj Sector C Market",
+        "policeJurisdiction": "Vasant Kunj PS",
+        "documentLanguage": "English",
+        "sourceCoordinates": {
+          "firNumber": { "pageNumber": 1, "paragraphIndex": 0, "evidence": "FIR No. 102/2024", "validationStatus": "SUPPORTED" }
+        }
+      },
+      "peopleInvolved": [
+        {
+          "name": "Amit Sharma",
+          "role": "COMPLAINANT",
+          "identifyingInfo": "Resident of Flat 42, Vasant Kunj",
+          "relationshipToCase": "Victim and Informant",
+          "isAccusedProvenGuilty": false,
+          "confidence": 0.95,
+          "validationStatus": "SUPPORTED",
+          "source": { "pageNumber": 1, "paragraphIndex": 1, "evidence": "Complainant: Amit Sharma", "validationStatus": "SUPPORTED" }
+        },
+        {
+          "name": "Vikram Singh",
+          "role": "ACCUSED",
+          "identifyingInfo": "Known associate",
+          "relationshipToCase": "Named Accused",
+          "isAccusedProvenGuilty": false,
+          "confidence": 0.92,
+          "validationStatus": "SUPPORTED",
+          "source": { "pageNumber": 1, "paragraphIndex": 2, "evidence": "Accused named Vikram Singh", "validationStatus": "SUPPORTED" }
+        }
+      ],
+      "allegations": [
+        {
+          "allegationId": "alg-1",
+          "description": "Allegation of physical assault and theft of mobile phone.",
+          "allegationType": "THEFT_AND_ASSAULT",
+          "accusedMentioned": ["Vikram Singh"],
+          "injuriesReported": "Laceration on right forehead",
+          "propertyAffected": "Apple iPhone 14 Pro",
+          "motiveStated": "Prior personal dispute",
+          "isProvenFact": false,
+          "confidence": 0.94,
+          "validationStatus": "SUPPORTED",
+          "source": { "pageNumber": 1, "paragraphIndex": 2, "evidence": "snatched mobile phone", "validationStatus": "SUPPORTED" }
+        }
+      ],
+      "timeline": [ ... ],
+      "witnesses": [ ... ],
+      "evidenceAndMaterials": [ ... ],
+      "legalProvisions": [
+        {
+          "statute": "Indian Penal Code",
+          "statuteShortCode": "IPC",
+          "sectionNumber": "379",
+          "sectionTitle": "Punishment for theft",
+          "bailableStatus": "NON_BAILABLE",
+          "cognizableStatus": "COGNIZABLE",
+          "compoundableStatus": "NON_COMPOUNDABLE",
+          "isHistorical": true,
+          "modernSuccessor": "Section 303(2) BNS",
+          "source": { "pageNumber": 1, "paragraphIndex": 0, "evidence": "U/s 379 IPC", "validationStatus": "SUPPORTED" }
+        }
+      ],
+      "investigationDetails": [ ... ],
+      "completenessAnalysis": [
+        {
+          "element": "FIR_NUMBER",
+          "status": "PRESENT",
+          "notes": "FIR No. 102/2024 recorded.",
+          "source": { "pageNumber": 1, "paragraphIndex": 0, "evidence": "FIR No. 102/2024", "validationStatus": "SUPPORTED" }
+        }
+      ],
+      "potentialInconsistencies": [],
+      "coverage": {
+        "processedPages": 1,
+        "totalPages": 1,
+        "coveragePercentage": 100.0
+      }
+    },
+    "firAnalysisStatus": {
+      "status": "completed",
+      "analysisVersion": 1,
+      "generationMode": "GEMINI",
+      "model": "gemini-3.8-flash",
+      "coveragePercentage": 100.0,
+      "hasArtifact": true
+    }
+  },
+  "message": "FIR deep analysis completed successfully"
+}
+```
+
+### 1.17 `GET /api/v1/documents/:documentId/fir-analysis`
+Retrieves the full persisted FIR analysis artifact from private object storage (`.fir-analysis.json`).
+- **Response `200 OK`**: Returns full analysis payload.
+- **Errors**: `404 Not Found` (`FIR_ANALYSIS_NOT_FOUND`) if FIR analysis has not been performed yet.
+
+### 1.18 `GET /api/v1/documents/:documentId/fir-analysis/status`
+Retrieves lightweight FIR analysis status and coverage metrics from MongoDB document record.
+- **Status Values**: Strictly one of `pending`, `processing`, `completed`, `partial`, `failed`.
+- **Response `200 OK`**: Returns `{ documentId, firAnalysisStatus }`.
+
+### 1.19 `POST /api/v1/documents/:documentId/fir-analysis/retry`
+Re-runs FIR analysis, safely resetting prior state and incrementing `analysisVersion`.
+- **Response `200 OK`**: Returns refreshed FIR analysis payload with incremented `analysisVersion`.
+
+### 1.20 `POST /api/v1/documents/:documentId/analyze`
 Generates structured legal intelligence based on document category.
 - **Request Body**:
 ```json
@@ -616,6 +752,7 @@ Protected by `X-AI-Service-Secret` header.
 | `/api/v1/internal/documents/classify` | `POST` | Document classification into controlled legal taxonomy |
 | `/api/v1/internal/documents/analyze-structure` | `POST` | Multi-indicator classification & structured metadata extraction with field-level provenance |
 | `/api/v1/internal/documents/summarize` | `POST` | AI-powered source-grounded summarization & map-reduce orchestrator |
+| `/api/v1/internal/documents/fir-analysis` | `POST` | Deep structured FIR & police complaint analysis engine with source coordinates & presumption of innocence |
 | `/api/v1/internal/documents/index` | `POST` | Paragraph chunking, embedding generation, Qdrant upsert |
 | `/api/v1/internal/documents/analyze` | `POST` | Structured Gemini generation (FIR, Notice, Contract, Summary) |
 | `/api/v1/internal/documents/chat` | `POST` | Document-grounded RAG retrieval & answer generation |

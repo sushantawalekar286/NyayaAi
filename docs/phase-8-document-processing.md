@@ -255,3 +255,78 @@ The validator (`document_summary_validator.py`) inspects all generated outputs:
 2. **Code Coverage Clarification**:
    - Automated tests verify 100% of tested assertions (123 / 123 tests passing across Node.js and Python test suites).
    - No line/branch coverage reporting tool (e.g. coverage.py, c8, nyc) was run. Claims refer strictly to test pass rate.
+
+---
+
+## 7. FIR Deep Analysis Engine (Step 7)
+
+The FIR Deep Analysis Engine operates in:
+- `apps/ai-service/app/schemas/fir_analysis.py`
+- `apps/ai-service/app/services/fir_analyzer.py`
+- `apps/ai-service/app/services/fir_analysis_prompts.py`
+- `apps/ai-service/app/services/fir_analysis_validator.py`
+- `apps/ai-service/app/services/fir_completeness_analyzer.py`
+- `apps/ai-service/app/services/fir_timeline_extractor.py`
+- `apps/ai-service/app/services/fir_evidence_analyzer.py`
+- `apps/ai-service/app/api/routes/fir_analysis.py`
+- `apps/server/src/controllers/document.controller.js`
+- `apps/server/src/routes/document.routes.js`
+- `apps/server/src/models/Document.js`
+
+### 7.1 Core Objectives & Architectural Principles
+1. **Source Grounding & Epistemic Honesty**: Every entity, allegation, timeline event, witness statement, evidence item, and statutory reference is mapped to explicit source coordinates (`pageNumber`, `paragraphIndex`, verbatim `evidence`, and `validationStatus`).
+2. **Presumption of Innocence & Neutrality**:
+   - Accused persons retain `isAccusedProvenGuilty: false`. Guilt is never adjudicated or assumed.
+   - Allegations retain `isProvenFact: false`. Claims remain assertions of fact, not established legal conclusions.
+   - Completeness omissions use neutral phrasing: *"Not found in the uploaded document."* Speculation regarding police conduct or omissions is forbidden.
+3. **Statutory Temporal Rigor**:
+   - Colonial statutes (IPC 1860, CrPC 1973, IEA 1872) are tracked with `isHistorical: true` alongside their modern counterparts (BNS 2023, BNSS 2023, BSA 2023). Colonial statutes are never retroactively overwritten.
+4. **Anti-Prompt-Injection Boundary**: Untrusted document content is enclosed within `<UNTRUSTED_DOCUMENT_CONTENT>` boundary tags to prevent prompt injection from document text.
+
+### 7.2 Structured Analysis Dimensions
+The engine extracts and structures 11 key legal dimensions:
+1. **FIR Identification**: FIR Number, Police Station, District, State, Registration Date & Time, Incident Date & Time, Incident Location, Jurisdiction, Investigating Officer, Document Language, and Source Coordinates.
+2. **People & Roles**: Complainant, Victim, Accused, Suspect, Witness, Informant, Police Officer, Investigating Officer with `isAccusedProvenGuilty: false`.
+3. **Allegations & Incidents**: Allegation ID, description, allegation type, accused mentioned, injuries reported, property affected, motive stated, and `isProvenFact: false`.
+4. **Chronological Incident Timeline**: Background, Incident, Discovery, Reporting, FIR Registration, Medical Examination, Site Inspection, Investigation Activity with normalized ISO dates and verbatim times.
+5. **Witnesses & Statements**: Eyewitness, Informed Witness, Independent Witness, Police Witness with attributed statements and verification status.
+6. **Evidence & Materials**: CCTV, Photographs, Medical Reports, Physical Objects, Call Records, Seized Items with stated status (`MENTIONED`, `REPORTEDLY_COLLECTED`, `SEIZED`, `ATTACHED`, `UNAVAILABLE`).
+7. **Legal Provisions**: Statutory provisions under IPC, BNS, CrPC, BNSS, IEA, BSA, and Special Acts, with cognizable/bailable classifications and historical statute flags.
+8. **Investigation Details**: Actions taken, status as stated, investigating officer references.
+9. **Completeness Analysis**: Evaluates 13 core FIR structural elements (`FIR_NUMBER`, `POLICE_STATION`, `REGISTRATION_DATE`, `REGISTRATION_TIME`, `INCIDENT_DATE`, `INCIDENT_TIME`, `INCIDENT_LOCATION`, `COMPLAINANT_DETAILS`, `ACCUSED_DETAILS`, `OFFENCE_DESCRIPTION`, `STATUTORY_SECTIONS`, `INVESTIGATING_OFFICER`, `DISPATCH_TO_MAGISTRATE`) as `PRESENT`, `NOT_MENTIONED`, or `UNCLEAR`.
+10. **Potential Inconsistencies**: Detects contradictory dates, conflicting names, or geographical discrepancies only when both statements are supported by verbatim document text.
+11. **Coverage Metrics**: Computes `processedPages`, `totalPages`, `processedSegments`, `totalSegments`, and `coveragePercentage`.
+
+### 7.3 Gateway Preconditions & Concurrency Guardrails
+- **Precondition 1 (Extraction)**: Requires `.extraction.json` artifact; returns 400 `DOCUMENT_NOT_EXTRACTED` if absent.
+- **Precondition 2 (OCR for Scanned PDFs)**: Requires completed OCR for scanned documents; returns 422 `SCANNED_DOCUMENT_REQUIRES_OCR` if pending or failed.
+- **Precondition 3 (Category Eligibility)**: Strictly restricts deep analysis to FIRs and Police Complaints; incompatible document types (contracts, leases, plaints) are rejected with 422 `DOCUMENT_TYPE_NOT_SUPPORTED`.
+- **Precondition 4 (Concurrency Guard)**: Simultaneous execution blocked with 409 `FIR_ANALYSIS_ALREADY_IN_PROGRESS`.
+- **Anti-IDOR Security**: Enforces ownership and case membership checks (403 `FORBIDDEN`).
+
+### 7.4 Persistence Strategy & Status Lifecycle
+- **Private Object Storage**: Complete structured FIR analysis artifact saved at `${storageKey}.fir-analysis.json`. Deletion of the document cascades to purge this artifact.
+- **MongoDB `Document.firAnalysis` Subdocument**:
+  - `status`: `'pending' | 'processing' | 'completed' | 'partial' | 'failed'`. Incomplete page or segment coverage is strictly marked `'partial'`, never `'completed'`.
+  - `analysisVersion`: Sequential integer incremented on retry.
+  - `generationMode`: `'GEMINI' | 'DETERMINISTIC_FALLBACK'`.
+  - `model`: Model name or null.
+  - `fallbackReason`: Safe error code (`GEMINI_AUTH_FAILED`, `GEMINI_ACCESS_RESTRICTED`, `GEMINI_SERVICE_UNAVAILABLE`, `GEMINI_TIMEOUT`, `GEMINI_CLIENT_NOT_CONFIGURED`, `SANDBOXED_TEST_MODE`) with zero credential exposure.
+  - `isLiveGenerated`: Boolean indicating whether live AI generation occurred.
+  - `geminiSuccess`: Boolean indicating whether Gemini succeeded.
+  - Audit and coverage metrics: `processedPageCount`, `totalPageCount`, `processedSegmentCount`, `totalSegmentCount`, `coveragePercentage`, `hasArtifact`.
+- **Gateway Endpoints**:
+  - `POST /api/v1/documents/:docId/fir-analysis`
+  - `GET /api/v1/documents/:docId/fir-analysis`
+  - `GET /api/v1/documents/:docId/fir-analysis/status`
+  - `POST /api/v1/documents/:docId/fir-analysis/retry`
+
+### 7.5 Verification Status & Truthful Disclosures
+1. **Automated Unit & Integration Tests**:
+   - Python FIR analysis tests: 13 / 13 passing (`tests/test_fir_analysis.py`).
+   - Node.js FIR integration tests: 13 / 13 passing (`tests/document-fir-analysis.test.js`).
+   - Total Phase 8 automated test suite: 149 / 149 tests passing across all completed steps (89 Node.js tests + 60 Python tests).
+2. **Live Gemini Verification Status**:
+   - **Mocked Gemini tests**: VERIFIED & PASSING.
+   - **Deterministic Fallback pipeline**: VERIFIED & PASSING across all 11 legal dimensions.
+   - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet calls require unsandboxed mode and remain pending.

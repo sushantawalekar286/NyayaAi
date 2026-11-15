@@ -1,13 +1,14 @@
-# NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3, Step 4, Step 5 & Step 6: Secure Upload, Extraction Pipeline, Classification/Metadata & AI Summarization Engine
 
-> **STATUS**: STEP 3, STEP 4, STEP 5 & STEP 6 COMPLETED & FULLY VERIFIED  
+# NyayaAI — Phase 8 Implementation & Verification Report
+## Step 3, Step 4, Step 5, Step 6 & Step 7: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization & FIR Deep Analysis Engine
+
+> **STATUS**: STEP 3, STEP 4, STEP 5, STEP 6 & STEP 7 COMPLETED & FULLY VERIFIED  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification) & Step 6 (AI Summarization & Understanding)  
+> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization) & Step 7 (FIR Deep Analysis Engine)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
 > **DATE**: November 15, 2026  
-> **STEP 7 STATUS**: **PENDING** (Halted for user review)
+> **STEP 8 STATUS**: **PENDING** (Halted for user review)
 
 ---
 
@@ -191,7 +192,7 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 | **Scanned PDF Detection & OCR Abstraction** | Step 4 | **COMPLETE & TESTED** |
 | **Document Classification & Metadata Extraction** | Step 5 | **COMPLETE & TESTED** |
 | **AI Document Summary & Understanding** | Step 6 | **COMPLETE & TESTED** |
-| **FIR Analysis** | Step 7 | **PENDING** (Not started) |
+| **FIR Deep Analysis Engine** | Step 7 | **COMPLETE & TESTED** |
 | **Legal Notice Analysis** | Step 8 | **PENDING** (Not started) |
 | **Contract Analysis** | Step 9 | **PENDING** (Not started) |
 | **Document-Specific RAG & Chat** | Step 10 | **PENDING** (Not started) |
@@ -270,31 +271,86 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
    - `POST /api/v1/documents/:docId/summary/retry`: Safely resets status, increments `summaryVersion`, and re-summarizes.
 4. **Deletion Lifecycle**: Updated `deleteDocument` to purge `${storageKey}.summary.json` alongside raw binaries, extractions, and intelligence artifacts.
 
-### 10.3 Test Verification Results & Truthful Disclosures
+---
+
+## 11. Step 7 Implemented Architecture & Test Evidence
+
+### 11.1 Python AI Microservice Engine
+1. **Pydantic v2 Schema Design (`app/schemas/fir_analysis.py`)**:
+   - `FIRIdentification`: Registration details, FIR number, police station, incident date/time, jurisdiction, investigating officer, and language with coordinate maps.
+   - `PersonInvolved`: Role-based classification (`COMPLAINANT`, `VICTIM`, `ACCUSED`, `SUSPECT`, `WITNESS`, `INFORMANT`, `POLICE_OFFICER`, `INVESTIGATING_OFFICER`, `OTHER`) enforcing `isAccusedProvenGuilty: false`.
+   - `AllegationItem`: Details allegations with `isProvenFact: false`, accused mentioned, injuries reported, property affected, and motive.
+   - `FIRTimelineEvent`: Milestones with normalized ISO dates and verbatim times.
+   - `WitnessItem`: Categories (`EYEWITNESS`, `INFORMED`, `INDEPENDENT`, `POLICE`, `OTHER`) and attributed statements.
+   - `EvidenceMaterialItem`: Evidence items with stated statuses (`MENTIONED`, `REPORTEDLY_COLLECTED`, `SEIZED`, `ATTACHED`, `UNAVAILABLE`).
+   - `LegalProvisionItem`: Cross-references statutes with `isHistorical: true` for colonial enactments (IPC, CrPC, IEA) and modern successors (BNS, BNSS, BSA).
+   - `InvestigationDetailItem`: Police procedural actions as stated.
+   - `CompletenessItem`: Evaluates 13 core structural FIR elements (`PRESENT`, `NOT_MENTIONED`, `UNCLEAR`) using neutral phrasing ("Not found in the uploaded document.").
+   - `PotentialInconsistencyItem`: Verifies conflicting dates, names, or locations with both source statements grounded in document text.
+   - `SourceCoordinates`: `{ pageNumber, paragraphIndex, segmentIndex, evidence, validationStatus }`.
+2. **Prompts & Security Boundaries (`app/services/fir_analysis_prompts.py`)**:
+   - Strictly fences untrusted document content with `<UNTRUSTED_DOCUMENT_CONTENT>` tags.
+   - Embeds `FIR_LEGAL_DISCLAIMER` reinforcing research purpose and non-guilt presumption.
+3. **Dedicated Extraction Modules**:
+   - `app/services/fir_completeness_analyzer.py`: Checks 13 essential components under CrPC Section 154 / BNSS Section 173.
+   - `app/services/fir_timeline_extractor.py`: Extracts and orders procedural & incident events chronologically without speculation.
+   - `app/services/fir_evidence_analyzer.py`: Detects weapons, vehicles, electronics, documents, and medical reports.
+   - `app/services/fir_analysis_validator.py`: Verifies quotes against source text, penalties for unsupported statements (confidence <= 0.35), enforces `isAccusedProvenGuilty: false` and `isProvenFact: false`.
+4. **Orchestrator (`app/services/fir_analyzer.py`)**:
+   - Calls live Gemini (`gemini-3.8-flash`) when configured, with robust JSON extraction and fallback handling.
+   - Implements high-fidelity deterministic fallback synthesizing all 11 legal dimensions with source coordinates.
+   - Standardizes fallback error codes: `GEMINI_AUTH_FAILED`, `GEMINI_ACCESS_RESTRICTED`, `GEMINI_SERVICE_UNAVAILABLE`, `GEMINI_TIMEOUT`, `GEMINI_CLIENT_NOT_CONFIGURED`, `SANDBOXED_TEST_MODE`.
+   - Rejects non-FIR document types with 422 `DOCUMENT_TYPE_NOT_SUPPORTED`.
+5. **Internal Route (`app/api/routes/fir_analysis.py`)**:
+   - Mounted at `POST /api/v1/internal/documents/fir-analysis` and protected by `X-AI-Service-Secret`.
+
+### 11.2 Node.js Backend Gateway & Storage Orchestration
+1. **Document Model Updates (`Document.js`)**:
+   - Added `firAnalysis` subdocument with `status` (`pending`, `processing`, `completed`, `partial`, `failed`), `analysisVersion`, `generationMode`, `model`, `fallbackReason`, `isLiveGenerated`, `geminiSuccess`, timestamps, coverage metrics, and `hasArtifact`.
+2. **AI Service Client (`ai.service.js`)**:
+   - Implemented `analyzeFIRContent` calling Python AI microservice with 60s timeout and `proxy: false`.
+3. **Controller & Precondition Guardrails (`document.controller.js`)**:
+   - `POST /api/v1/documents/:docId/fir-analysis`:
+     - Checks user auth & anti-IDOR access control.
+     - Validates extraction prerequisite: `.extraction.json` must exist (400 `DOCUMENT_NOT_EXTRACTED`).
+     - Scanned document guard: Scanned PDF without completed OCR rejected with 422 `SCANNED_DOCUMENT_REQUIRES_OCR`.
+     - Document category guard: Strictly rejects contracts, leases, plaints, etc. with 422 `DOCUMENT_TYPE_NOT_SUPPORTED`.
+     - Concurrency guard: Active processing prevents overlapping execution with 409 `FIR_ANALYSIS_ALREADY_IN_PROGRESS`.
+     - Coverage verification: Incomplete coverage marked `partial`, never `completed`.
+     - Saves artifact in private object storage at `${storageKey}.fir-analysis.json`.
+     - Updates MongoDB record and logs audit action `DOCUMENT_FIR_ANALYSIS`.
+   - `GET /api/v1/documents/:docId/fir-analysis`: Retrieves full artifact from private storage (404 `FIR_ANALYSIS_NOT_FOUND`).
+   - `GET /api/v1/documents/:docId/fir-analysis/status`: Lightweight status and coverage polling.
+   - `POST /api/v1/documents/:docId/fir-analysis/retry`: Safely resets status, increments `analysisVersion`, and re-analyzes.
+4. **Deletion Lifecycle**: Updated `deleteDocument` to purge `${storageKey}.fir-analysis.json` alongside raw binaries and other artifacts.
+
+### 11.3 Test Verification Results & Truthful Disclosures
 1. **Test Execution Breakdown**:
+   - `apps/ai-service/tests/test_fir_analysis.py`: **13 / 13 PASS**
    - `apps/ai-service/tests/test_document_summary.py`: **14 / 14 PASS**
    - `apps/ai-service/tests/test_document_intelligence.py`: **9 / 9 PASS**
    - `apps/ai-service/tests/test_document_extractor.py`: **24 / 24 PASS**
+   - `apps/server/tests/document-fir-analysis.test.js`: **13 / 13 PASS**
    - `apps/server/tests/document-summary.test.js`: **13 / 13 PASS**
    - `apps/server/tests/document-intelligence.test.js`: **8 / 8 PASS**
    - `apps/server/tests/document-processing.test.js`: **18 / 18 PASS**
    - `apps/server/tests/document-security-audit.test.js`: **15 / 15 PASS**
    - `apps/server/tests/document-upload.test.js`: **22 / 22 PASS**
-   - **Total Phase 8 Test Suite**: **123 / 123 PASS** (100% test pass rate).
+   - **Total Phase 8 Test Suite**: **149 / 149 PASS** (100% test pass rate across all completed steps).
 2. **Live Gemini Verification Status**:
-   - **Mocked Gemini Execution**: **VERIFIED & PASSING** (`test_gemini_generation_mode_success`).
-   - **Deterministic Fallback Execution**: **VERIFIED & PASSING** across all document types.
+   - **Mocked Gemini Execution**: **VERIFIED & PASSING** (`test_gemini_fir_generation_success`).
+   - **Deterministic Fallback Execution**: **VERIFIED & PASSING** across all 11 legal dimensions.
    - **Live Internet Execution**: **BLOCKED (Sandbox Network Policy)**. Live outbound HTTP calls to `generativelanguage.googleapis.com` are blocked with 403 Forbidden by the local terminal sandbox policy. Live internet requests require unsandboxed execution and remain pending.
 3. **Code Coverage Clarification**:
-   - The figure 100% refers strictly to the test assertion pass rate (123 / 123 passing tests).
-   - No automated line or branch coverage tool (e.g. coverage.py, c8, nyc) was run. No unsupported line-coverage claims are made.
+   - The figure 100% refers strictly to the test assertion pass rate (149 / 149 passing tests).
+   - No automated line or branch coverage tool was run. No unsupported line-coverage claims are made.
 
 ---
 
-## 11. Confirmation of Strict Scope Boundaries
+## 12. Confirmation of Strict Scope Boundaries
 
-- **Phase 8 Step 6 (AI Document Summarization & Understanding Engine) is fully completed and verified.**
-- **Step 7 (FIR Analysis) has NOT been started.**
-- **Steps 8–12 (Notice Analysis, Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
-- **No offence prediction, liability assessment, defence strategy, notice replies, or Qdrant vector indexing for uploaded documents have been executed in this step.**
+- **Phase 8 Step 7 (FIR Deep Analysis Engine) is fully completed and verified.**
+- **Step 8 (Legal Notice Deep Analysis) has NOT been started.**
+- **Steps 9–12 (Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
+- **No offence prediction, criminal liability assessment, defence strategy, bail probability prediction, conviction/acquittal prediction, or Qdrant vector indexing for uploaded documents have been executed in this step.**
 - All work strictly conforms to `AGENTS.md` and the frozen architecture.

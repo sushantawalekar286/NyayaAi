@@ -17,6 +17,10 @@ import {
   getDocumentSummary,
   getDocumentSummaryStatus,
   retryDocumentSummary,
+  analyzeFIR,
+  getFIRAnalysis,
+  getFIRAnalysisStatus,
+  retryFIRAnalysis,
 } from '../controllers/document.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
@@ -67,6 +71,18 @@ router.get('/:docId/summary/status', getDocumentSummaryStatus);
 
 // POST /api/v1/documents/:docId/summary/retry - Retry failed or re-execute summarization
 router.post('/:docId/summary/retry', retryDocumentSummary);
+
+// POST /api/v1/documents/:docId/fir-analysis - Deep analysis of FIRs & police complaints
+router.post('/:docId/fir-analysis', analyzeFIR);
+
+// GET /api/v1/documents/:docId/fir-analysis - Retrieve full persisted FIR analysis
+router.get('/:docId/fir-analysis', getFIRAnalysis);
+
+// GET /api/v1/documents/:docId/fir-analysis/status - Retrieve FIR analysis status & coverage
+router.get('/:docId/fir-analysis/status', getFIRAnalysisStatus);
+
+// POST /api/v1/documents/:docId/fir-analysis/retry - Retry failed or re-execute FIR analysis
+router.post('/:docId/fir-analysis/retry', retryFIRAnalysis);
 
 // GET /api/v1/documents/:docId/download - Download raw file binary from private storage
 router.get('/:docId/download', downloadDocument);

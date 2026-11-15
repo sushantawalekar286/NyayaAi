@@ -7,7 +7,7 @@ import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
-import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent } from '../services/ai.service.js';
+import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent, analyzeFIRContent } from '../services/ai.service.js';
 
 /**
  * POST /api/v1/documents/upload
@@ -739,6 +739,11 @@ export const deleteDocument = async (req, res) => {
         await storageService.deleteFile({ storageKey: `${doc.storageKey}.summary.json` });
       } catch {
         // Summary file may not exist
+      }
+      try {
+        await storageService.deleteFile({ storageKey: `${doc.storageKey}.fir-analysis.json` });
+      } catch {
+        // FIR analysis file may not exist
       }
     }
 
@@ -1804,6 +1809,445 @@ export const retryDocumentSummary = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to retry summary: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/fir-analysis
+ * Performs deep, structured, source-grounded analysis of First Information Reports
+ * (Phase 8 Step 7)
+ */
+export const analyzeFIR = async (req, res) => {
+  let doc = null;
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to analyze this FIR document' },
+      });
+    }
+
+    // 1. Precondition: extraction artifact must exist
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    let extractionData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: extractionKey });
+      extractionData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // Extraction file not found
+    }
+
+    if (!extractionData) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_NOT_EXTRACTED',
+          message: 'Document must be processed and text extracted before FIR analysis',
+        },
+      });
+    }
+
+    // 2. Precondition: Scanned PDF without OCR
+    if (doc.isScanned && doc.ocrStatus !== 'COMPLETED') {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'SCANNED_DOCUMENT_REQUIRES_OCR',
+          message: 'Document is scanned and requires OCR transcription before FIR deep analysis can be performed',
+        },
+      });
+    }
+
+    // Read optional Step 5 intelligence artifact if available
+    const intelligenceKey = `${doc.storageKey}.intelligence.json`;
+    let intelligenceData = null;
+    try {
+      const intelBuffer = await storageService.readFile({ storageKey: intelligenceKey });
+      intelligenceData = JSON.parse(intelBuffer.toString('utf-8'));
+    } catch {
+      // Step 5 may not have been run yet
+    }
+
+    // 3. Precondition: Category eligibility check
+    const docType = (intelligenceData?.classification?.documentType || doc.documentIntelligence?.documentType || doc.documentCategory || '').toUpperCase();
+    const docCategory = (intelligenceData?.classification?.documentCategory || doc.documentIntelligence?.documentCategory || '').toUpperCase();
+    const subcat = (intelligenceData?.classification?.subcategory || doc.documentIntelligence?.subcategory || '').toUpperCase();
+
+    const fullExtractedText = (extractionData.paragraphs || []).map((p) => (typeof p === 'string' ? p : p.text || '')).join(' ');
+    const isFIRTextCandidate =
+      /first\s+information\s+report|fir\s*(?:no\.?|number)|u\/s\s*154|section\s+154\s+cr\.?p\.?c|police\s+station|complainant|accused/i.test(fullExtractedText);
+
+    const incompatibleCategories = new Set([
+      'CONTRACT',
+      'AGREEMENT',
+      'LEASE',
+      'LEASE_AGREEMENT',
+      'EMPLOYMENT_CONTRACT',
+      'STATUTE',
+      'JUDGMENT',
+      'ORDER',
+      'AFFIDAVIT',
+      'LEGAL_NOTICE',
+      'POWER_OF_ATTORNEY',
+      'WILL',
+    ]);
+
+    if ((incompatibleCategories.has(docType) || incompatibleCategories.has(docCategory) || incompatibleCategories.has(subcat)) && !isFIRTextCandidate) {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_TYPE_NOT_SUPPORTED',
+          message: 'Document type is not supported for FIR deep analysis. Only FIRs and Police Complaints are eligible.',
+        },
+      });
+    }
+
+    // 4. Precondition: Concurrency guard
+    if (doc.firAnalysis && doc.firAnalysis.status === 'processing') {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'FIR_ANALYSIS_ALREADY_IN_PROGRESS',
+          message: 'FIR deep analysis is already currently in progress',
+        },
+      });
+    }
+
+    // Set status to processing
+    if (!doc.firAnalysis) {
+      doc.firAnalysis = {};
+    }
+    doc.firAnalysis.status = 'processing';
+    doc.firAnalysis.generatedAt = new Date();
+    await doc.save();
+
+    const classification = intelligenceData?.classification || {
+      documentType: doc.documentIntelligence?.documentType || (doc.documentCategory !== 'OTHER' ? doc.documentCategory : null) || 'FIR',
+      documentCategory: doc.documentIntelligence?.documentCategory || (doc.documentCategory !== 'OTHER' ? doc.documentCategory : null) || 'CRIMINAL',
+    };
+    const commonMetadata = intelligenceData?.commonMetadata || {};
+    const categoryMetadata = intelligenceData?.categoryMetadata || {};
+    const legalReferences = intelligenceData?.legalReferences || [];
+
+    // Invoke Python AI FIR analysis service
+    const analysisResponse = await analyzeFIRContent({
+      documentId: doc._id.toString(),
+      fileName: doc.fileName,
+      format: extractionData.format || 'PDF',
+      pages: extractionData.pages || [],
+      paragraphs: extractionData.paragraphs || [],
+      segments: extractionData.segments || [],
+      tables: extractionData.tables || [],
+      classification,
+      commonMetadata,
+      categoryMetadata,
+      legalReferences,
+      options: req.body?.options || {},
+    });
+
+    const firData = analysisResponse.analysis;
+
+    // Enforce rule: incomplete coverage must never be reported as completed
+    const coveragePct = firData.coverage?.coveragePercentage ?? 100;
+    const processedPages = firData.coverage?.processedPages ?? doc.pageCount ?? 1;
+    const totalPages = firData.coverage?.totalPages ?? doc.pageCount ?? 1;
+    const processedSegments = firData.coverage?.processedSegments ?? 0;
+    const totalSegments = firData.coverage?.totalSegments ?? 0;
+
+    let finalStatus = 'completed';
+    const rawStatus = (firData.status || '').toLowerCase();
+    if (
+      rawStatus === 'partial' ||
+      coveragePct < 100 ||
+      processedPages < totalPages ||
+      (totalSegments > 0 && processedSegments < totalSegments)
+    ) {
+      finalStatus = 'partial';
+    } else if (rawStatus === 'failed') {
+      finalStatus = 'failed';
+    }
+
+    // Standardize status on firData object
+    firData.status = finalStatus;
+
+    // Persist full FIR analysis artifact in private object storage
+    const firKey = `${doc.storageKey}.fir-analysis.json`;
+    await storageService.saveFile({
+      storageKey: firKey,
+      buffer: Buffer.from(JSON.stringify(firData)),
+    });
+
+    // Update Document model
+    doc.firAnalysis = {
+      status: finalStatus,
+      analysisVersion: (doc.firAnalysis.analysisVersion || 1),
+      generationMode: firData.generationMode || (firData.isLiveGenerated ? 'GEMINI' : 'DETERMINISTIC_FALLBACK'),
+      model: firData.modelUsed || null,
+      fallbackReason: firData.fallbackReason || null,
+      isLiveGenerated: Boolean(firData.isLiveGenerated),
+      geminiSuccess: Boolean(firData.geminiSuccess),
+      generatedAt: doc.firAnalysis.generatedAt || new Date(),
+      completedAt: new Date(),
+      processedPageCount: processedPages,
+      totalPageCount: totalPages,
+      processedSegmentCount: processedSegments,
+      totalSegmentCount: totalSegments,
+      coveragePercentage: coveragePct,
+      errorCode: null,
+      lastError: null,
+      hasArtifact: true,
+    };
+
+    if (doc.status === 'processing' || doc.status === 'uploaded') {
+      doc.status = 'analyzed';
+    }
+
+    await doc.save();
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'DOCUMENT_FIR_ANALYSIS',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: {
+        fileName: doc.fileName,
+        model: doc.firAnalysis.model,
+        generationMode: doc.firAnalysis.generationMode,
+        coveragePercentage: doc.firAnalysis.coveragePercentage,
+        status: doc.firAnalysis.status,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        firAnalysis: firData,
+        firAnalysisStatus: doc.firAnalysis,
+      },
+      message: 'FIR deep analysis completed successfully',
+    });
+  } catch (error) {
+    console.error('[FIR Deep Analysis Error]:', error);
+
+    if (doc) {
+      try {
+        doc.firAnalysis.status = 'failed';
+        doc.firAnalysis.errorCode = error.code || 'FIR_ANALYSIS_ERROR';
+        doc.firAnalysis.lastError = error.message;
+        await doc.save();
+      } catch (saveErr) {
+        console.error('[Document FIR Status Save Error]:', saveErr);
+      }
+    }
+
+    const statusCode = error.statusCode || 500;
+    const isDocTypeNotSupported =
+      error.message?.includes('DOCUMENT_TYPE_NOT_SUPPORTED') ||
+      error.data?.detail?.includes('DOCUMENT_TYPE_NOT_SUPPORTED');
+
+    if (isDocTypeNotSupported) {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_TYPE_NOT_SUPPORTED',
+          message: 'Document type is not supported for FIR deep analysis. Only FIRs and Police Complaints are eligible.',
+        },
+      });
+    }
+
+    return res.status(statusCode).json({
+      success: false,
+      error: { code: error.code || 'SERVER_ERROR', message: 'Failed to perform FIR analysis: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/fir-analysis
+ * Retrieves full persisted FIR analysis artifact from private object storage
+ * (Phase 8 Step 7)
+ */
+export const getFIRAnalysis = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this FIR analysis' },
+      });
+    }
+
+    const firKey = `${doc.storageKey}.fir-analysis.json`;
+    let firData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: firKey });
+      firData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // FIR analysis artifact not found in private storage
+    }
+
+    if (!firData) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'FIR_ANALYSIS_NOT_FOUND',
+          message: 'FIR analysis has not been performed yet or artifact is missing',
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        fileName: doc.fileName,
+        firAnalysis: firData,
+        firAnalysisStatus: doc.firAnalysis,
+      },
+      message: 'FIR analysis retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve FIR analysis: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/fir-analysis/status
+ * Retrieves lightweight FIR analysis status and coverage metrics
+ * (Phase 8 Step 7)
+ */
+export const getFIRAnalysisStatus = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this FIR analysis status' },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        firAnalysisStatus: doc.firAnalysis || { status: 'pending' },
+      },
+      message: 'FIR analysis status retrieved',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve FIR analysis status: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/fir-analysis/retry
+ * Retries failed or re-executes FIR analysis, incrementing analysisVersion
+ * (Phase 8 Step 7)
+ */
+export const retryFIRAnalysis = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to retry FIR analysis' },
+      });
+    }
+
+    // Reset status and increment version
+    if (!doc.firAnalysis) {
+      doc.firAnalysis = {};
+    }
+    doc.firAnalysis.status = 'pending';
+    doc.firAnalysis.analysisVersion = (doc.firAnalysis.analysisVersion || 1) + 1;
+    doc.firAnalysis.errorCode = null;
+    doc.firAnalysis.lastError = null;
+    await doc.save();
+
+    // Delegate directly to analyzeFIR
+    return await analyzeFIR(req, res);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retry FIR analysis: ' + error.message },
     });
   }
 };

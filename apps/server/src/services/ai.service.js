@@ -534,3 +534,81 @@ export const summarizeDocumentContent = async ({
     throw err;
   }
 };
+
+/**
+ * Invokes the internal Python AI service to perform deep FIR and police complaint analysis.
+ * (Phase 8 Step 7)
+ */
+export const analyzeFIRContent = async ({
+  documentId,
+  fileName,
+  format,
+  pages = [],
+  paragraphs = [],
+  segments = [],
+  tables = [],
+  classification = {},
+  commonMetadata = {},
+  categoryMetadata = {},
+  legalReferences = [],
+  options = {},
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    documentId: String(documentId),
+    fileName: String(fileName),
+    format: String(format),
+    pages,
+    paragraphs,
+    segments,
+    tables,
+    classification,
+    commonMetadata,
+    categoryMetadata,
+    legalReferences,
+    options,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/fir-analysis`,
+      payload,
+      {
+        headers,
+        timeout: 60000,
+        proxy: false,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'FIR deep analysis error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Intelligence FIR analysis service is temporarily unreachable.'
+        : `AI FIR analysis service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
