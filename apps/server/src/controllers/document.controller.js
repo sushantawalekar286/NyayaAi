@@ -5,6 +5,7 @@ import CaseMember from '../models/CaseMember.js';
 import EvidenceItem from '../models/EvidenceItem.js';
 import TimelineEvent from '../models/TimelineEvent.js';
 import DocumentComparison from '../models/DocumentComparison.js';
+import DocumentChatSession from '../models/DocumentChatSession.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
@@ -773,6 +774,16 @@ export const deleteDocument = async (req, res) => {
       await DocumentComparison.updateMany(
         { documentIds: doc._id, status: 'completed' },
         { status: 'partial', lastError: 'One or more source documents were deleted' }
+      );
+    } catch {
+      // Non-blocking
+    }
+
+    // Unlink deleted document from chat sessions
+    try {
+      await DocumentChatSession.updateMany(
+        { documentIds: doc._id },
+        { $pull: { documentIds: doc._id } }
       );
     } catch {
       // Non-blocking

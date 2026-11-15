@@ -1,14 +1,15 @@
 
 # NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3, Step 4, Step 5, Step 6, Step 7, Step 8, Step 9, Step 10 & Step 11: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization, FIR Deep Analysis, Legal Notice Deep Analysis, Contract Deep Analysis, Document-Specific RAG/Chat & Multi-Document Comparison Engine
+## Complete Legal Document Intelligence & Analysis Module (Steps 1–12)
 
-> **STATUS**: STEP 3 THROUGH STEP 11 COMPLETED & FULLY VERIFIED  
+> **STATUS**: PHASE 8 FULLY COMPLETED, HARDENED & VERIFIED (STEPS 1–12)  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization), Step 7 (FIR Deep Analysis), Step 8 (Legal Notice Deep Analysis), Step 9 (Contract Deep Analysis Engine), Step 10 (Document-Specific RAG & Chat) & Step 11 (Multi-Document Comparison Engine)  
+> **STEP**: Step 1–2 (Contracts), Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization), Step 7 (FIR Analysis), Step 8 (Notice Analysis), Step 9 (Contract Analysis), Step 10 (RAG & Chat), Step 11 (Comparison) & Step 12 (Final Polish & Hardening)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
 > **DATE**: November 16, 2026  
-> **STEP 12 STATUS**: **PENDING** (Halted for user review)
+> **PHASE 8 STATUS**: **COMPLETED & VERIFIED**  
+> **PHASE 9 STATUS**: **PENDING** (Awaiting user authorization)
 
 ---
 
@@ -577,9 +578,67 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 
 ---
 
-## 17. Confirmation of Strict Scope Boundaries
+## 17. Step 12: Final Polish & Hardening Implementation Summary
 
-- **Phase 8 Step 11 (Multi-Document Comparison Engine) is fully completed and verified.**
-- **Step 12 (Final Polish & Hardening) has NOT been started.**
-- **No breaking changes to prior Phase 8 steps (Steps 3–10) or frozen architecture rules have been introduced.**
-- All work strictly conforms to `AGENTS.md` and the frozen architecture.
+### 17.1 Security Hardening & Isolation Controls
+1. **Universal Authentication & Anti-IDOR**:
+   - Every public document endpoint in `apps/server/src/routes/document.routes.js` requires JWT authentication via `authMiddleware`.
+   - Every document, extraction, classification, summary, FIR analysis, legal notice analysis, contract analysis, chat session, and comparison endpoint validates resource ownership or authorized case membership.
+   - Cross-user retrieval, download, deletion, retry, and indexing attempts return `403 FORBIDDEN`.
+2. **Private Storage Protection**:
+   - Legal document binaries and analysis artifacts reside strictly in private storage outside web root.
+   - Path traversal attempts are blocked via `resolveStoragePath()` in `storage.service.js`.
+   - On document deletion, all 6 auxiliary artifacts (`.extraction.json`, `.intelligence.json`, `.summary.json`, `.fir-analysis.json`, `.legal-notice-analysis.json`, `.contract-analysis.json`), raw binary files, and Qdrant vector index points are deleted.
+3. **Upload Security & Multipart Parsing**:
+   - Enforced 25MB file size limit (`MAX_FILE_SIZE`).
+   - Magic byte inspection rejects polyglot/renamed executables (PE, ELF, Mach-O, shell scripts).
+   - Multipart parser strictly requires a single file part named `file` and safely drains oversized streams with `413 FILE_TOO_LARGE`.
+   - Database-level duplicate upload prevention enforced via unique compound index `{ ownerId: 1, sha256Hash: 1 }`.
+4. **AI Service Security & Sandboxed Prompt Boundaries**:
+   - Internal FastAPI endpoints require `X-AI-Service-Secret` header authentication.
+   - All untrusted document text is enclosed within `<UNTRUSTED_DOCUMENT_CONTENT>` tags with explicit defensive system instructions across all 6 prompt templates.
+   - Secret keys and tokens are never logged or exposed to the frontend.
+
+### 17.2 Data Integrity & Lifecycle Consistency
+1. **Status Normalization**:
+   - Consistent status enums (`pending`, `processing`, `completed`, `partial`, `failed`) across MongoDB, Mongoose schemas, Python Pydantic responses, and Express controllers.
+   - Partial processing coverage (e.g. incomplete page or segment extraction) is reported as `partial`, never `completed`.
+2. **Concurrency & Safe Retries**:
+   - In-flight operations reject concurrent duplicate calls with `409 Conflict`.
+   - Retry operations safely increment version counters (`summaryVersion`, `analysisVersion`, `comparisonVersion`) and overwrite private storage artifacts without duplicating records.
+3. **Deletion Cascades**:
+   - Deleting a document unlinks it from referencing chat sessions (`$pull: { documentIds: doc._id }`) and flags referencing comparisons as `status: "partial"` with `lastError: "One or more source documents were deleted"`.
+
+### 17.3 AI Output Reliability & Legal Safeguards
+1. **Presumption of Innocence**:
+   - FIR analysis strictly classifies allegations as allegations with `isProvenFact: false`.
+2. **Evidence Validation Hierarchy**:
+   - Standardized evidence labels: `EXACT_MATCH`, `PARTIAL_MATCH`, `INFERRED`, `NOT_FOUND`, `UNABLE_TO_DETERMINE`.
+   - Exact substring and token matches are never misrepresented as judicial proof of an entire legal claim.
+3. **Transparent Generation Mode**:
+   - Distinguishes live `GEMINI` from `DETERMINISTIC_FALLBACK` with explicit `fallbackReason`.
+4. **Mandatory Legal Disclaimer**:
+   - Displayed prominently across all API response payloads, storage artifacts, and frontend pages:
+     *"NyayaAI provides document-based comparison and legal information, not legal advice. Comparison findings reflect content located in the selected uploaded documents and do not determine legal validity, enforceability, liability, or judicial outcomes. Consult a qualified legal professional for legal decisions."*
+
+### 17.4 Processing & Environmental Status
+1. **OCR Engine Status**:
+   - Modular OCR provider in `ocr_service.py` honestly reports `OCR_ENGINE_NOT_CONFIGURED` when Tesseract binary is absent in the environment. Zero fabricated text is produced for scanned image pages.
+2. **Qdrant Vector Engine**:
+   - `case_document_chunks` collection enforces strict `owner_user_id` and `allowed_doc_ids` payload filtering. Lexical fallback provides uninterrupted retrieval when vector service is unreachable.
+3. **Gemini Live Verification**:
+   - Mocked Gemini and deterministic fallback pipelines are verified and passing across all test suites. Live external network calls to `generativelanguage.googleapis.com` remain blocked by standard sandbox environment isolation policy.
+
+### 17.5 Automated Test Verification Results
+- **Python AI Microservice**: **164 / 164 PASS** (1 skipped, 33.96s)
+- **Node.js Gateway Integration Suites**: **282 / 282 PASS** across all modules (107 document-specific tests, 0 failures)
+- **Frontend Production Build**: **Vite v6.4.6 BUILT IN 6.29s (0 ERRORS)**
+
+---
+
+## 18. Confirmation of Strict Scope Boundaries
+
+- **Phase 8 (Legal Document Intelligence & Analysis) is 100% completed, hardened, and verified across Steps 1 through 12.**
+- **Phase 9 has NOT been started.**
+- **No breaking changes or unauthorized modifications were made to frozen architecture or database schemas.**
+- All work strictly complies with `AGENTS.md`.

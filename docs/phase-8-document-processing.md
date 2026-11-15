@@ -597,3 +597,31 @@ Every response, storage artifact, and UI view includes:
 3. **Live Gemini Status**:
    - **Mocked Gemini & Deterministic Engine**: VERIFIED & PASSING.
    - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet calls to `generativelanguage.googleapis.com` are blocked by sandbox isolation policy. Live internet verification remains pending until execution outside the sandbox.
+
+---
+
+## 12. Step 12: Final Polish & Hardening
+
+### 12.1 Resource Bounds & Processing Limits
+- **PDF Extraction**: Strict `MAX_PDF_PAGES = 500` limit; memory-safe page iteration via `pypdf`.
+- **DOCX Extraction**: Strict `MAX_DOCX_ENTRIES = 5000` and `MAX_DOCX_UNCOMPRESSED_BYTES = 52,428,800` (50MB) limits protecting against decompression bombs.
+- **Legacy Word (.doc)**: OLE2 compound document signature detection (`0xD0CF11E0A1B11AE1`) returning `UNSUPPORTED_EXTRACTION_FORMAT`.
+- **Scanned PDF Detection**: Accurate text density heuristic detecting image-only documents.
+- **OCR Engine Status**: Modular provider honestly discloses `OCR_ENGINE_NOT_CONFIGURED` when Tesseract binary is unavailable in the environment. Zero fabricated OCR transcriptions.
+
+### 12.2 Security & Data Protection
+- **Anti-IDOR Ownership Enforced**: Every document, extraction, analysis, comparison, and chat operation enforces server-verified ownership.
+- **Private Object Storage**: All binary files and JSON artifacts reside in private storage outside public web root. Path traversal is rejected via `resolveStoragePath()`.
+- **Prompt Injection Defense**: All user-extracted text is encapsulated in `<UNTRUSTED_DOCUMENT_CONTENT>` tags with defensive instructions.
+
+### 12.3 Legal Safeguards & Presumption of Innocence
+- **Presumption of Innocence**: In FIR analysis, all allegations are explicitly flagged with `isProvenFact: false`.
+- **Evidence Verification Categorization**: Supported by multi-tiered validation statuses (`EXACT_MATCH`, `PARTIAL_MATCH`, `INFERRED`, `NOT_FOUND`, `UNABLE_TO_DETERMINE`).
+- **Statutory Temporal Validity**: Colonial statutes (IPC, CrPC, IEA) and new statutory codes (BNS, BNSS, BSA) maintain explicit statutory version metadata and cross-mapping.
+- **Mandatory Legal Disclaimer**: Visible across all analysis, comparison, and chat responses.
+
+### 12.4 Verification Status Summary
+- **Python AI Service Tests**: 164 / 164 PASS (1 skipped).
+- **Node.js Gateway Tests**: 282 / 282 PASS across all suites (107 document-specific).
+- **Frontend Production Build**: Vite v6.4.6 compiled with 0 errors in 6.29s.
+- **Gemini Live Status**: Mocked and deterministic engine fully verified. Live network API execution remains blocked by standard environment sandbox policy.

@@ -890,8 +890,15 @@ COMPARISON TYPE: {request.comparisonType.value}
         clean_excerpt = excerpt.strip()[:200]
         full_text = self._get_full_text(doc)
 
-        # Validate excerpt presence
-        is_valid = clean_excerpt[:30].lower() in full_text.lower() if clean_excerpt else False
+        # Precise multi-tiered validation status
+        if not clean_excerpt:
+            status = "UNABLE_TO_DETERMINE"
+        elif clean_excerpt.lower() in full_text.lower():
+            status = "EXACT_MATCH"
+        elif clean_excerpt[:30].lower() in full_text.lower():
+            status = "PARTIAL_MATCH"
+        else:
+            status = "NOT_FOUND"
 
         return SourceEvidenceRef(
             documentId=str(doc.documentId),
@@ -899,7 +906,7 @@ COMPARISON TYPE: {request.comparisonType.value}
             pageNumber=page_num if page_num > 0 else 1,
             clauseNumber=clause_num,
             verbatimExcerpt=clean_excerpt,
-            validationStatus="VERIFIED" if is_valid else "UNVERIFIED",
+            validationStatus=status,
         )
 
 

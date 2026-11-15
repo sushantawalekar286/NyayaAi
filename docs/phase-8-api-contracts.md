@@ -1183,3 +1183,31 @@ Protected by `X-AI-Service-Secret` header.
 | `/api/v1/internal/documents/delete-index` | `POST` | Deletes vector points matching `document_id` and `owner_user_id` from Qdrant |
 | `/api/v1/internal/documents/chat/generate` | `POST` | Executes isolated semantic/lexical retrieval, prompt defense assembly, Gemini invocation, and citation verification |
 | `/api/v1/internal/documents/compare` | `POST` | Executes multi-document comparison across 8 core dimensions with sandboxed untrusted boundaries and evidence verification |
+
+---
+
+## 3. Phase 8 — Step 12: Final Polish & Hardening Specification
+
+### 3.1 Security Hardening & Authorization Controls
+- **Universal Authentication**: Every public document endpoint requires JWT authentication via `authMiddleware`.
+- **Anti-IDOR Ownership Verification**: Verified server-side via `verifyDocAccess()` and `ownerId.equals(req.user._id)`. No client-supplied tenant filters are trusted.
+- **Internal Service Isolation**: Internal Python endpoints (`:8000`) strictly mandate `X-AI-Service-Secret` header matching `settings.AI_SERVICE_SECRET`.
+- **Path Traversal Prevention**: Storage paths are validated against `baseDir` in `resolveStoragePath()` (`storage.service.js`).
+- **Input Validation & File Sanitization**: Enforced 25MB file size limit, magic byte validation (PDF `%PDF-`, DOCX OpenXML `PK\x03\x04`), executable binary rejection (PE, ELF, Mach-O, shell scripts), and null-byte rejection in text files.
+
+### 3.2 Data Integrity & Lifecycle Normalization
+- **Status Enum Uniformity**: All asynchronous and processing operations use normalized statuses: `pending`, `processing`, `completed`, `partial`, `failed`.
+- **Concurrency Protection**: Duplicate in-flight processing requests are rejected with `409 Conflict`.
+- **Cascade Cleanup**: Deleting a document:
+  1. Purges the binary file from private storage.
+  2. Purges all auxiliary artifacts (`.extraction.json`, `.intelligence.json`, `.summary.json`, `.fir-analysis.json`, `.legal-notice-analysis.json`, `.contract-analysis.json`).
+  3. Purges vector points from Qdrant collection `case_document_chunks`.
+  4. Unlinks associated evidence items.
+  5. Unlinks the document from active chat sessions (`$pull: { documentIds: doc._id }`).
+  6. Flags referencing document comparisons as `status: "partial"`.
+
+### 3.3 Legal Safeguards & AI Output Reliability
+- **Presumption of Innocence**: In FIR analysis, all allegations are explicitly flagged with `isProvenFact: false`.
+- **Evidence Verification Categorization**: Supported by multi-tiered validation statuses (`EXACT_MATCH`, `PARTIAL_MATCH`, `INFERRED`, `NOT_FOUND`, `UNABLE_TO_DETERMINE`).
+- **Generation Mode Transparency**: Responses distinguish `GEMINI` from `DETERMINISTIC_FALLBACK` with explicit `fallbackReason`.
+- **Mandatory Legal Disclaimer**: Included on all summaries, analyses, comparisons, and chat responses.

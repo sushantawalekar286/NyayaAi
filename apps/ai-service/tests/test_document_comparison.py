@@ -260,7 +260,7 @@ class TestDocumentComparisonEngine(unittest.TestCase):
                 self.assertIsNotNone(ref.documentId)
                 self.assertIsNotNone(ref.fileName)
                 self.assertGreaterEqual(ref.pageNumber, 1)
-                self.assertIn(ref.validationStatus, ["VERIFIED", "UNVERIFIED"])
+                self.assertIn(ref.validationStatus, ["EXACT_MATCH", "PARTIAL_MATCH", "INFERRED", "NOT_FOUND", "UNABLE_TO_DETERMINE", "VERIFIED", "UNVERIFIED"])
 
     def test_prompt_injection_boundary_defense(self):
         """Validates that untrusted document text with prompt overrides is safely sandboxed."""
