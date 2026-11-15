@@ -89,6 +89,18 @@ export const deleteFile = async ({ storageKey }) => {
   try {
     const filePath = resolveStoragePath(storageKey);
     await fs.promises.unlink(filePath);
+
+    // Clean up parent document directory if left empty
+    const parentDir = path.dirname(filePath);
+    try {
+      const remainingFiles = await fs.promises.readdir(parentDir);
+      if (remainingFiles.length === 0) {
+        await fs.promises.rmdir(parentDir);
+      }
+    } catch {
+      // Ignore if directory contains other files or already removed
+    }
+
     return true;
   } catch (err) {
     if (err.code === 'ENOENT') {

@@ -50,6 +50,15 @@ To avoid unstable external C dependencies:
 - Normalizes newline characters (`\r\n` -> `\n`).
 - Splits by blank lines (`\n\n+`) into structured paragraphs.
 
+### 1.6 Legacy DOC Files (.doc) Limitation
+- The extraction engine strictly processes modern `.docx` (via OpenXML ZIP packaging), `.pdf`, and `.txt`.
+- Binary `.doc` files (OLE2 compound documents) cannot be read by `zipfile` or OpenXML XML parsers.
+- In accordance with Scope D: The extraction service will not attempt to pass `.doc` files to the OpenXML parser, nor will it introduce external C-based binary extractors (`antiword`/`catdoc`).
+- When extraction is requested on a `.doc` file:
+  - The document processing status is set to `status: 'failed'`.
+  - `ocrStatus: 'UNSUPPORTED_EXTRACTION_FORMAT'`.
+  - `errorMessage: 'Legacy Microsoft Word (.doc) binary format does not support direct text extraction. Please convert this document to modern .docx or .pdf format for AI analysis.'`
+
 ---
 
 ## 2. Paragraph & Vector Segmentation

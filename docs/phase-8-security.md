@@ -68,7 +68,26 @@ The following security controls have been implemented and verified via automated
 | **Empty File Rejection** | `apps/server/src/utils/fileValidation.js` | Rejects 0-byte uploads with `EMPTY_FILE` | **PASS** |
 | **Configurable Size Boundary** | `apps/server/src/utils/fileValidation.js` | Rejects files > 25MB with `FILE_TOO_LARGE` | **PASS** |
 | **User Duplicate Detection** | `apps/server/src/controllers/document.controller.js` | Rejects duplicate hash for same user with 409 Conflict | **PASS** |
+| **Database-Level Unique Index** | `apps/server/src/models/Document.js` | Enforces unique compound index `{ ownerId: 1, sha256Hash: 1 }`, race-condition safe | **PASS** |
 | **Path Traversal Defense** | `apps/server/src/services/storage.service.js` | Guards `resolveStoragePath` against `..` escapes | **PASS** |
 | **Anti-IDOR Access Control** | `apps/server/src/controllers/document.controller.js` | Rejects cross-user metadata and binary downloads with 403 | **PASS** |
-| **Storage Rollback on DB Error** | `apps/server/src/controllers/document.controller.js` | Deletes stored file if MongoDB persistence fails | **PASS** |
-| **Storage Cleanup on Deletion** | `apps/server/src/controllers/document.controller.js` | Deletes binary from storage when document is deleted | **PASS** |
+| **Storage Rollback on DB Error** | `apps/server/src/controllers/document.controller.js` | Deletes stored file if MongoDB persistence fails (including duplicate key error) | **PASS** |
+| **Storage Cleanup on Deletion** | `apps/server/src/controllers/document.controller.js` | Deletes binary from storage and removes empty document folder | **PASS** |
+| **Safe Oversized Stream Handling** | `apps/server/src/middleware/upload.middleware.js` | Pauses stream, frees memory (`chunks.length = 0`), returns HTTP 413 without socket crash | **PASS** |
+| **Multipart Field Restrictions** | `apps/server/src/middleware/upload.middleware.js` | Enforces single file part named `'file'`, rejects multiple files or unexpected fieldnames | **PASS** |
+
+---
+
+## 5. Architectural Memory Limitation & Scope Boundaries
+
+1. **In-Memory Buffering Limitation**:
+   - The zero-dependency multipart parser in `upload.middleware.js` buffers incoming file bytes in V8 memory up to the 25MB ceiling before parsing.
+   - Immediate memory cleanup (`chunks.length = 0`) is executed upon stream completion, oversized limit trigger, or client disconnect (`req.on('close')`).
+   - *Limitation*: Heavy concurrency of large uploads (e.g., 20+ concurrent 25MB files) can elevate V8 heap memory.
+   - *Production Recommendation*: Replace in-memory buffering with disk-spooling streaming (e.g. `busboy` writing directly to `storage/tmp/`) once external package installation is unblocked.
+
+2. **Legacy Microsoft Word (.doc) Extraction Boundary**:
+   - `.doc` (OLE2 binary) files are permitted for secure upload and private storage.
+   - Step 4 text extraction and AI analysis strictly support `.pdf`, `.docx`, and `.txt`.
+   - When extraction is triggered on a legacy `.doc` file, the system will not attempt OpenXML parsing; it will mark the document as `UNSUPPORTED_EXTRACTION_FORMAT` and notify the user to upload modern `.docx` or `.pdf`.
+

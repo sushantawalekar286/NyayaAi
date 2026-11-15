@@ -107,20 +107,47 @@ Tests: 22 passed, 0 failed, 0 cancelled (duration: 6.35s)
 
 | Test Suite File | Tests Passed | Status |
 |---|:---:|:---:|
+| `apps/server/tests/document-security-audit.test.js` | 15 / 15 | **PASS** |
 | `apps/server/tests/document-upload.test.js` | 22 / 22 | **PASS** |
 | `apps/server/tests/cases.test.js` | 30 / 30 | **PASS** |
 | `apps/server/tests/judgment.test.js` | 20 / 20 | **PASS** |
 | `apps/server/tests/auth.test.js` | 32 / 32 | **PASS** |
 | `apps/server/tests/chat.test.js` | 10 / 10 | **PASS** |
 | `apps/server/tests/legal.test.js` | 13 / 13 | **PASS** |
-| **Total Backend Tests** | **127 / 127** | **100% PASS** |
+| **Total Backend Tests** | **142 / 142** | **100% PASS** |
 
 ### Python AI Microservice Tests:
 - Executed `apps\ai-service\tests`: **61 tests passed, 1 skipped** (outbound network restricted in sandbox). Zero regressions.
 
 ---
 
-## 7. Status of Phase 8 Features (Implemented vs Pending)
+## 7. Phase 8 Step 3.1 Security Corrections
+
+Following the focused security audit in `docs/phase-8-step-3-security-audit.md`, four authorized security corrections were implemented:
+
+1. **Database-Level Unique Index (`Document.js`)**:
+   - Compound index `{ ownerId: 1, sha256Hash: 1 }` updated to `{ unique: true }`.
+   - Verified in MongoDB driver.
+   - Controller handles MongoDB error `11000`, rolls back stored file, and returns HTTP `409 DUPLICATE_DOCUMENT`.
+   - Concurrent identical uploads safely handled: exactly 1 accepted (201), 1 rejected (409), leaving 0 orphan files.
+2. **Safe Oversized Stream Handling (`upload.middleware.js`)**:
+   - Replaced abrupt `req.destroy()` socket termination with `req.resume()` discarding data and returning HTTP `413 FILE_TOO_LARGE`.
+   - In-memory chunk array freed immediately (`chunks.length = 0`).
+3. **Multipart File-Field Restrictions (`upload.middleware.js`)**:
+   - Enforces single file part named `'file'`.
+   - Rejects unexpected field names (`400 INVALID_FILE_FIELD`).
+   - Rejects multiple file parts (`400 MULTIPLE_FILES_REJECTED`).
+   - Rejects missing file parts (`400 MISSING_FILE`).
+4. **Legacy .doc Clarification & Enum Support**:
+   - Preserves upload/storage for legacy `.doc` files.
+   - Added `UNSUPPORTED_EXTRACTION_FORMAT` to `ocrStatus` enum in `Document.js`.
+   - Established policy that Step 4 extraction will reject `.doc` without attempting OpenXML parsing.
+5. **Remaining Memory Limitation**:
+   - Parser continues to buffer up to 25MB in V8 memory before slicing. Future production plan documents transitioning to disk-spooling via `busboy` streaming to `storage/tmp/`.
+
+---
+
+## 8. Status of Phase 8 Features (Implemented vs Pending)
 
 | Feature | Step | Implementation Status |
 |---|:---:|:---:|

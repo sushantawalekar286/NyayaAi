@@ -89,7 +89,7 @@ const documentSchema = new mongoose.Schema(
     },
     ocrStatus: {
       type: String,
-      enum: ['NOT_REQUIRED', 'PENDING', 'COMPLETED', 'OCR_ENGINE_NOT_CONFIGURED', 'FAILED'],
+      enum: ['NOT_REQUIRED', 'PENDING', 'COMPLETED', 'OCR_ENGINE_NOT_CONFIGURED', 'UNSUPPORTED_EXTRACTION_FORMAT', 'FAILED'],
       default: 'NOT_REQUIRED',
     },
     processingProgress: {
@@ -129,7 +129,7 @@ const documentSchema = new mongoose.Schema(
 // Indexes defined in docs/database-schema.md
 documentSchema.index({ caseId: 1, status: 1 });
 documentSchema.index({ ownerId: 1, createdAt: -1 });
-documentSchema.index({ ownerId: 1, sha256Hash: 1 });
+documentSchema.index({ ownerId: 1, sha256Hash: 1 }, { unique: true });
 
 export { ALLOWED_MIME_TYPES, DOCUMENT_CATEGORIES, DOCUMENT_STATUSES };
 export const Document = mongoose.model('Document', documentSchema);

@@ -12,8 +12,42 @@
 All routes require standard JWT authentication (`Authorization: Bearer <token>`).
 
 ### 1.1 `POST /api/v1/documents/upload`
-Uploads a legal document file directly or registers pre-signed upload.
-- **Request**: Multipart Form Data (`file`), or JSON with metadata (`fileName`, `fileSizeBytes`, `mimeType`, `sha256Hash`, `caseId` [optional], `documentCategory` [optional]).
+Uploads a legal document file directly or via Base64 JSON.
+- **Request Formats**:
+  1. `multipart/form-data`:
+     - File part: **Must be named `file`** (exactly one file part permitted).
+     - Form fields: `documentCategory` (optional enum), `caseId` (optional MongoDB ObjectId).
+     - Restrictions:
+       - File part name must strictly be `file`. Unexpected file field names reject with `400 INVALID_FILE_FIELD`.
+       - Multiple file parts reject with `400 MULTIPLE_FILES_REJECTED`.
+       - Missing file part rejects with `400 MISSING_FILE`.
+  2. `application/json` (Base64 encoded):
+     - `fileName`: string (e.g. `"affidavit.pdf"`)
+     - `fileData` / `fileBase64`: Base64 string
+     - `mimeType`: string (`application/pdf`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document`, `application/msword`, `text/plain`)
+     - `documentCategory`: string (optional)
+     - `caseId`: string (optional)
+- **Size Boundary & Rejection**:
+  - Maximum upload size: **25 MB** (26,214,400 bytes).
+  - Oversized payloads return **`413 Payload Too Large`** with `{ success: false, error: { code: 'FILE_TOO_LARGE', message: '...' } }`.
+- **Duplicate Prevention & Database Index**:
+  - Guarded by server-enforced unique compound index `{ ownerId: 1, sha256Hash: 1 }`.
+  - Duplicate uploads by the same user (sequential or concurrent) return **`409 Conflict`** with:
+    ```json
+    {
+      "success": false,
+      "error": {
+        "code": "DUPLICATE_DOCUMENT",
+        "message": "A document with identical SHA-256 hash already exists in your workspace."
+      },
+      "data": {
+        "existingDocumentId": "6735a123f1a2b3c4d5e6f707"
+      }
+    }
+    ```
+- **Format Support Policy**:
+  - Storage: `.pdf`, `.docx`, `.doc`, `.txt`.
+  - Step 4 Text Extraction & AI Analysis: Strictly `.pdf`, `.docx`, and `.txt`. Legacy binary `.doc` files are stored securely for archiving, but return `UNSUPPORTED_EXTRACTION_FORMAT` when extraction is triggered.
 - **Response `201 Created`**:
 ```json
 {

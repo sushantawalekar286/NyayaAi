@@ -176,7 +176,30 @@ export const uploadDocument = async (req, res) => {
       });
     } catch (dbErr) {
       // Rollback file from storage if DB persistence fails
-      await storageService.deleteFile({ storageKey });
+      try {
+        await storageService.deleteFile({ storageKey });
+      } catch (cleanupErr) {
+        console.warn('[Storage Cleanup Failed]:', cleanupErr.message);
+      }
+
+      // Handle MongoDB duplicate key error (code 11000) from compound unique index { ownerId, sha256Hash }
+      const isDuplicateKeyError = dbErr.code === 11000 || (dbErr.name === 'MongoServerError' && dbErr.code === 11000);
+      if (isDuplicateKeyError) {
+        const conflictingDoc = await Document.findOne({
+          ownerId: userId,
+          sha256Hash: validation.sha256Hash,
+        });
+
+        return res.status(409).json({
+          success: false,
+          error: {
+            code: 'DUPLICATE_DOCUMENT',
+            message: `A document with identical SHA-256 hash already exists in your workspace${conflictingDoc ? ` (${conflictingDoc.fileName})` : ''}.`,
+          },
+          data: conflictingDoc ? { existingDocumentId: conflictingDoc._id } : {},
+        });
+      }
+
       throw dbErr;
     }
 
