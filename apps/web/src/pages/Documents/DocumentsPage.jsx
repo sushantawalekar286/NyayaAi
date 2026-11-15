@@ -531,6 +531,110 @@ export default function DocumentsPage() {
                   </div>
                 )}
 
+                {/* Contract Deep Analysis (Phase 8 Step 9) */}
+                {selectedDoc.contractAnalysis && (
+                  <div className="space-y-4 p-4 rounded-xl bg-indigo-50/40 border border-indigo-200/80">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs uppercase font-bold text-[#1e3a8a] tracking-wider flex items-center gap-1.5">
+                        <FileCheck className="w-4 h-4 text-[#1e3a8a]" />
+                        <span>Contract Deep Analysis</span>
+                      </h4>
+                      <Badge variant="gold" size="sm">Source Grounded</Badge>
+                    </div>
+
+                    {/* Contract Identification */}
+                    {selectedDoc.contractAnalysis.contractIdentification && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-white p-3 rounded-lg border border-slate-200">
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Title</span>
+                          <span className="font-semibold text-slate-700">{selectedDoc.contractAnalysis.contractIdentification.title || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Ref No</span>
+                          <span className="font-semibold text-slate-700">{selectedDoc.contractAnalysis.contractIdentification.referenceNumber || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Execution Date</span>
+                          <span className="font-semibold text-slate-700">{selectedDoc.contractAnalysis.contractIdentification.executionDate || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Effective Date</span>
+                          <span className="font-semibold text-emerald-700">{selectedDoc.contractAnalysis.contractIdentification.effectiveDate || 'N/A'}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Financial and Payment Terms */}
+                    {selectedDoc.contractAnalysis.financialAndPaymentTerms && selectedDoc.contractAnalysis.financialAndPaymentTerms.length > 0 && (
+                      <div className="space-y-2">
+                        <span className="text-[11px] font-bold uppercase text-slate-500 block">Financial & Payment Terms</span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {selectedDoc.contractAnalysis.financialAndPaymentTerms.map((f, idx) => (
+                            <div key={idx} className="p-3 bg-white rounded-lg border border-slate-200 text-xs space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-[#14243A]">{f.formattedAmount || `₹${f.amount?.toLocaleString('en-IN')}`}</span>
+                                <Badge variant="secondary" size="sm">{f.termType}</Badge>
+                              </div>
+                              {f.frequency && <p className="text-[11px] text-slate-500">Frequency: {f.frequency}</p>}
+                              <span className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">Presumption: Non-established debt</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Important Provisions Checklist */}
+                    {selectedDoc.contractAnalysis.importantProvisions && selectedDoc.contractAnalysis.importantProvisions.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-bold uppercase text-slate-500 block">Key Contractual Provisions Checklist</span>
+                        <div className="space-y-1.5">
+                          {selectedDoc.contractAnalysis.importantProvisions.map((p, idx) => (
+                            <div key={idx} className="p-2.5 bg-white rounded-lg border border-slate-200 text-xs flex items-start justify-between gap-2">
+                              <div>
+                                <span className="font-bold text-slate-800 block">{p.heading || p.provisionType}</span>
+                                <p className="text-slate-600 text-[11px] mt-0.5">{p.summary}</p>
+                              </div>
+                              <Badge
+                                variant={p.status === 'EXPLICITLY_FOUND' ? 'success' : p.status === 'NOT_LOCATED_IN_UPLOADED_DOCUMENT' ? 'default' : 'warning'}
+                                size="sm"
+                              >
+                                {p.status}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Neutral Review Flags */}
+                    {selectedDoc.contractAnalysis.reviewFlags && selectedDoc.contractAnalysis.reviewFlags.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-bold uppercase text-slate-500 block flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+                          <span>Neutral Review Observations</span>
+                        </span>
+                        <div className="space-y-1.5">
+                          {selectedDoc.contractAnalysis.reviewFlags.map((rf, idx) => (
+                            <div key={idx} className="p-2.5 bg-amber-50/60 rounded-lg border border-amber-200 text-amber-900 text-xs">
+                              <span className="font-semibold block">{rf.flagType}</span>
+                              <p className="text-[11px] mt-0.5">{rf.observation}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Mandatory Contract Disclaimer */}
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2.5 leading-relaxed">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold block mb-1">Mandatory Contract Disclaimer</span>
+                        <p>{selectedDoc.contractAnalysis.disclaimer || 'NyayaAI provides document-based legal information and analysis, not a legal opinion or advice. Contractual terms, obligations, and review observations reflect statements found in the uploaded text and are not judicial determinations of enforceability, validity, or liability. Absence of a provision from the uploaded file does not establish that the executed agreement lacks that provision. Consult a qualified legal professional for legal advice, drafting, and contract execution.'}</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Risk Observations & Asymmetry Alerts */}
                 {selectedDoc.riskObservations && (
                   <div>

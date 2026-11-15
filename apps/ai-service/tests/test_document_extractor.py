@@ -309,6 +309,7 @@ class TestDocumentProcessingRoutes(unittest.TestCase):
         from app.main import app
         from app.core.config import settings
 
+        self.orig_secret = settings.AI_SERVICE_SECRET
         self.client = TestClient(app)
         self.secret = "test-doc-secret-xyz"
         settings.AI_SERVICE_SECRET = self.secret
@@ -316,7 +317,7 @@ class TestDocumentProcessingRoutes(unittest.TestCase):
 
     def tearDown(self):
         from app.core.config import settings
-        settings.AI_SERVICE_SECRET = None
+        settings.AI_SERVICE_SECRET = self.orig_secret
 
     def test_ocr_status_unauthorized(self):
         res = self.client.get(

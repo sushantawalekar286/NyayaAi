@@ -71,6 +71,27 @@ export const documentService = {
     const res = await api.get(`/documents/${docId}/fir-analysis/status`);
     return res.data;
   },
+
+  // Contract Deep Analysis (Phase 8 Step 9)
+  analyzeContract: async (docId, payload = {}) => {
+    const res = await api.post(`/documents/${docId}/contract-analysis`, payload);
+    return res.data;
+  },
+
+  getContractAnalysis: async (docId) => {
+    const res = await api.get(`/documents/${docId}/contract-analysis`);
+    return res.data;
+  },
+
+  getContractAnalysisStatus: async (docId) => {
+    const res = await api.get(`/documents/${docId}/contract-analysis/status`);
+    return res.data;
+  },
+
+  retryContractAnalysis: async (docId, payload = {}) => {
+    const res = await api.post(`/documents/${docId}/contract-analysis/retry`, payload);
+    return res.data;
+  },
 };
 
 export default documentService;

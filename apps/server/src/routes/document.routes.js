@@ -25,6 +25,10 @@ import {
   getLegalNoticeAnalysis,
   getLegalNoticeAnalysisStatus,
   retryLegalNoticeAnalysis,
+  analyzeContract,
+  getContractAnalysis,
+  getContractAnalysisStatus,
+  retryContractAnalysis,
 } from '../controllers/document.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
@@ -99,6 +103,18 @@ router.get('/:docId/legal-notice-analysis/status', getLegalNoticeAnalysisStatus)
 
 // POST /api/v1/documents/:docId/legal-notice-analysis/retry - Retry failed or re-execute legal notice analysis
 router.post('/:docId/legal-notice-analysis/retry', retryLegalNoticeAnalysis);
+
+// POST /api/v1/documents/:docId/contract-analysis - Deep analysis of contracts & agreements
+router.post('/:docId/contract-analysis', analyzeContract);
+
+// GET /api/v1/documents/:docId/contract-analysis - Retrieve full persisted contract analysis
+router.get('/:docId/contract-analysis', getContractAnalysis);
+
+// GET /api/v1/documents/:docId/contract-analysis/status - Retrieve contract analysis status & coverage
+router.get('/:docId/contract-analysis/status', getContractAnalysisStatus);
+
+// POST /api/v1/documents/:docId/contract-analysis/retry - Retry failed or re-execute contract analysis
+router.post('/:docId/contract-analysis/retry', retryContractAnalysis);
 
 // GET /api/v1/documents/:docId/download - Download raw file binary from private storage
 router.get('/:docId/download', downloadDocument);

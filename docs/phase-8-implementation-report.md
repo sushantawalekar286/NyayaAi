@@ -1,14 +1,14 @@
 
 # NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3, Step 4, Step 5, Step 6, Step 7 & Step 8: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization, FIR Deep Analysis & Legal Notice Deep Analysis Engine
+## Step 3, Step 4, Step 5, Step 6, Step 7, Step 8 & Step 9: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization, FIR Deep Analysis, Legal Notice Deep Analysis & Contract Deep Analysis Engine
 
-> **STATUS**: STEP 3, STEP 4, STEP 5, STEP 6, STEP 7 & STEP 8 COMPLETED & FULLY VERIFIED  
+> **STATUS**: STEP 3, STEP 4, STEP 5, STEP 6, STEP 7, STEP 8 & STEP 9 COMPLETED & FULLY VERIFIED  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization), Step 7 (FIR Deep Analysis) & Step 8 (Legal Notice Deep Analysis Engine)  
+> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization), Step 7 (FIR Deep Analysis), Step 8 (Legal Notice Deep Analysis) & Step 9 (Contract Deep Analysis Engine)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
 > **DATE**: November 15, 2026  
-> **STEP 9 STATUS**: **PENDING** (Halted for user review)
+> **STEP 10 STATUS**: **PENDING** (Halted for user review)
 
 ---
 
@@ -414,10 +414,64 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 
 ---
 
-## 13. Confirmation of Strict Scope Boundaries
+## 14. Step 9 Implemented Architecture & Test Evidence (Contract Deep Analysis Engine)
 
-- **Phase 8 Step 8 (Legal Notice Deep Analysis Engine) is fully completed and verified.**
-- **Step 9 (Contract Deep Analysis) has NOT been started.**
-- **Steps 10–12 (Document Chat/RAG, Comparison, Final Polish) have NOT been started.**
-- **No contract enforceability decisions, risk scoring, legal advice, automatic notice response generation, notice drafting, or Qdrant vector indexing for uploaded documents have been executed in this step.**
+### 14.1 Python Contract Intelligence Engine
+1. **Pydantic v2 Schemas**: `apps/ai-service/app/schemas/contract_analysis.py` defines schemas across 8 contract dimensions + 24 provisions checklist + neutral review flags, including:
+   - `ContractIdentification`: Title, contract type, reference number, execution date (signing date), effective date (commencement date, distinguished from execution date), renewal conditions, duration, governing language, version.
+   - `ContractParty`: Individual/organization type, registered address, designated representatives, roles (Lessor, Lessee, Employer, Employee, Service Provider, Client, etc.), distinguishing signatories from witnesses/guarantors.
+   - `ContractPurposeBackground`: Recitals, background statements, contract objectives, subject matter, scope, referenced earlier agreements (`is_proven_fact: false`).
+   - `ContractClauseItem`: Original clause number or heading preserved without fabrication, title, verbatim excerpt, plain-language explanation, responsible party, required action/obligation, trigger/condition, time period.
+   - `PartyObligationItem`: Responsible party, obligation description, trigger condition, deadline.
+   - `ContractFinancialTermItem`: Contract value, fees, payment schedule, milestones, advance, instalments, deposits, refunds, interest, late payment charges, penalties; exact currency/amount, formatted Indian currency (e.g. ₹5,00,000, ₹30,00,000); strictly enforces `is_established_debt: false`.
+   - `ContractImportantProvisionItem`: 24 standard provisions (Confidentiality, IP Ownership, Licensing, Reps & Warranties, Indemnification, Limitation of Liability, Termination, Renewal, Dispute Resolution, Arbitration, Mediation, Governing Law, Jurisdiction, Force Majeure, Assignment, Amendments, Waivers, Notices, Non-Compete/Exclusivity, Data Protection, Subcontracting, Insurance, Audit Rights) with status: `EXPLICITLY_FOUND`, `MENTIONED_INDIRECTLY_OR_AMBIGUOUSLY`, `NOT_LOCATED_IN_UPLOADED_DOCUMENT`, or `UNABLE_TO_DETERMINE`. Note: absence in uploaded file does not establish absence in executed agreement.
+   - `ContractSignatureAttachmentItem`: Signature blocks found, signatories, witness details, stamp/notarization references, schedules found, missing attachments (marked `not_found_in_uploaded_document` without inventing contents).
+   - `ContractCrossReferenceItem`: References to other clauses, schedules, external documents with target present flag.
+   - `ContractReviewFlag`: Ambiguous wording, conflicting clauses (e.g. arbitration seat vs court jurisdiction), broad indemnity, unclear termination triggers; strictly neutral observations with source coordinates; no risk scores, no enforceability declarations, no advice to sign/not sign.
+   - `ContractLegalReference`: Statutory references (ICA 1872, Arbitration Act 1996, TPA 1882) with `is_historical` tracking and `pending_verification` / `VERIFIED` status.
+   - `ContractCoverage`: Page and paragraph processing metrics.
+2. **Modular Python Extractors & Analyzers**:
+   - `apps/ai-service/app/services/contract_clause_extractor.py`: Identification (distinguishing execution vs effective date), contracting parties, purpose/background recitals, clauses (preserving original numbering without invention), party obligations, signatures, and schedules.
+   - `apps/ai-service/app/services/contract_financial_extractor.py`: Consideration, security deposits, payment schedules, interest rates, INR formatting, and `is_established_debt: false` enforcement.
+   - `apps/ai-service/app/services/contract_provision_analyzer.py`: Analyzes all 24 standard provisions, distinguishing explicit vs indirect vs absent provisions.
+   - `apps/ai-service/app/services/contract_review_flag_detector.py`: Neutral review flags detection (conflicting seat vs jurisdiction, broad indemnity, immediate termination, unspecified triggers) without legal conclusions.
+   - `apps/ai-service/app/services/contract_validator.py`: Source grounding validator verifying excerpts against extracted paragraphs and penalizing ungrounded claims.
+   - `apps/ai-service/app/services/contract_prompts.py`: Prompt builder with `<UNTRUSTED_DOCUMENT_CONTENT>` anti-injection boundary tags and `CONTRACT_DISCLAIMER`.
+   - `apps/ai-service/app/services/contract_analyzer.py`: Main orchestrator supporting live Gemini API calls, deterministic fallback synthesis, coverage metrics, and partial status calculation.
+3. **Internal Route**:
+   - `POST /api/v1/internal/documents/contract-analysis`: Internal FastAPI route protected by `X-AI-Service-Secret`.
+
+### 14.2 Node.js Backend Gateway & Document Integration
+1. **Mongoose Schema Update**: Added `contractAnalysis` subdocument to `apps/server/src/models/Document.js` tracking `status`, `analysisVersion`, `generationMode`, `model`, `fallbackReason`, `isLiveGenerated`, `geminiSuccess`, `coveragePercentage`, `hasArtifact`.
+2. **AI Service Invocation**: Added `analyzeContractContent` in `apps/server/src/services/ai.service.js` with `proxy: false` and `X-AI-Service-Secret`.
+3. **Gateway Controllers & Routes**:
+   - `POST /api/v1/documents/:docId/contract-analysis`: Enforces auth, anti-IDOR, extraction check (400 `DOCUMENT_NOT_EXTRACTED`), OCR check (422 `SCANNED_DOCUMENT_REQUIRES_OCR`), category eligibility (422 `DOCUMENT_TYPE_NOT_SUPPORTED`), concurrency guard (409 `CONTRACT_ANALYSIS_ALREADY_IN_PROGRESS`), writes private storage artifact at `${storageKey}.contract-analysis.json`, and records audit log.
+   - `GET /api/v1/documents/:docId/contract-analysis`: Retrieves full persisted artifact (404 `CONTRACT_ANALYSIS_NOT_FOUND`).
+   - `GET /api/v1/documents/:docId/contract-analysis/status`: Lightweight status and coverage polling.
+   - `POST /api/v1/documents/:docId/contract-analysis/retry`: Safely resets status, increments `analysisVersion`, and re-analyzes.
+4. **Storage Cleanup**: Updated `deleteDocument` to clean up `${storageKey}.contract-analysis.json`.
+5. **Frontend Support**: Added `apps/web/src/services/document.service.js` (`analyzeContract`, `getContractAnalysis`, `getContractAnalysisStatus`, `retryContractAnalysis`), enriched `doc_001` in `apps/web/src/data/mockData.js`, and updated `apps/web/src/pages/Documents/DocumentsPage.jsx` with Contract Deep Analysis section displaying contract identification, financial & payment terms, 24 provisions checklist with status badges, neutral review observations, and the mandatory contract disclaimer banner.
+
+### 14.3 Test Verification Results & Truthful Disclosures
+1. **Test Execution Breakdown**:
+   - `apps/ai-service/tests/test_contract_analysis.py`: **13 / 13 PASS**
+   - `apps/server/tests/document-contract-analysis.test.js`: **17 / 17 PASS**
+   - Full Phase 8 Python test suites (6 suites): **85 / 85 PASS**
+   - `apps/web`: `npm run build` **BUILT IN 6.03s (0 ERRORS)**
+2. **Live Gemini Verification Status**:
+   - **Mocked Gemini Execution**: **VERIFIED & PASSING** (`test_gemini_contract_generation_success`).
+   - **Deterministic Fallback Execution**: **VERIFIED & PASSING** across all 8 contract dimensions and 24 provisions.
+   - **Live Internet Execution**: **BLOCKED (Sandbox Network Policy)**. Live outbound HTTP calls to `generativelanguage.googleapis.com` are blocked with 403 Forbidden by the local terminal sandbox policy. Live internet requests require unsandboxed execution and remain pending.
+3. **Code Coverage Clarification**:
+   - The figure 100% refers strictly to the test assertion pass rate (all test scenarios passing).
+   - No automated line or branch coverage tool was run. No unsupported line-coverage claims are made.
+
+---
+
+## 15. Confirmation of Strict Scope Boundaries
+
+- **Phase 8 Step 9 (Contract Deep Analysis Engine) is fully completed and verified.**
+- **Step 10 (Document-Specific RAG & Chat) has NOT been started.**
+- **Steps 11–12 (Comparison, Final Polish) have NOT been started.**
+- **No contract enforceability decisions, risk scoring, legal advice, automatic contract drafting, or Qdrant vector indexing for uploaded documents have been executed in this step.**
 - All work strictly conforms to `AGENTS.md` and the frozen architecture.

@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     PORT: int = 8000
     HOST: str = "0.0.0.0"
-    AI_SERVICE_SECRET: str | None = None
+    AI_SERVICE_SECRET: str = "nyaya-ai-local-dev-secret"
 
     # Google Gemini & Embeddings
     GEMINI_API_KEY: str | None = None

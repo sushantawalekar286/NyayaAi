@@ -417,3 +417,63 @@ The engine extracts and structures 14 legal dimensions:
    - **Mocked Gemini tests**: VERIFIED & PASSING.
    - **Deterministic Fallback pipeline**: VERIFIED & PASSING across all 14 legal notice dimensions.
    - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet calls require unsandboxed mode and remain pending.
+
+---
+
+## 9. Contract Deep Analysis Engine (Phase 8 Step 9)
+
+The Contract Deep Analysis Engine provides comprehensive, source-grounded structural, contractual, and evidentiary analysis of uploaded commercial and civil agreements, leases, deeds, and employment contracts.
+
+### 9.1 Core Principles & Legal Protections
+1. **Presumption of Non-Liability & Epistemic Honesty**:
+   - Contractual terms and review observations reflect statements found in the uploaded text and are not judicial determinations of enforceability, validity, or liability.
+   - Financial obligations maintain `is_established_debt: false`.
+   - Absence of a provision from the uploaded file does not establish that the executed agreement lacks that provision.
+2. **Neutral Review Observations (No Legal Advice or Enforceability Declarations)**:
+   - Does NOT issue risk scores, enforceability conclusions, or advice to sign/not sign.
+   - Detects potential drafting anomalies (e.g. conflicting seat vs court jurisdiction, unilateral indemnity, ambiguous termination triggers) as neutral review observations with source coordinates.
+3. **Execution Date vs Effective Date Rigor**:
+   - Explicitly distinguishes signing date (execution date) from commencement/effective date, reflecting commercial contracting practice.
+4. **Original Clause Numbering Preservation**:
+   - Preserves original clause numbering and headings without invention or renumbering.
+5. **24 Standard Provisions Checklist**:
+   - Analyzes 24 standard commercial provisions (Confidentiality, IP Ownership, Licensing, Reps & Warranties, Indemnification, Limitation of Liability, Termination, Renewal, Dispute Resolution, Arbitration, Mediation, Governing Law, Jurisdiction, Force Majeure, Assignment, Amendments, Waivers, Notices, Non-Compete/Exclusivity, Data Protection, Subcontracting, Insurance, Audit Rights) with status: `EXPLICITLY_FOUND`, `MENTIONED_INDIRECTLY_OR_AMBIGUOUSLY`, `NOT_LOCATED_IN_UPLOADED_DOCUMENT`, or `UNABLE_TO_DETERMINE`.
+6. **Missing Schedules & Attachments**:
+   - Referenced annexures not found in the uploaded file are marked `not_found_in_uploaded_document` without inventing contents.
+7. **Anti-Prompt-Injection Boundary**: Untrusted contract text is enclosed within `<UNTRUSTED_DOCUMENT_CONTENT>` boundary tags.
+8. **Mandatory Contract Disclaimer**:
+   - Returned in every API response, persisted artifact, and UI view:
+     *"NyayaAI provides document-based legal information and analysis, not a legal opinion or advice. Contractual terms, obligations, and review observations reflect statements found in the uploaded text and are not judicial determinations of enforceability, validity, or liability. Absence of a provision from the uploaded file does not establish that the executed agreement lacks that provision. Consult a qualified legal professional for legal advice, drafting, and contract execution."*
+
+### 9.2 Gateway Preconditions & Concurrency Guardrails
+- **Precondition 1 (Extraction)**: Requires `.extraction.json` artifact (400 `DOCUMENT_NOT_EXTRACTED`).
+- **Precondition 2 (OCR for Scanned PDFs)**: Requires completed OCR (422 `SCANNED_DOCUMENT_REQUIRES_OCR`).
+- **Precondition 3 (Category Eligibility)**: Requires Contract or Agreement (422 `DOCUMENT_TYPE_NOT_SUPPORTED` for incompatible categories like FIRs).
+- **Precondition 4 (Concurrency Guard)**: Concurrency guard blocks duplicate runs (409 `CONTRACT_ANALYSIS_ALREADY_IN_PROGRESS`).
+- **Anti-IDOR Security**: Enforces document ownership and case access authorization (403 `FORBIDDEN`).
+
+### 9.3 Persistence & Status Lifecycle
+- **Private Object Storage**: Complete structured artifact saved at `${storageKey}.contract-analysis.json`. Cleaned up upon document deletion.
+- **MongoDB `Document.contractAnalysis` Subdocument**:
+  - `status`: `'pending' | 'processing' | 'completed' | 'partial' | 'failed'`. Incomplete coverage is strictly marked `'partial'`.
+  - `analysisVersion`: Sequential integer incremented on retry.
+  - `generationMode`: `'GEMINI' | 'DETERMINISTIC_FALLBACK'`.
+  - `model`: Model identifier.
+  - `fallbackReason`: Safe error category with zero credential exposure.
+  - Metrics: `processedPageCount`, `totalPageCount`, `processedSegmentCount`, `totalSegmentCount`, `coveragePercentage`, `hasArtifact`.
+- **Gateway Endpoints**:
+  - `POST /api/v1/documents/:docId/contract-analysis`
+  - `GET /api/v1/documents/:docId/contract-analysis`
+  - `GET /api/v1/documents/:docId/contract-analysis/status`
+  - `POST /api/v1/documents/:docId/contract-analysis/retry`
+
+### 9.4 Verification Status & Truthful Disclosures
+1. **Automated Unit & Integration Tests**:
+   - Python contract analysis tests: 13 / 13 passing (`tests/test_contract_analysis.py`).
+   - Node.js contract integration tests: 17 / 17 passing (`tests/document-contract-analysis.test.js`).
+   - All Phase 8 Python test suites: 85 / 85 passing.
+   - Node.js contract integration test suite: 17 / 17 passing.
+2. **Live Gemini Verification Status**:
+   - **Mocked Gemini tests**: VERIFIED & PASSING.
+   - **Deterministic Fallback pipeline**: VERIFIED & PASSING across all 8 dimensions and 24 provisions.
+   - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet calls require unsandboxed mode and remain pending.

@@ -405,6 +405,105 @@ export const MOCK_DOCUMENTS = [
         description: 'Specifies arbitration in New Delhi but grants exclusive jurisdiction to courts in Gautam Buddha Nagar (Noida), inviting jurisdictional conflict.',
       },
     ],
+    contractAnalysis: {
+      status: 'completed',
+      contractIdentification: {
+        title: 'Commercial Lease Agreement',
+        contractType: 'LEASE_AGREEMENT',
+        referenceNumber: 'CLA/2024/DEL/042',
+        executionDate: '01 October 2024',
+        effectiveDate: '01 November 2024',
+        duration: '9 years',
+        renewalConditions: 'Mutual consent with 15% escalation every 36 months',
+        governingLanguage: 'English',
+      },
+      parties: [
+        {
+          name: 'CyberEdge Real Estate LLP',
+          role: 'LESSOR',
+          address: 'Sector 62, Noida, Uttar Pradesh',
+          representative: 'Anil Singhania (Partner)',
+        },
+        {
+          name: 'Quantico Analytics India Pvt Ltd',
+          role: 'LESSEE',
+          address: 'Connaught Place, New Delhi',
+          representative: 'Priya Rao (Director)',
+        },
+      ],
+      clausesAndObligations: [
+        {
+          clauseNumber: 'Clause 3',
+          title: 'Rent and Security Deposit',
+          originalExcerpt: 'The Lessee shall pay monthly rent of Rs. 5,00,000/- (Rupees Five Lakhs only) along with applicable GST on or before the 7th day of each calendar month.',
+          responsibleParty: 'Quantico Analytics India Pvt Ltd',
+          obligationDescription: 'Pay monthly rent on or before the 7th day of each calendar month',
+        },
+        {
+          clauseNumber: 'Clause 8',
+          title: 'Confidentiality',
+          originalExcerpt: 'Each party shall maintain in strict confidence all proprietary and confidential business information disclosed by the other party.',
+          responsibleParty: 'Both Parties',
+          obligationDescription: 'Maintain confidentiality of proprietary information',
+        },
+      ],
+      financialAndPaymentTerms: [
+        {
+          termType: 'RENT',
+          amount: 500000,
+          formattedAmount: '₹5,00,000',
+          currency: 'INR',
+          frequency: 'MONTHLY',
+          is_established_debt: false,
+        },
+        {
+          termType: 'SECURITY_DEPOSIT',
+          amount: 3000000,
+          formattedAmount: '₹30,00,000',
+          currency: 'INR',
+          is_established_debt: false,
+        },
+      ],
+      importantProvisions: [
+        {
+          provisionType: 'CONFIDENTIALITY',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 8. Confidentiality',
+          summary: 'Mutual non-disclosure of proprietary business data.',
+        },
+        {
+          provisionType: 'INDEMNIFICATION',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 14.2. Indemnity',
+          summary: 'Lessee indemnifies Lessor for third-party claims.',
+        },
+        {
+          provisionType: 'DISPUTE_RESOLUTION_ARBITRATION',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 18. Arbitration',
+          summary: 'Arbitration at New Delhi under Arbitration and Conciliation Act, 1996.',
+        },
+        {
+          provisionType: 'GOVERNING_LAW',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 18. Governing Law',
+          summary: 'Governed by the laws of India, including ICA 1872 and TPA 1882.',
+        },
+      ],
+      reviewFlags: [
+        {
+          flagType: 'JURISDICTION_CONFLICT',
+          severity: 'OBSERVATION',
+          observation: 'Arbitration seat is designated as New Delhi, while court jurisdiction is granted to Gautam Buddha Nagar (Noida).',
+        },
+        {
+          flagType: 'ASYMMETRIC_INDEMNITY',
+          severity: 'OBSERVATION',
+          observation: 'Clause 14.2 contains unilateral indemnity from Lessee without reciprocal protection for structural defects.',
+        },
+      ],
+      disclaimer: 'NyayaAI provides document-based legal information and analysis, not a legal opinion or advice. Contractual terms, obligations, and review observations reflect statements found in the uploaded text and are not judicial determinations of enforceability, validity, or liability. Absence of a provision from the uploaded file does not establish that the executed agreement lacks that provision. Consult a qualified legal professional for legal advice, drafting, and contract execution.',
+    },
   },
   {
     id: 'doc_002',

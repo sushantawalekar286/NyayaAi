@@ -836,6 +836,129 @@ Compares two documents owned by the user.
 }
 ```
 
+### 1.25 `POST /api/v1/documents/:documentId/contract-analysis`
+Orchestrates Contract Deep Analysis across 8 core dimensions + 24 key provisions checklist + neutral review flags.
+- **Request Body (Optional)**:
+```json
+{
+  "options": {
+    "priority": "normal"
+  }
+}
+```
+- **Preconditions**:
+  1. Document extraction completed (`.extraction.json` present) — otherwise `400 DOCUMENT_NOT_EXTRACTED`.
+  2. Scanned documents require completed OCR — otherwise `422 SCANNED_DOCUMENT_REQUIRES_OCR`.
+  3. Incompatible document categories (FIRs, criminal complaints) rejected with `422 DOCUMENT_TYPE_NOT_SUPPORTED`.
+  4. Concurrency guard blocks duplicate runs — `409 CONTRACT_ANALYSIS_ALREADY_IN_PROGRESS`.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f710",
+    "contractAnalysis": {
+      "status": "completed",
+      "generationMode": "GEMINI",
+      "modelUsed": "gemini-3.8-flash",
+      "contractIdentification": {
+        "title": "Commercial Lease Agreement",
+        "contractType": "LEASE_AGREEMENT",
+        "referenceNumber": "CLA/2024/DEL/042",
+        "executionDate": "2024-10-01",
+        "effectiveDate": "2024-11-01",
+        "duration": "9 years",
+        "renewalConditions": "Mutual consent with 15% escalation",
+        "governingLanguage": "English"
+      },
+      "parties": [
+        {
+          "name": "CyberEdge Real Estate LLP",
+          "role": "LESSOR",
+          "address": "Sector 62, Noida"
+        },
+        {
+          "name": "Quantico Analytics India Pvt Ltd",
+          "role": "LESSEE",
+          "address": "Connaught Place, New Delhi"
+        }
+      ],
+      "financialAndPaymentTerms": [
+        {
+          "termType": "RENT",
+          "amount": 500000,
+          "formattedAmount": "₹5,00,000",
+          "currency": "INR",
+          "frequency": "MONTHLY",
+          "is_established_debt": false
+        }
+      ],
+      "importantProvisions": [
+        {
+          "provisionType": "CONFIDENTIALITY",
+          "status": "EXPLICITLY_FOUND",
+          "heading": "Clause 8. Confidentiality",
+          "summary": "Parties agree to maintain strict confidentiality"
+        }
+      ],
+      "reviewFlags": [
+        {
+          "flagType": "JURISDICTION_CONFLICT",
+          "severity": "OBSERVATION",
+          "observation": "Arbitration seat is New Delhi, while court jurisdiction is Gautam Buddha Nagar."
+        }
+      ],
+      "coverage": {
+        "totalPages": 4,
+        "processedPages": 4,
+        "coveragePercentage": 100.0
+      },
+      "disclaimer": "NyayaAI provides document-based legal information and analysis, not a legal opinion or advice..."
+    },
+    "contractAnalysisStatus": {
+      "status": "completed",
+      "analysisVersion": 1,
+      "coveragePercentage": 100.0,
+      "hasArtifact": true
+    },
+    "disclaimer": "NyayaAI provides document-based legal information and analysis, not a legal opinion or advice. Contractual terms, obligations, and review observations reflect statements found in the uploaded text and are not judicial determinations of enforceability, validity, or liability. Absence of a provision from the uploaded file does not establish that the executed agreement lacks that provision. Consult a qualified legal professional for legal advice, drafting, and contract execution."
+  },
+  "message": "Contract deep analysis completed successfully"
+}
+```
+
+### 1.26 `GET /api/v1/documents/:documentId/contract-analysis`
+Retrieves full persisted contract analysis artifact from private object storage (`.contract-analysis.json`).
+- **Response `200 OK`**: Returns full analysis artifact.
+- **Errors**: `404 Not Found` (`CONTRACT_ANALYSIS_NOT_FOUND`) if artifact is missing.
+
+### 1.27 `GET /api/v1/documents/:documentId/contract-analysis/status`
+Retrieves lightweight contract analysis status, version, and coverage metrics from MongoDB document record.
+- **Status Values**: Strictly one of `pending`, `processing`, `completed`, `partial`, `failed`.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f710",
+    "contractAnalysisStatus": {
+      "status": "completed",
+      "analysisVersion": 1,
+      "generationMode": "GEMINI",
+      "model": "gemini-3.8-flash",
+      "coveragePercentage": 100.0,
+      "processedPageCount": 4,
+      "totalPageCount": 4,
+      "hasArtifact": true
+    }
+  },
+  "message": "Contract analysis status retrieved"
+}
+```
+
+### 1.28 `POST /api/v1/documents/:documentId/contract-analysis/retry`
+Retries failed or re-executes contract analysis, resetting status to `pending` and incrementing `analysisVersion`.
+
 ---
 
 ## 2. Internal Python AI Microservice API (`:8000`)
@@ -852,6 +975,7 @@ Protected by `X-AI-Service-Secret` header.
 | `/api/v1/internal/documents/summarize` | `POST` | AI-powered source-grounded summarization & map-reduce orchestrator |
 | `/api/v1/internal/documents/fir-analysis` | `POST` | Deep structured FIR & police complaint analysis engine with source coordinates & presumption of innocence |
 | `/api/v1/internal/documents/legal-notice-analysis` | `POST` | Deep structured Legal Notice & Notice Reply analysis engine with demand extraction, financial claim parsing, response deadlines, and notice reply comparison |
+| `/api/v1/internal/documents/contract-analysis` | `POST` | Deep structured Contract & Agreement analysis across 8 core dimensions + 24 provisions checklist + neutral review flags |
 | `/api/v1/internal/documents/index` | `POST` | Paragraph chunking, embedding generation, Qdrant upsert |
 | `/api/v1/internal/documents/analyze` | `POST` | Structured Gemini generation (FIR, Notice, Contract, Summary) |
 | `/api/v1/internal/documents/chat` | `POST` | Document-grounded RAG retrieval & answer generation |

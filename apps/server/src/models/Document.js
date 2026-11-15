@@ -384,6 +384,83 @@ const documentSchema = new mongoose.Schema(
         default: false,
       },
     },
+    contractAnalysis: {
+      status: {
+        type: String,
+        enum: ['pending', 'processing', 'completed', 'partial', 'failed'],
+        default: 'pending',
+        index: true,
+      },
+      analysisVersion: {
+        type: Number,
+        default: 1,
+      },
+      documentCategory: {
+        type: String,
+        default: null,
+      },
+      generationMode: {
+        type: String,
+        enum: ['GEMINI', 'DETERMINISTIC_FALLBACK', null],
+        default: null,
+      },
+      model: {
+        type: String,
+        default: null,
+      },
+      fallbackReason: {
+        type: String,
+        default: null,
+      },
+      isLiveGenerated: {
+        type: Boolean,
+        default: false,
+      },
+      geminiSuccess: {
+        type: Boolean,
+        default: false,
+      },
+      generatedAt: {
+        type: Date,
+        default: null,
+      },
+      completedAt: {
+        type: Date,
+        default: null,
+      },
+      processedPageCount: {
+        type: Number,
+        default: 0,
+      },
+      totalPageCount: {
+        type: Number,
+        default: 0,
+      },
+      processedSegmentCount: {
+        type: Number,
+        default: 0,
+      },
+      totalSegmentCount: {
+        type: Number,
+        default: 0,
+      },
+      coveragePercentage: {
+        type: Number,
+        default: 0,
+      },
+      errorCode: {
+        type: String,
+        default: null,
+      },
+      lastError: {
+        type: String,
+        default: null,
+      },
+      hasArtifact: {
+        type: Boolean,
+        default: false,
+      },
+    },
   },
   {
     timestamps: true,

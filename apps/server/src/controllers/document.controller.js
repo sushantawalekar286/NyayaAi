@@ -7,7 +7,7 @@ import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
-import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent, analyzeFIRContent, analyzeLegalNoticeContent } from '../services/ai.service.js';
+import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent, analyzeFIRContent, analyzeLegalNoticeContent, analyzeContractContent } from '../services/ai.service.js';
 
 /**
  * POST /api/v1/documents/upload
@@ -749,6 +749,11 @@ export const deleteDocument = async (req, res) => {
         await storageService.deleteFile({ storageKey: `${doc.storageKey}.legal-notice-analysis.json` });
       } catch {
         // Legal notice analysis file may not exist
+      }
+      try {
+        await storageService.deleteFile({ storageKey: `${doc.storageKey}.contract-analysis.json` });
+      } catch {
+        // Contract analysis file may not exist
       }
     }
 
@@ -2746,6 +2751,456 @@ export const retryLegalNoticeAnalysis = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to retry legal notice analysis: ' + error.message },
+    });
+  }
+};
+
+export const CONTRACT_DISCLAIMER =
+  'NyayaAI provides document-based legal information and analysis, not a legal opinion or advice. Contractual terms, obligations, and review observations reflect statements found in the uploaded text and are not judicial determinations of enforceability, validity, or liability. Absence of a provision from the uploaded file does not establish that the executed agreement lacks that provision. Consult a qualified legal professional for legal advice, drafting, and contract execution.';
+
+/**
+ * POST /api/v1/documents/:docId/contract-analysis
+ * Orchestrates Contract Deep Analysis across clauses, obligations, financial terms, and 24 provisions
+ * (Phase 8 Step 9)
+ */
+export const analyzeContract = async (req, res) => {
+  let doc = null;
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to analyze this document' },
+      });
+    }
+
+    // 1. Precondition: Document must be extracted
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    let extractionData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: extractionKey });
+      extractionData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // Not extracted
+    }
+
+    if (!extractionData) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_NOT_EXTRACTED',
+          message: 'Document has not been extracted yet. Please perform document extraction first.',
+        },
+      });
+    }
+
+    // 2. Precondition: Scanned document requires completed OCR
+    if (doc.isScanned && doc.ocrStatus !== 'completed') {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'SCANNED_DOCUMENT_REQUIRES_OCR',
+          message: 'Scanned contract requires completed OCR before analysis.',
+          ocrStatus: doc.ocrStatus,
+        },
+      });
+    }
+
+    // 3. Precondition: Document category eligibility check
+    let intelligenceData = null;
+    try {
+      const intelKey = `${doc.storageKey}.intelligence.json`;
+      const intelBuf = await storageService.readFile({ storageKey: intelKey });
+      intelligenceData = JSON.parse(intelBuf.toString('utf-8'));
+    } catch {
+      // Intelligence data optional
+    }
+
+    const docType = (intelligenceData?.classification?.documentType || doc.documentIntelligence?.documentType || '').toUpperCase();
+    const docCategory = (intelligenceData?.classification?.documentCategory || doc.documentIntelligence?.documentCategory || '').toUpperCase();
+    const subcat = (intelligenceData?.categoryMetadata?.contractType || '').toUpperCase();
+
+    const firstPara = (extractionData.paragraphs?.[0]?.text || '').toLowerCase();
+    const isContractCandidate =
+      firstPara.includes('agreement') ||
+      firstPara.includes('contract') ||
+      firstPara.includes('lease') ||
+      firstPara.includes('between') ||
+      firstPara.includes('witnesseth') ||
+      doc.fileName.toLowerCase().includes('contract') ||
+      doc.fileName.toLowerCase().includes('agreement') ||
+      doc.fileName.toLowerCase().includes('lease');
+
+    const incompatibleCategories = new Set([
+      'FIR',
+      'FIRST_INFORMATION_REPORT',
+      'CRIMINAL_COMPLAINT',
+      'CHARGESHEET',
+      'BAIL_APPLICATION',
+      'LEGAL_NOTICE',
+      'LEGAL_NOTICE_REPLY',
+    ]);
+
+    if (
+      (incompatibleCategories.has(docType) || incompatibleCategories.has(docCategory) || incompatibleCategories.has(subcat)) &&
+      !isContractCandidate
+    ) {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_TYPE_NOT_SUPPORTED',
+          message: 'Document type is not supported for contract deep analysis. Only Contracts and Agreements are eligible.',
+        },
+      });
+    }
+
+    // 4. Precondition: Concurrency guard
+    if (doc.contractAnalysis && doc.contractAnalysis.status === 'processing') {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'CONTRACT_ANALYSIS_ALREADY_IN_PROGRESS',
+          message: 'Contract deep analysis is already currently in progress',
+        },
+      });
+    }
+
+    // Set status to processing
+    if (!doc.contractAnalysis) {
+      doc.contractAnalysis = {};
+    }
+    doc.contractAnalysis.status = 'processing';
+    doc.contractAnalysis.generatedAt = new Date();
+    await doc.save();
+
+    const classification = intelligenceData?.classification || {
+      documentType: doc.documentIntelligence?.documentType || 'CONTRACT',
+      documentCategory: doc.documentIntelligence?.documentCategory || 'CONTRACT',
+    };
+    const commonMetadata = intelligenceData?.commonMetadata || {};
+    const categoryMetadata = intelligenceData?.categoryMetadata || {};
+    const legalReferences = intelligenceData?.legalReferences || [];
+
+    // Invoke Python AI contract analysis service
+    const analysisResponse = await analyzeContractContent({
+      documentId: doc._id.toString(),
+      fileName: doc.fileName,
+      format: extractionData.format || 'PDF',
+      pages: extractionData.pages || [],
+      paragraphs: extractionData.paragraphs || [],
+      segments: extractionData.segments || [],
+      tables: extractionData.tables || [],
+      classification,
+      commonMetadata,
+      categoryMetadata,
+      legalReferences,
+      options: req.body?.options || {},
+    });
+
+    const contractData = analysisResponse.analysis;
+
+    // Enforce rule: incomplete coverage must never be reported as completed
+    const coveragePct = contractData.coverage?.coveragePercentage ?? 100;
+    const processedPages = contractData.coverage?.processedPages ?? doc.pageCount ?? 1;
+    const totalPages = contractData.coverage?.totalPages ?? doc.pageCount ?? 1;
+    const processedSegments = contractData.coverage?.processedSegments ?? 0;
+    const totalSegments = contractData.coverage?.totalSegments ?? 0;
+
+    let finalStatus = 'completed';
+    const rawStatus = (contractData.status || '').toLowerCase();
+    if (
+      rawStatus === 'partial' ||
+      coveragePct < 100 ||
+      processedPages < totalPages ||
+      (totalSegments > 0 && processedSegments < totalSegments)
+    ) {
+      finalStatus = 'partial';
+    } else if (rawStatus === 'failed') {
+      finalStatus = 'failed';
+    }
+
+    // Standardize status on contractData object
+    contractData.status = finalStatus;
+
+    // Persist full Contract analysis artifact in private object storage
+    const contractKey = `${doc.storageKey}.contract-analysis.json`;
+    await storageService.saveFile({
+      storageKey: contractKey,
+      buffer: Buffer.from(JSON.stringify(contractData)),
+    });
+
+    // Update Document model
+    doc.contractAnalysis = {
+      status: finalStatus,
+      analysisVersion: (doc.contractAnalysis.analysisVersion || 1),
+      documentCategory: 'CONTRACT',
+      generationMode: contractData.generationMode || (contractData.isLiveGenerated ? 'GEMINI' : 'DETERMINISTIC_FALLBACK'),
+      model: contractData.modelUsed || null,
+      fallbackReason: contractData.fallbackReason || null,
+      isLiveGenerated: Boolean(contractData.isLiveGenerated),
+      geminiSuccess: Boolean(contractData.geminiSuccess),
+      generatedAt: doc.contractAnalysis.generatedAt || new Date(),
+      completedAt: new Date(),
+      processedPageCount: processedPages,
+      totalPageCount: totalPages,
+      processedSegmentCount: processedSegments,
+      totalSegmentCount: totalSegments,
+      coveragePercentage: coveragePct,
+      errorCode: null,
+      lastError: null,
+      hasArtifact: true,
+    };
+
+    if (doc.status === 'processing' || doc.status === 'uploaded') {
+      doc.status = 'analyzed';
+    }
+
+    await doc.save();
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'DOCUMENT_CONTRACT_ANALYSIS',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: {
+        fileName: doc.fileName,
+        model: doc.contractAnalysis.model,
+        generationMode: doc.contractAnalysis.generationMode,
+        coveragePercentage: doc.contractAnalysis.coveragePercentage,
+        status: doc.contractAnalysis.status,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        contractAnalysis: contractData,
+        contractAnalysisStatus: doc.contractAnalysis,
+        disclaimer: CONTRACT_DISCLAIMER,
+      },
+      message: 'Contract deep analysis completed successfully',
+    });
+  } catch (error) {
+    console.error('[Contract Deep Analysis Error]:', error);
+
+    if (doc) {
+      try {
+        doc.contractAnalysis.status = 'failed';
+        doc.contractAnalysis.errorCode = error.code || 'CONTRACT_ANALYSIS_ERROR';
+        doc.contractAnalysis.lastError = error.message;
+        await doc.save();
+      } catch (saveErr) {
+        console.error('[Document Contract Status Save Error]:', saveErr);
+      }
+    }
+
+    const statusCode = error.statusCode || 500;
+    const isDocTypeNotSupported =
+      error.message?.includes('DOCUMENT_TYPE_NOT_SUPPORTED') ||
+      error.data?.detail?.includes('DOCUMENT_TYPE_NOT_SUPPORTED');
+
+    if (isDocTypeNotSupported) {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_TYPE_NOT_SUPPORTED',
+          message: 'Document type is not supported for contract deep analysis. Only Contracts and Agreements are eligible.',
+        },
+      });
+    }
+
+    return res.status(statusCode).json({
+      success: false,
+      error: { code: error.code || 'SERVER_ERROR', message: 'Failed to perform contract analysis: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/contract-analysis
+ * Retrieves full persisted contract analysis artifact from private object storage
+ * (Phase 8 Step 9)
+ */
+export const getContractAnalysis = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this contract analysis' },
+      });
+    }
+
+    const contractKey = `${doc.storageKey}.contract-analysis.json`;
+    let contractData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: contractKey });
+      contractData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // Artifact not found in private storage
+    }
+
+    if (!contractData) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'CONTRACT_ANALYSIS_NOT_FOUND',
+          message: 'Contract analysis has not been performed yet or artifact is missing',
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        fileName: doc.fileName,
+        contractAnalysis: contractData,
+        contractAnalysisStatus: doc.contractAnalysis,
+        disclaimer: CONTRACT_DISCLAIMER,
+      },
+      message: 'Contract analysis retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve contract analysis: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/contract-analysis/status
+ * Retrieves lightweight contract analysis status and coverage metrics
+ * (Phase 8 Step 9)
+ */
+export const getContractAnalysisStatus = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this contract analysis status' },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        contractAnalysisStatus: doc.contractAnalysis || { status: 'pending' },
+      },
+      message: 'Contract analysis status retrieved',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve contract analysis status: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/contract-analysis/retry
+ * Retries failed or re-executes contract analysis, incrementing analysisVersion
+ * (Phase 8 Step 9)
+ */
+export const retryContractAnalysis = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to retry contract analysis' },
+      });
+    }
+
+    // Reset status and increment version
+    if (!doc.contractAnalysis) {
+      doc.contractAnalysis = {};
+    }
+    doc.contractAnalysis.status = 'pending';
+    doc.contractAnalysis.analysisVersion = (doc.contractAnalysis.analysisVersion || 1) + 1;
+    doc.contractAnalysis.errorCode = null;
+    doc.contractAnalysis.lastError = null;
+    await doc.save();
+
+    // Delegate directly to analyzeContract
+    return await analyzeContract(req, res);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retry contract analysis: ' + error.message },
     });
   }
 };
