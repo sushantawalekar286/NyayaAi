@@ -4,6 +4,18 @@ const ALLOWED_MIME_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/msword',
+  'text/plain',
+];
+
+const DOCUMENT_CATEGORIES = [
+  'FIR',
+  'LEGAL_NOTICE',
+  'CONTRACT',
+  'AGREEMENT',
+  'COURT_ORDER',
+  'JUDGMENT',
+  'AFFIDAVIT',
+  'OTHER',
 ];
 
 const DOCUMENT_STATUSES = ['uploading', 'uploaded', 'processing', 'analyzed', 'failed'];
@@ -13,7 +25,7 @@ const documentSchema = new mongoose.Schema(
     caseId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Case',
-      required: [true, 'Case reference is required'],
+      default: null,
       index: true,
     },
     ownerId: {
@@ -38,8 +50,17 @@ const documentSchema = new mongoose.Schema(
       required: [true, 'MIME type is required'],
       enum: {
         values: ALLOWED_MIME_TYPES,
-        message: '{VALUE} is not an authorized legal document format. Only PDF and DOCX/DOC are supported.',
+        message: '{VALUE} is not an authorized legal document format. Only PDF, Word (DOCX/DOC), and TXT are supported.',
       },
+    },
+    documentCategory: {
+      type: String,
+      enum: {
+        values: DOCUMENT_CATEGORIES,
+        message: '{VALUE} is not an authorized legal document category',
+      },
+      default: 'OTHER',
+      index: true,
     },
     storageKey: {
       type: String,
@@ -51,6 +72,31 @@ const documentSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0,
+    },
+    paragraphCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    extractedTextLength: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    isScanned: {
+      type: Boolean,
+      default: false,
+    },
+    ocrStatus: {
+      type: String,
+      enum: ['NOT_REQUIRED', 'PENDING', 'COMPLETED', 'OCR_ENGINE_NOT_CONFIGURED', 'FAILED'],
+      default: 'NOT_REQUIRED',
+    },
+    processingProgress: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
     },
     sha256Hash: {
       type: String,
@@ -65,7 +111,8 @@ const documentSchema = new mongoose.Schema(
         values: DOCUMENT_STATUSES,
         message: '{VALUE} is not a valid document processing status',
       },
-      default: 'uploading',
+      default: 'uploaded',
+      index: true,
     },
     errorMessage: {
       type: String,
@@ -82,7 +129,8 @@ const documentSchema = new mongoose.Schema(
 // Indexes defined in docs/database-schema.md
 documentSchema.index({ caseId: 1, status: 1 });
 documentSchema.index({ ownerId: 1, createdAt: -1 });
+documentSchema.index({ ownerId: 1, sha256Hash: 1 });
 
-export { ALLOWED_MIME_TYPES, DOCUMENT_STATUSES };
+export { ALLOWED_MIME_TYPES, DOCUMENT_CATEGORIES, DOCUMENT_STATUSES };
 export const Document = mongoose.model('Document', documentSchema);
 export default Document;

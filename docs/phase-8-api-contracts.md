@@ -1,0 +1,234 @@
+# NyayaAI — Phase 8 API Contracts Specification
+## Legal Document Intelligence & Analysis Endpoints
+
+> **STATUS: LOCKED FOR PHASE 8 IMPLEMENTATION**  
+> **PREFIX: `/api/v1/documents` (Public Node.js API Gateway)**  
+> **INTERNAL PREFIX: `/api/v1/internal/documents` (Python AI Service on `:8000`)**
+
+---
+
+## 1. Node.js Public API Gateway (`/api/v1/documents/*`)
+
+All routes require standard JWT authentication (`Authorization: Bearer <token>`).
+
+### 1.1 `POST /api/v1/documents/upload`
+Uploads a legal document file directly or registers pre-signed upload.
+- **Request**: Multipart Form Data (`file`), or JSON with metadata (`fileName`, `fileSizeBytes`, `mimeType`, `sha256Hash`, `caseId` [optional], `documentCategory` [optional]).
+- **Response `201 Created`**:
+```json
+{
+  "success": true,
+  "data": {
+    "document": {
+      "_id": "6735a123f1a2b3c4d5e6f707",
+      "fileName": "Rental_Agreement_Indiranagar.pdf",
+      "fileSizeBytes": 1420500,
+      "mimeType": "application/pdf",
+      "sha256Hash": "a1b2c3d4...",
+      "documentCategory": "Agreement",
+      "status": "uploaded",
+      "createdAt": "2026-11-15T08:00:00.000Z"
+    }
+  },
+  "message": "Document uploaded successfully and ready for processing"
+}
+```
+
+### 1.2 `GET /api/v1/documents`
+Lists all documents owned by the authenticated user (or associated with authorized cases).
+- **Query Params**:
+  - `category` (optional, filter by category: FIR, Legal notice, Contract, etc.)
+  - `status` (optional: uploaded, processing, analyzed, failed)
+  - `caseId` (optional)
+  - `page` (default: 1), `limit` (default: 20)
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documents": [ ... ],
+    "total": 5,
+    "page": 1,
+    "limit": 20
+  }
+}
+```
+
+### 1.3 `GET /api/v1/documents/:documentId`
+Retrieves metadata and processing status for an authorized document.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "document": {
+      "_id": "6735a123f1a2b3c4d5e6f707",
+      "fileName": "Notice_Under_Section_138_NI_Act.pdf",
+      "mimeType": "application/pdf",
+      "pageCount": 4,
+      "paragraphCount": 18,
+      "status": "analyzed",
+      "ocrStatus": "NOT_REQUIRED",
+      "isScanned": false,
+      "analysisStatus": "completed"
+    }
+  }
+}
+```
+
+### 1.4 `GET /api/v1/documents/:documentId/download`
+Downloads raw binary file directly from private storage (enforcing strict ownership and case permissions).
+- **Headers Returned**:
+  - `Content-Type: <mimeType>`
+  - `Content-Disposition: attachment; filename="<fileName>"`
+  - `Content-Length: <fileSizeBytes>`
+- **Response `200 OK`**: Binary stream.
+- **Errors**: `401 Unauthorized`, `403 Forbidden` (Anti-IDOR protection), `404 Not Found`.
+
+### 1.5 `GET /api/v1/documents/:documentId/download-url`
+Generates a 15-minute temporary download URL for client-side viewing.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "downloadUrl": "https://storage.nyaya-ai.internal/...",
+    "expiresAt": "2026-11-15T08:45:00.000Z",
+    "fileName": "Rental_Agreement.pdf",
+    "mimeType": "application/pdf"
+  }
+}
+```
+
+### 1.6 `DELETE /api/v1/documents/:documentId`
+Securely removes a document, its vector points from Qdrant, and its analysis records.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "message": "Document, vector indexes, and analysis history securely deleted."
+}
+```
+
+### 1.5 `POST /api/v1/documents/:documentId/process`
+Triggers text extraction, structure parsing, scanned page detection, and vector chunking into Qdrant.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "pagesExtracted": 4,
+    "paragraphsExtracted": 18,
+    "chunksIndexed": 12,
+    "isScanned": false,
+    "ocrStatus": "NOT_REQUIRED",
+    "status": "analyzed"
+  },
+  "message": "Document processed and indexed successfully"
+}
+```
+
+### 1.6 `POST /api/v1/documents/:documentId/analyze`
+Generates structured legal intelligence based on document category.
+- **Request Body**:
+```json
+{
+  "analysisType": "fir_analysis" // or "legal_notice_analysis", "contract_analysis", "summary"
+}
+```
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "analysisId": "6735a123f1a2b3c4d5e6f712",
+    "analysisType": "fir_analysis",
+    "executiveSummary": "FIR registered at Indiranagar PS regarding alleged cheating under Section 318 BNS...",
+    "firDetails": {
+      "policeStation": "Indiranagar Police Station",
+      "firNumber": "FIR No. 142/2024",
+      "registrationDate": "2024-09-12",
+      "complainant": "Rajesh Sharma",
+      "allegedOffences": [
+        { "section": "Section 318", "act": "Bharatiya Nyaya Sanhita, 2023", "description": "Cheating" }
+      ]
+    },
+    "riskObservations": [ ... ],
+    "questionsForCounsel": [ ... ],
+    "provenanceReferences": [ ... ]
+  }
+}
+```
+
+### 1.7 `GET /api/v1/documents/:documentId/analysis`
+Fetches the latest structured analysis run for the document.
+
+### 1.8 `POST /api/v1/documents/:documentId/chat`
+Conversational document Q&A grounded strictly in the document text.
+- **Request Body**:
+```json
+{
+  "message": "What is the notice period required for termination under this agreement?",
+  "history": []
+}
+```
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "answer": "Under Clause 11.2 of the agreement (Page 6), either party may terminate by giving thirty (30) days prior written notice...",
+    "citations": [
+      { "pageNumber": 6, "paragraphNumber": 2, "excerpt": "Clause 11.2: Either party may terminate..." }
+    ],
+    "confidenceScore": 0.94,
+    "disclaimer": "This analysis is for informational purposes only..."
+  }
+}
+```
+
+### 1.9 `POST /api/v1/documents/compare`
+Compares two documents owned by the user.
+- **Request Body**:
+```json
+{
+  "baseDocumentId": "6735a123f1a2b3c4d5e6f707",
+  "comparisonDocumentId": "6735a123f1a2b3c4d5e6f708"
+}
+```
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "summaryOfChanges": "The revised lease extends the lock-in period from 11 months to 24 months and increases monthly maintenance by 15%...",
+    "commonClauses": [ ... ],
+    "modifiedClauses": [
+      {
+        "clauseTopic": "Lock-in Period",
+        "docA": { "page": 2, "text": "11 months minimum commitment" },
+        "docB": { "page": 2, "text": "24 months minimum commitment" },
+        "legalImpact": "Substantially increases lessee financial liability."
+      }
+    ],
+    "addedClauses": [ ... ],
+    "removedClauses": [ ... ]
+  }
+}
+```
+
+---
+
+## 2. Internal Python AI Microservice API (`:8000`)
+
+Protected by `X-AI-Service-Secret` header.
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/api/v1/internal/documents/extract` | `POST` | Multi-format text extraction (PDF, DOCX, TXT), scanned detection |
+| `/api/v1/internal/documents/index` | `POST` | Paragraph chunking, embedding generation, Qdrant upsert |
+| `/api/v1/internal/documents/analyze` | `POST` | Structured Gemini generation (FIR, Notice, Contract, Summary) |
+| `/api/v1/internal/documents/chat` | `POST` | Document-grounded RAG retrieval & answer generation |
+| `/api/v1/internal/documents/compare` | `POST` | Clause-by-clause comparative analysis |
+| `/api/v1/internal/documents/delete` | `POST` | Deletes vector points matching document_id in Qdrant |

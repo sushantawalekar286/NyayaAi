@@ -1,11 +1,304 @@
 import mongoose from 'mongoose';
-import Document, { ALLOWED_MIME_TYPES } from '../models/Document.js';
+import Document, { ALLOWED_MIME_TYPES, DOCUMENT_CATEGORIES } from '../models/Document.js';
 import Case from '../models/Case.js';
 import CaseMember from '../models/CaseMember.js';
 import EvidenceItem from '../models/EvidenceItem.js';
 import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
+import { validateFile } from '../utils/fileValidation.js';
+
+/**
+ * POST /api/v1/documents/upload
+ * Secure authenticated legal document upload to private storage
+ * Supports standalone citizen uploads (caseId optional) and case-attached uploads
+ */
+export const uploadDocument = async (req, res) => {
+  let storedKey = null;
+  try {
+    const userId = req.user._id;
+
+    // 1. Extract file buffer & declared metadata
+    let fileBuffer = null;
+    let fileName = null;
+    let declaredMimeType = null;
+
+    if (req.file && req.file.buffer) {
+      fileBuffer = req.file.buffer;
+      fileName = req.file.originalname;
+      declaredMimeType = req.file.mimetype;
+    } else if (req.body && (req.body.fileData || req.body.fileBase64 || req.body.contentBase64)) {
+      const base64Str = req.body.fileData || req.body.fileBase64 || req.body.contentBase64;
+      const cleanBase64 = base64Str.replace(/^data:[^;]+;base64,/, '');
+      fileBuffer = Buffer.from(cleanBase64, 'base64');
+      fileName = req.body.fileName || req.body.filename;
+      declaredMimeType = req.body.mimeType || req.body.mimetype;
+    }
+
+    if (!fileBuffer || fileBuffer.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'EMPTY_FILE', message: 'No file content uploaded or file buffer is empty (0 bytes).' },
+      });
+    }
+
+    fileName = (fileName || 'document.pdf').trim();
+
+    // 2. Comprehensive validation: extension, MIME, magic-bytes, and size
+    const validation = validateFile({
+      buffer: fileBuffer,
+      fileName,
+      declaredMimeType,
+    });
+
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        error: { code: validation.code, message: validation.message },
+      });
+    }
+
+    // 3. Case permission verification (if caseId is supplied)
+    let targetCaseId = null;
+    const requestedCaseId = req.body.caseId || req.query.caseId;
+
+    if (requestedCaseId) {
+      if (!mongoose.Types.ObjectId.isValid(requestedCaseId)) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_CASE_ID', message: 'Provided caseId has invalid ObjectId format' },
+        });
+      }
+
+      const caseDoc = await Case.findById(requestedCaseId);
+      if (!caseDoc) {
+        return res.status(404).json({
+          success: false,
+          error: { code: 'CASE_NOT_FOUND', message: 'Referenced case matter not found' },
+        });
+      }
+
+      // Check authorization: must be case owner or accepted member with document permission
+      const isOwner = caseDoc.ownerId.equals(userId);
+      let hasMemberAccess = false;
+
+      if (!isOwner) {
+        const membership = await CaseMember.findOne({
+          caseId: caseDoc._id,
+          userId,
+          status: 'Accepted',
+        });
+        if (
+          membership &&
+          (membership.permissions?.includes('manage_documents') ||
+            membership.permissions?.includes('view_documents') ||
+            membership.role === 'Lead Attorney')
+        ) {
+          hasMemberAccess = true;
+        }
+      }
+
+      if (!isOwner && !hasMemberAccess) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'UNAUTHORIZED_CASE_ACCESS',
+            message: 'You do not have permission to attach documents to this case matter',
+          },
+        });
+      }
+
+      targetCaseId = caseDoc._id;
+    }
+
+    // 4. Document category normalization
+    let category = 'OTHER';
+    const rawCategory = (req.body.documentCategory || req.body.category || '').toUpperCase().trim();
+    if (DOCUMENT_CATEGORIES.includes(rawCategory)) {
+      category = rawCategory;
+    }
+
+    // 5. Duplicate upload check for this user
+    const existingDoc = await Document.findOne({
+      ownerId: userId,
+      sha256Hash: validation.sha256Hash,
+    });
+
+    if (existingDoc) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'DUPLICATE_DOCUMENT',
+          message: `A document with identical SHA-256 hash already exists in your workspace (${existingDoc.fileName}).`,
+        },
+        data: {
+          existingDocumentId: existingDoc._id,
+        },
+      });
+    }
+
+    // 6. Generate secure random storage key
+    const documentId = new mongoose.Types.ObjectId();
+    const storageKey = storageService.buildStorageKey({
+      userId,
+      caseId: targetCaseId,
+      documentId,
+      fileName: validation.fileName,
+    });
+    storedKey = storageKey;
+
+    // 7. Persist file to private storage
+    await storageService.saveFile({
+      storageKey,
+      buffer: fileBuffer,
+    });
+
+    // 8. Persist document metadata in MongoDB
+    let doc;
+    try {
+      doc = await Document.create({
+        _id: documentId,
+        caseId: targetCaseId,
+        ownerId: userId, // Always server-enforced, never from req.body
+        fileName: validation.fileName,
+        fileSizeBytes: validation.fileSizeBytes,
+        mimeType: validation.mimeType,
+        documentCategory: category,
+        storageKey,
+        sha256Hash: validation.sha256Hash,
+        pageCount: 0,
+        paragraphCount: 0,
+        extractedTextLength: 0,
+        isScanned: false,
+        ocrStatus: 'NOT_REQUIRED',
+        status: 'uploaded',
+        processingProgress: 0,
+      });
+    } catch (dbErr) {
+      // Rollback file from storage if DB persistence fails
+      await storageService.deleteFile({ storageKey });
+      throw dbErr;
+    }
+
+    // If attached to a case, record timeline event
+    if (targetCaseId) {
+      try {
+        await TimelineEvent.create({
+          caseId: targetCaseId,
+          eventDate: new Date(),
+          title: 'Document Uploaded',
+          description: `Document '${doc.fileName}' (${(doc.fileSizeBytes / 1024 / 1024).toFixed(2)} MB) uploaded to matter.`,
+          eventType: 'Pleading Filed',
+        });
+      } catch (timelineErr) {
+        console.warn('[Timeline Event Creation Failed]:', timelineErr.message);
+      }
+    }
+
+    // Audit log
+    await recordAuditLog({
+      req,
+      userId,
+      action: 'DOCUMENT_UPLOAD',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: {
+        fileName: doc.fileName,
+        fileSizeBytes: doc.fileSizeBytes,
+        mimeType: doc.mimeType,
+        documentCategory: doc.documentCategory,
+        caseId: targetCaseId ? targetCaseId.toString() : null,
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        document: {
+          _id: doc._id,
+          fileName: doc.fileName,
+          fileSizeBytes: doc.fileSizeBytes,
+          mimeType: doc.mimeType,
+          documentCategory: doc.documentCategory,
+          caseId: doc.caseId,
+          ownerId: doc.ownerId,
+          status: doc.status,
+          pageCount: doc.pageCount,
+          sha256Hash: doc.sha256Hash,
+          createdAt: doc.createdAt,
+        },
+      },
+      message: 'Legal document uploaded and stored securely in private storage',
+    });
+  } catch (error) {
+    if (storedKey) {
+      try {
+        await storageService.deleteFile({ storageKey: storedKey });
+      } catch (cleanupErr) {
+        console.warn('[Storage Cleanup Failed]:', cleanupErr.message);
+      }
+    }
+    console.error('[Document Upload Error]:', error);
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to process document upload: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents
+ * List all documents owned by the authenticated user
+ */
+export const listUserDocuments = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { category, status, caseId, page = 1, limit = 20 } = req.query;
+
+    const filter = { ownerId: userId };
+    if (category) {
+      filter.documentCategory = String(category).toUpperCase();
+    }
+    if (status) {
+      filter.status = String(status).toLowerCase();
+    }
+    if (caseId) {
+      if (mongoose.Types.ObjectId.isValid(caseId)) {
+        filter.caseId = caseId;
+      }
+    }
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const skip = (pageNum - 1) * limitNum;
+
+    const [documents, total] = await Promise.all([
+      Document.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .populate('caseId', 'title caseNumber status'),
+      Document.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documents,
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages: Math.ceil(total / limitNum) || 1,
+      },
+      message: 'User documents retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to list documents: ' + error.message },
+    });
+  }
+};
 
 /**
  * POST /api/v1/cases/:caseId/documents/upload-intent
@@ -161,27 +454,34 @@ export const listDocuments = async (req, res) => {
 };
 
 /**
- * Helper to check case access for standalone document queries
+ * Helper to check case access for standalone or case-attached document queries
  */
 const verifyDocAccess = async (req, doc) => {
   const userId = req.user._id;
 
-  // Direct case owner
-  const caseDoc = await Case.findById(doc.caseId);
-  if (!caseDoc) return null;
-
-  if (caseDoc.ownerId.equals(userId) || doc.ownerId.equals(userId)) {
-    return { caseDoc, role: 'owner', isOwner: true };
+  // Direct owner of the document
+  if (doc.ownerId && doc.ownerId.equals(userId)) {
+    return { role: 'owner', isOwner: true };
   }
 
-  const membership = await CaseMember.findOne({
-    caseId: doc.caseId,
-    userId,
-    status: 'Accepted',
-  });
+  // If attached to a case matter, check case ownership and membership
+  if (doc.caseId) {
+    const caseDoc = await Case.findById(doc.caseId);
+    if (!caseDoc) return null;
 
-  if (membership) {
-    return { caseDoc, role: membership.role, permissions: membership.permissions, isOwner: false };
+    if (caseDoc.ownerId.equals(userId)) {
+      return { caseDoc, role: 'owner', isOwner: true };
+    }
+
+    const membership = await CaseMember.findOne({
+      caseId: doc.caseId,
+      userId,
+      status: 'Accepted',
+    });
+
+    if (membership) {
+      return { caseDoc, role: membership.role, permissions: membership.permissions, isOwner: false };
+    }
   }
 
   return null;
@@ -202,7 +502,9 @@ export const getDocumentById = async (req, res) => {
       });
     }
 
-    const doc = await Document.findById(docId).populate('ownerId', 'fullName email');
+    const doc = await Document.findById(docId)
+      .populate('ownerId', 'fullName email')
+      .populate('caseId', 'title caseNumber');
     if (!doc) {
       return res.status(404).json({
         success: false,
@@ -229,6 +531,68 @@ export const getDocumentById = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to retrieve document: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/download
+ * Download raw binary file from private storage
+ */
+export const downloadDocument = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Access denied to download this legal document' },
+      });
+    }
+
+    let fileBuffer;
+    try {
+      fileBuffer = await storageService.readFile({ storageKey: doc.storageKey });
+    } catch (err) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'FILE_NOT_FOUND', message: 'Document file not found in private storage' },
+      });
+    }
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'DOCUMENT_DOWNLOAD',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: { fileName: doc.fileName },
+    });
+
+    res.setHeader('Content-Type', doc.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(doc.fileName)}"`);
+    res.setHeader('Content-Length', fileBuffer.length);
+    return res.status(200).send(fileBuffer);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to download document: ' + error.message },
     });
   }
 };
@@ -298,7 +662,7 @@ export const getDownloadUrl = async (req, res) => {
 
 /**
  * DELETE /api/v1/documents/:docId
- * Delete document metadata record
+ * Delete document metadata record and private storage file
  */
 export const deleteDocument = async (req, res) => {
   try {
@@ -330,6 +694,15 @@ export const deleteDocument = async (req, res) => {
     // Unlink any associated evidence items
     await EvidenceItem.updateMany({ documentId: doc._id }, { documentId: null });
 
+    // Clean up private storage file
+    if (doc.storageKey) {
+      try {
+        await storageService.deleteFile({ storageKey: doc.storageKey });
+      } catch (storageErr) {
+        console.warn('[Storage Delete Warning]:', storageErr.message);
+      }
+    }
+
     await Document.deleteOne({ _id: doc._id });
 
     await recordAuditLog({
@@ -343,7 +716,7 @@ export const deleteDocument = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Document metadata record deleted successfully',
+      message: 'Document metadata record and private storage file deleted successfully',
     });
   } catch (error) {
     return res.status(500).json({
