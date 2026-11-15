@@ -1,0 +1,71 @@
+{
+  "sourceTitle": "Supreme Court Judgment - Navtej Singh Johar & Ors. v. Union of India",
+  "sourceType": "Supreme Court Judgment",
+  "issuingAuthority": "Supreme Court of India",
+  "publicationDate": "2018-09-06",
+  "caseName": "Navtej Singh Johar & Ors. v. Union of India",
+  "court": "Supreme Court of India",
+  "neutralCitation": "2018 INSC 793",
+  "officialCitation": "(2018) 10 SCC 1",
+  "caseNumber": "Writ Petition (Criminal) No. 76 of 2016",
+  "judgmentDate": "2018-09-06",
+  "benchMembers": [
+    "Dipak Misra, CJI",
+    "R.F. Nariman, J.",
+    "A.M. Khanwilkar, J.",
+    "D.Y. Chandrachud, J.",
+    "Indu Malhotra, J."
+  ],
+  "facts": "A five-judge Constitution Bench was constituted to re-examine the constitutional validity of Section 377 of the Indian Penal Code 1860, which criminalized consensual sexual acts of adults in private. The reference challenged the previous judgment of a two-judge bench in Suresh Kumar Koushal v. Naz Foundation (2014) which had reversed the Delhi High Court's Naz Foundation verdict.",
+  "issues": [
+    "Whether Section 377 IPC to the extent it criminalizes consensual carnal intercourse between adults in private violates Articles 14, 15, 19(1)(a), and 21 of the Constitution",
+    "Whether Suresh Kumar Koushal v. Naz Foundation (2014) correctly decided the constitutional challenge"
+  ],
+  "arguments": {
+    "petitioners": "Section 377 IPC violates fundamental rights of equality, bodily autonomy, and privacy. Sexual orientation is an innate attribute of identity protected under Article 21 and non-discrimination under Article 15.",
+    "respondents": "The Union of India left the decision to the wisdom of the court with respect to consenting adults. Interveners argued that traditional societal morals and public health justified the retention of the penal prohibition."
+  },
+  "courtReasoning": "Constitutional morality must always triumph over popular or majoritarian morality. Section 377 IPC creates an unreasonable classification and penalizes consensual behavior in private, violating individual autonomy, dignity, and equality. Suresh Kumar Koushal was wrongly decided.",
+  "decisionOutcome": "Section 377 IPC declared unconstitutional in so far as it criminalizes consensual sexual conduct between adults in private; Suresh Kumar Koushal expressly overruled",
+  "ratioDecidendi": "Section 377 of the Indian Penal Code 1860, in so far as it penalizes consensual sexual conduct between adults in private, is violative of Articles 14, 15, 19, and 21 of the Constitution. Consensual adult relationships in private are an essential component of personal dignity and privacy.",
+  "obiterDicta": "History owes an apology to members of the LGBT community and their families for the delay in providing redress for the ignominy and ostracism they suffered under colonial law.",
+  "statutoryProvisionsCited": [
+    "IPC 1860: Section 377",
+    "Constitution of India: Article 14",
+    "Constitution of India: Article 15",
+    "Constitution of India: Article 19",
+    "Constitution of India: Article 21"
+  ],
+  "precedentsCited": [
+    {
+      "caseName": "Suresh Kumar Koushal v. Naz Foundation",
+      "citation": "(2014) 1 SCC 1",
+      "treatment": "overruled",
+      "relevanceNote": "Expressly overruled as constitutionally unsustainable and inconsistent with Part III."
+    },
+    {
+      "caseName": "Justice K.S. Puttaswamy v. Union of India",
+      "citation": "(2017) 10 SCC 1",
+      "treatment": "followed",
+      "relevanceNote": "Followed for recognition of privacy, bodily autonomy, and identity under Article 21."
+    },
+    {
+      "caseName": "NALSA v. Union of India",
+      "citation": "(2014) 5 SCC 438",
+      "treatment": "followed",
+      "relevanceNote": "Followed for gender identity and expression protections under Articles 14 and 21."
+    }
+  ],
+  "authoritativeParagraphs": [
+    {
+      "paraNumber": 253,
+      "text": "Constitutional morality ought to guide the Court in declaring rights and obligations. Popular morality cannot trump the guarantee of fundamental rights under the Constitution."
+    },
+    {
+      "paraNumber": 268,
+      "text": "Section 377 IPC is unconstitutional in so far as it criminalizes consensual sexual acts of adults in private. Bestiality and non-consensual carnal acts continue to remain an offense."
+    }
+  ],
+  "precedentClassification": "binding",
+  "verificationStatus": "VERIFIED"
+}

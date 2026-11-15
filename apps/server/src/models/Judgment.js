@@ -3,14 +3,28 @@ import mongoose from 'mongoose';
 /**
  * Judgment Mongoose Schema
  * Collection: judgments
- * Purpose: Canonical repository of reported judgments, judicial benches, citations, and ratio decidendi.
- * Adheres strictly to docs/database-schema.md
+ * Purpose: Canonical repository of reported judgments, judicial benches, citations, ratio decidendi, and precedent hierarchies.
+ * Adheres strictly to docs/database-schema.md and docs/phase-7-database-design.md
  */
 
 const authoritativeParagraphSchema = new mongoose.Schema(
   {
     paraNumber: { type: Number, required: true },
     text: { type: String, required: true },
+  },
+  { _id: false }
+);
+
+const citedPrecedentSchema = new mongoose.Schema(
+  {
+    caseName: { type: String, required: true },
+    citation: { type: String, required: true },
+    treatment: {
+      type: String,
+      enum: ['followed', 'distinguished', 'overruled', 'referred', 'cited'],
+      default: 'referred',
+    },
+    relevanceNote: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -44,6 +58,11 @@ const judgmentSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Official citation is required'],
       trim: true,
+    },
+    caseNumber: {
+      type: String,
+      trim: true,
+      default: null,
     },
     judgmentDate: {
       type: Date,
@@ -80,9 +99,33 @@ const judgmentSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Court reasoning is required'],
     },
+    precedentsCited: {
+      type: [citedPrecedentSchema],
+      default: [],
+    },
     authoritativeParagraphs: {
       type: [authoritativeParagraphSchema],
       default: [],
+    },
+    precedentClassification: {
+      type: String,
+      enum: ['binding', 'persuasive', 'distinguishable', 'overruled'],
+      default: 'binding',
+    },
+    sourceFile: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    sourceHash: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    verificationStatus: {
+      type: String,
+      enum: ['VERIFIED', 'PENDING_VERIFICATION'],
+      default: 'VERIFIED',
     },
   },
   {
@@ -91,11 +134,15 @@ const judgmentSchema = new mongoose.Schema(
   }
 );
 
-// Indexes defined in docs/database-schema.md
+// Indexes defined in docs/database-schema.md & docs/phase-7-database-design.md
 judgmentSchema.index({ neutralCitation: 1 }, { unique: true, sparse: true });
 judgmentSchema.index({ officialCitation: 1 });
 judgmentSchema.index({ court: 1, judgmentDate: -1 });
-judgmentSchema.index({ caseName: 'text', ratioDecidendi: 'text' });
+judgmentSchema.index({ statutoryProvisionsCited: 1 });
+judgmentSchema.index(
+  { caseName: 'text', ratioDecidendi: 'text', facts: 'text' },
+  { weights: { caseName: 10, ratioDecidendi: 5, facts: 1 }, name: 'JudgmentTextIndex' }
+);
 
 const Judgment = mongoose.model('Judgment', judgmentSchema);
 

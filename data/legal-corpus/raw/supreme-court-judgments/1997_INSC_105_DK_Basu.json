@@ -1,0 +1,70 @@
+{
+  "sourceTitle": "Supreme Court Judgment - D.K. Basu v. State of West Bengal",
+  "sourceType": "Supreme Court Judgment",
+  "issuingAuthority": "Supreme Court of India",
+  "publicationDate": "1997-12-18",
+  "caseName": "D.K. Basu v. State of West Bengal",
+  "court": "Supreme Court of India",
+  "neutralCitation": "1997 INSC 105",
+  "officialCitation": "(1997) 1 SCC 416",
+  "caseNumber": "Writ Petition (Crl.) No. 592 of 1987",
+  "judgmentDate": "1997-12-18",
+  "benchMembers": [
+    "Kuldip Singh, J.",
+    "Dr. A.S. Anand, J."
+  ],
+  "facts": "A letter sent by the Executive Chairman of Legal Aid Services, West Bengal, regarding frequent custodial deaths and police brutality was treated as a public interest writ petition under Article 32. The Court observed widespread abuse of the power of arrest and lack of transparency during detention.",
+  "issues": [
+    "Whether binding institutional safeguards and preventive guidelines are necessary to curb custodial violence and deaths in police custody",
+    "What specific procedural requirements must police officers adhere to when arresting and detaining any person"
+  ],
+  "arguments": {
+    "petitioners": "Custodial violence, torture, and deaths strike at the root of rule of law and Article 21. Binding preventive directives and compensatory remedies against state functionaries are urgently required.",
+    "respondents": "Law enforcement agencies require reasonable latitude in dealing with dangerous criminals and maintaining public order, while conceding that torture is impermissible."
+  },
+  "courtReasoning": "Custodial violence is a calculated assault on human dignity. The expression 'life or personal liberty' under Article 21 includes the right to live with human dignity and not to be subjected to torture. Transparency and accountability during arrest and interrogation are essential safeguards against abuse.",
+  "decisionOutcome": "Eleven mandatory guidelines formulated for all arrests and custodial detentions in India; strict departmental and contempt action mandated for breach",
+  "ratioDecidendi": "Police personnel effecting arrest must wear clear identification badges, prepare a contemporaneous memo of arrest witnessed by a family member or local respectable citizen, inform a nominated relative/friend of the arrest within 8 to 12 hours, permit medical examination of the arrestee every 48 hours, and allow the arrestee to meet legal counsel during interrogation.",
+  "obiterDicta": "Monetary compensation for established custodial torture is an acknowledged remedy under public law for breach of Article 21, independent of criminal prosecution of offending officers.",
+  "statutoryProvisionsCited": [
+    "CrPC 1973: Section 41",
+    "CrPC 1973: Section 50",
+    "CrPC 1973: Section 54",
+    "CrPC 1973: Section 57",
+    "BNSS 2023: Section 35",
+    "BNSS 2023: Section 37",
+    "BNSS 2023: Section 53",
+    "Constitution of India: Article 21",
+    "Constitution of India: Article 22"
+  ],
+  "precedentsCited": [
+    {
+      "caseName": "Nilabati Behera v. State of Orissa",
+      "citation": "(1993) 2 SCC 746",
+      "treatment": "followed",
+      "relevanceNote": "Followed for the principle of strict liability and public law compensation for custodial death under Article 21."
+    },
+    {
+      "caseName": "Joginder Kumar v. State of U.P.",
+      "citation": "(1994) 4 SCC 260",
+      "treatment": "followed",
+      "relevanceNote": "Followed regarding the imperative need to curb unnecessary arrests."
+    }
+  ],
+  "authoritativeParagraphs": [
+    {
+      "paraNumber": 35,
+      "text": "The police personnel carrying out the arrest and handling the interrogation of the arrestee should bear accurate, visible, and clear identification and name tags with their designations."
+    },
+    {
+      "paraNumber": 36,
+      "text": "The officer carrying out the arrest shall prepare a memo of arrest at the time of arrest and such memo shall be attested by at least one witness who may be either a member of the family of the arrestee or a respectable person of the locality."
+    },
+    {
+      "paraNumber": 37,
+      "text": "A person who has been arrested or detained and is being held in custody in a police station or interrogation center shall be entitled to have one friend or relative or other person known to him or having interest in his welfare informed as soon as practicable."
+    }
+  ],
+  "precedentClassification": "binding",
+  "verificationStatus": "VERIFIED"
+}

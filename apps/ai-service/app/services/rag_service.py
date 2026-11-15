@@ -403,10 +403,24 @@ class RAGService:
 
         try:
             prompt = self._build_context_prompt(query, retrieved_chunks, history)
-            response = client.models.generate_content(
-                model=self.model_name,
-                contents=prompt,
-            )
+            
+            # Retry loop for transient 503 / 429 load spikes
+            response = None
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    response = client.models.generate_content(
+                        model=self.model_name,
+                        contents=prompt,
+                    )
+                    break
+                except Exception as ex:
+                    ex_msg = str(ex)
+                    if ("503" in ex_msg or "429" in ex_msg or "UNAVAILABLE" in ex_msg) and attempt < max_retries - 1:
+                        import time
+                        time.sleep(2 * (attempt + 1))
+                        continue
+                    raise
 
             raw_text = response.text if hasattr(response, "text") and response.text else ""
             if not raw_text.strip():

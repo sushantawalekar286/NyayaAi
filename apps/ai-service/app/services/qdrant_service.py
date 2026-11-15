@@ -74,7 +74,12 @@ class QdrantService:
         if self._client is not None:
             return self._client
         try:
-            self._client = QdrantClient(url=self.url, api_key=self.api_key, timeout=5.0)
+            self._client = QdrantClient(
+                url=self.url,
+                api_key=self.api_key if self.api_key and len(self.api_key.strip()) > 0 else None,
+                timeout=2.0,
+                check_compatibility=False,
+            )
             return self._client
         except Exception as e:
             logger.error(f"Failed to connect to Qdrant at {self.url}: {str(e)}")
@@ -102,6 +107,25 @@ class QdrantService:
                 "embeddingVersion": expected["version"],
                 "isCompatible": True,
                 "isMockMode": True,
+            }
+
+        # Fast socket connection check before invoking QdrantClient to prevent hanging on offline host
+        import socket
+        from urllib.parse import urlparse
+        try:
+            parsed = urlparse(self.url)
+            host = parsed.hostname or "localhost"
+            port = parsed.port or 6333
+            with socket.create_connection((host, port), timeout=0.5):
+                pass
+        except (socket.timeout, ConnectionRefusedError, OSError):
+            return {
+                "collectionName": collection_name,
+                "exists": False,
+                "pointsCount": 0,
+                "error": "Qdrant server unreachable",
+                "isCompatible": False,
+                "isMockMode": False,
             }
 
         try:
@@ -183,6 +207,29 @@ class QdrantService:
                 "geminiApiKeyConfigured": is_gemini_configured,
                 "collections": collections_info,
                 "status": "ready (mock_mode)",
+            }
+
+        # Fast socket connection check before invoking QdrantClient to prevent hanging on offline host
+        import socket
+        from urllib.parse import urlparse
+        try:
+            parsed = urlparse(self.url)
+            host = parsed.hostname or "localhost"
+            port = parsed.port or 6333
+            with socket.create_connection((host, port), timeout=0.5):
+                pass
+        except (socket.timeout, ConnectionRefusedError, OSError):
+            return {
+                "qdrantUrl": self.url,
+                "qdrantReachable": False,
+                "embeddingModel": APPROVED_EMBEDDING_MODEL,
+                "embeddingVersion": APPROVED_EMBEDDING_VERSION,
+                "vectorDimensions": APPROVED_VECTOR_DIMENSION,
+                "distanceMetric": APPROVED_DISTANCE_METRIC,
+                "geminiApiKeyConfigured": is_gemini_configured,
+                "collections": {col: {"exists": False, "points_count": 0} for col in COLLECTION_CONFIGS},
+                "status": "boundary_locked_awaiting_prerequisites",
+                "message": f"Qdrant at {self.url} is unreachable or uninitialized.",
             }
 
         try:
@@ -454,6 +501,18 @@ class QdrantService:
             raise ValueError(f"Unauthorized collection: {collection_name}")
         if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
             return len(self._mock_storage.get(collection_name, []))
+        # Fast socket connection check before invoking QdrantClient to prevent hanging on offline host
+        import socket
+        from urllib.parse import urlparse
+        try:
+            parsed = urlparse(self.url)
+            host = parsed.hostname or "localhost"
+            port = parsed.port or 6333
+            with socket.create_connection((host, port), timeout=0.5):
+                pass
+        except (socket.timeout, ConnectionRefusedError, OSError):
+            return 0
+
         try:
             client = self.get_client()
             return client.get_collection(collection_name).points_count

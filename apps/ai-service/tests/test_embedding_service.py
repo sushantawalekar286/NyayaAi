@@ -27,7 +27,7 @@ class TestEmbeddingService(unittest.TestCase):
         self.assertEqual(empty, "")
 
     def test_missing_credentials(self):
-        service = EmbeddingService(api_key=None, mock_mode=False)
+        service = EmbeddingService(api_key="", mock_mode=False)
         with self.assertRaises(MissingCredentialsError):
             service.generate_embedding("Section 302 IPC")
 

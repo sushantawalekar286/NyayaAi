@@ -62,7 +62,7 @@ class EmbeddingService:
         dimension: Optional[int] = None,
         mock_mode: bool = False,
     ):
-        self.api_key = api_key or settings.GEMINI_API_KEY
+        self.api_key = api_key if api_key is not None else settings.GEMINI_API_KEY
         self.model_name = model_name or settings.GEMINI_EMBEDDING_MODEL
         self.dimension = dimension or settings.EMBEDDING_DIMENSION
         self.version = EMBEDDING_VERSION

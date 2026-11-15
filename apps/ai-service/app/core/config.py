@@ -76,8 +76,10 @@ class Settings(BaseSettings):
             )
         return v
 
+    _env_path: str = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_env_path, ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

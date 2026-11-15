@@ -199,3 +199,84 @@ export const checkQdrantHealth = async () => {
     };
   }
 };
+
+/**
+ * Searches judgments using dense vector embeddings via the internal AI service.
+ * (docs/phase-7-api-contracts.md Section 3.1)
+ */
+export const searchJudgmentsSemantic = async ({ query, court, classification, limit = 10 }) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/judgments/search`,
+      { query, court, classification, limit },
+      { headers, timeout: 10000 }
+    );
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Semantic judgment search error'
+      );
+      err.statusCode = error.response.status;
+      throw err;
+    }
+    const err = new Error('AI Intelligence semantic judgment service is temporarily unreachable.');
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
+ * Discovers and synthesizes precedents for a legal controversy via the internal AI service.
+ * (docs/phase-7-api-contracts.md Section 3.2)
+ */
+export const findPrecedentsSemantic = async ({
+  legalIssue,
+  courtFilter,
+  statuteFilter,
+  maxResults = 5,
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/judgments/precedent-finder`,
+      { legalIssue, courtFilter, statuteFilter, maxResults },
+      { headers, timeout: 15000 }
+    );
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Precedent finder error'
+      );
+      err.statusCode = error.response.status;
+      throw err;
+    }
+    const err = new Error('AI Precedent Finder service is temporarily unreachable.');
+    err.statusCode = 503;
+    throw err;
+  }
+};
