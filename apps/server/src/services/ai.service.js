@@ -280,3 +280,111 @@ export const findPrecedentsSemantic = async ({
     throw err;
   }
 };
+
+/**
+ * Invokes the internal Python FastAPI document extraction service.
+ * Supports base64 payload.
+ * (Phase 8 Step 4)
+ */
+export const extractDocumentContent = async ({
+  documentId,
+  fileName,
+  mimeType,
+  fileBuffer,
+  options = {},
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const contentBase64 = fileBuffer.toString('base64');
+
+  const payload = {
+    documentId: String(documentId),
+    fileName,
+    mimeType,
+    contentBase64,
+    options,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/extract`,
+      payload,
+      {
+        headers,
+        timeout: 45000,
+        proxy: false,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Document extraction service error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Intelligence document extraction service is temporarily unreachable.'
+        : `AI extraction service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
+ * Retrieves the OCR engine configuration and capability status from the internal AI service.
+ * (Phase 8 Step 4)
+ */
+export const getOcrStatus = async () => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    Accept: 'application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  try {
+    const response = await axios.get(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/documents/ocr-status`,
+      {
+        headers,
+        timeout: 5000,
+        proxy: false,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Failed to fetch OCR status'
+      );
+      err.statusCode = error.response.status;
+      throw err;
+    }
+    const err = new Error('AI OCR status service is temporarily unreachable.');
+    err.statusCode = 503;
+    throw err;
+  }
+};

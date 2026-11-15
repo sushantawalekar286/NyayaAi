@@ -145,25 +145,126 @@ Securely removes a document, its vector points from Qdrant, and its analysis rec
 ```
 
 ### 1.5 `POST /api/v1/documents/:documentId/process`
-Triggers text extraction, structure parsing, scanned page detection, and vector chunking into Qdrant.
+Triggers multi-format text extraction, structure parsing, scanned page detection, and paragraph segmentation.
 - **Response `200 OK`**:
 ```json
 {
   "success": true,
   "data": {
     "documentId": "6735a123f1a2b3c4d5e6f707",
-    "pagesExtracted": 4,
-    "paragraphsExtracted": 18,
-    "chunksIndexed": 12,
+    "status": "analyzed",
+    "format": "PDF",
+    "pageCount": 4,
+    "paragraphCount": 18,
+    "tableCount": 0,
+    "extractedTextLength": 3200,
+    "segmentCount": 8,
     "isScanned": false,
     "ocrStatus": "NOT_REQUIRED",
-    "status": "analyzed"
+    "processingDurationMs": 142
   },
-  "message": "Document processed and indexed successfully"
+  "message": "Document processed and text extracted successfully"
+}
+```
+- **Response `409 Conflict`**: If document is currently processing (`code: "DOCUMENT_ALREADY_PROCESSING"`).
+- **Response `422 Unprocessable Entity`**: If scanned without OCR (`code: "OCR_ENGINE_NOT_CONFIGURED"`) or legacy DOC (`code: "UNSUPPORTED_EXTRACTION_FORMAT"`).
+
+### 1.6 `GET /api/v1/documents/:documentId/processing-status`
+Retrieves live processing progress and status metrics for an authorized document.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "fileName": "Commercial_Agreement.docx",
+    "status": "analyzed",
+    "processingProgress": 100,
+    "isScanned": false,
+    "ocrStatus": "NOT_REQUIRED",
+    "pageCount": 2,
+    "paragraphCount": 8,
+    "extractedTextLength": 620,
+    "errorMessage": null,
+    "updatedAt": "2026-11-15T10:15:00.000Z"
+  },
+  "message": "Document processing status retrieved"
 }
 ```
 
-### 1.6 `POST /api/v1/documents/:documentId/analyze`
+### 1.7 `GET /api/v1/documents/:documentId/extraction`
+Retrieves complete extraction artifact including structured pages, paragraphs, tables, and retrieval segments.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f707",
+    "fileName": "Commercial_Agreement.docx",
+    "format": "DOCX",
+    "pageCount": 2,
+    "paragraphCount": 8,
+    "tableCount": 1,
+    "extractedTextLength": 620,
+    "segmentCount": 2,
+    "isScanned": false,
+    "ocrStatus": "NOT_REQUIRED",
+    "status": "analyzed",
+    "pages": [],
+    "paragraphs": [
+      {
+        "paragraphIndex": 0,
+        "pageNumber": 1,
+        "type": "heading",
+        "style": "Heading1",
+        "text": "NON-DISCLOSURE AGREEMENT",
+        "charCount": 24
+      }
+    ],
+    "tables": [
+      {
+        "tableIndex": 0,
+        "rowCount": 3,
+        "columnCount": 2,
+        "preview": "Party | Jurisdiction..."
+      }
+    ],
+    "segments": [
+      {
+        "chunkIndex": 0,
+        "pageNumber": 1,
+        "startParagraph": 0,
+        "endParagraph": 3,
+        "charCount": 350,
+        "text": "..."
+      }
+    ]
+  },
+  "message": "Document extraction retrieved successfully"
+}
+```
+
+### 1.8 `GET /api/v1/documents/ocr-status`
+Returns environment OCR engine capability and installation status.
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "available": false,
+    "status": "NOT_CONFIGURED",
+    "ocrStatus": "NOT_CONFIGURED",
+    "engine": null,
+    "binary_path": null,
+    "pytesseract_installed": false,
+    "supported_languages": [],
+    "message": "OCR engine (Tesseract) is not detected in environment. Image-only pages cannot be transcribed without OCR binaries."
+  },
+  "message": "OCR engine capability status retrieved"
+}
+```
+
+### 1.9 `POST /api/v1/documents/:documentId/analyze`
 Generates structured legal intelligence based on document category.
 - **Request Body**:
 ```json
@@ -260,7 +361,9 @@ Protected by `X-AI-Service-Secret` header.
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/api/v1/internal/documents/extract` | `POST` | Multi-format text extraction (PDF, DOCX, TXT), scanned detection |
+| `/api/v1/internal/documents/extract` | `POST` | Multi-format text extraction (PDF, DOCX, TXT), scanned detection (JSON Base64) |
+| `/api/v1/internal/documents/extract-raw` | `POST` | Binary streaming document text extraction with header metadata |
+| `/api/v1/internal/documents/ocr-status` | `GET` | Reports Tesseract binary and pytesseract availability in Python environment |
 | `/api/v1/internal/documents/index` | `POST` | Paragraph chunking, embedding generation, Qdrant upsert |
 | `/api/v1/internal/documents/analyze` | `POST` | Structured Gemini generation (FIR, Notice, Contract, Summary) |
 | `/api/v1/internal/documents/chat` | `POST` | Document-grounded RAG retrieval & answer generation |

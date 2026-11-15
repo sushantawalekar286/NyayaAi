@@ -6,6 +6,10 @@ import {
   downloadDocument,
   getDownloadUrl,
   deleteDocument,
+  processDocument,
+  getProcessingStatus,
+  getExtractionMetadata,
+  getOcrCapabilities,
 } from '../controllers/document.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
@@ -18,11 +22,23 @@ router.use(authMiddleware);
 // POST /api/v1/documents/upload - Secure authenticated document upload
 router.post('/upload', documentUploadMiddleware, uploadDocument);
 
+// GET /api/v1/documents/ocr-status - Retrieve OCR engine capability status
+router.get('/ocr-status', getOcrCapabilities);
+
 // GET /api/v1/documents - List documents owned by user
 router.get('/', listUserDocuments);
 
 // GET /api/v1/documents/:docId - Retrieve document metadata
 router.get('/:docId', getDocumentById);
+
+// POST /api/v1/documents/:docId/process - Trigger text extraction & segmentation
+router.post('/:docId/process', processDocument);
+
+// GET /api/v1/documents/:docId/processing-status - Live processing progress & status
+router.get('/:docId/processing-status', getProcessingStatus);
+
+// GET /api/v1/documents/:docId/extraction - Structured extraction, paragraphs & tables
+router.get('/:docId/extraction', getExtractionMetadata);
 
 // GET /api/v1/documents/:docId/download - Download raw file binary from private storage
 router.get('/:docId/download', downloadDocument);

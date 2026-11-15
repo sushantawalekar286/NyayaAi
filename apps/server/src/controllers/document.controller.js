@@ -7,6 +7,7 @@ import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
+import { extractDocumentContent, getOcrStatus } from '../services/ai.service.js';
 
 /**
  * POST /api/v1/documents/upload
@@ -717,12 +718,17 @@ export const deleteDocument = async (req, res) => {
     // Unlink any associated evidence items
     await EvidenceItem.updateMany({ documentId: doc._id }, { documentId: null });
 
-    // Clean up private storage file
+    // Clean up private storage file & extraction artifact
     if (doc.storageKey) {
       try {
         await storageService.deleteFile({ storageKey: doc.storageKey });
       } catch (storageErr) {
         console.warn('[Storage Delete Warning]:', storageErr.message);
+      }
+      try {
+        await storageService.deleteFile({ storageKey: `${doc.storageKey}.extraction.json` });
+      } catch {
+        // Extraction file may not exist
       }
     }
 
@@ -745,6 +751,375 @@ export const deleteDocument = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to delete document: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/process
+ * Triggers multi-format extraction and paragraph segmentation pipeline
+ * (Phase 8 Step 4)
+ */
+export const processDocument = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access || (!access.isOwner && !access.permissions?.includes('manage_documents'))) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to process this document' },
+      });
+    }
+
+    // Idempotent processing check: If currently processing, reject concurrent attempts with 409
+    if (doc.status === 'processing') {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_ALREADY_PROCESSING',
+          message: 'Document is currently being processed by the extraction pipeline',
+        },
+      });
+    }
+
+    // Set status to processing & initialize progress
+    doc.status = 'processing';
+    doc.processingProgress = 10;
+    doc.errorMessage = null;
+    await doc.save();
+
+    // Read stored file from private storage
+    let fileBuffer;
+    try {
+      fileBuffer = await storageService.readFile({ storageKey: doc.storageKey });
+    } catch (storageErr) {
+      doc.status = 'failed';
+      doc.processingProgress = 0;
+      doc.errorMessage = 'Document binary file missing from private storage: ' + storageErr.message;
+      await doc.save();
+      return res.status(500).json({
+        success: false,
+        error: { code: 'FILE_NOT_FOUND', message: 'Document binary file missing from private storage' },
+      });
+    }
+
+    // Invoke AI extraction service
+    let extractionResult;
+    try {
+      extractionResult = await extractDocumentContent({
+        documentId: doc._id,
+        fileName: doc.fileName,
+        mimeType: doc.mimeType,
+        fileBuffer,
+      });
+    } catch (aiErr) {
+      doc.status = 'failed';
+      doc.processingProgress = 0;
+      doc.errorMessage = aiErr.message || 'AI document extraction service failed';
+      await doc.save();
+
+      const statusCode = aiErr.statusCode || 503;
+      return res.status(statusCode).json({
+        success: false,
+        error: {
+          code: 'EXTRACTION_SERVICE_ERROR',
+          message: aiErr.message || 'AI document extraction service failed',
+        },
+      });
+    }
+
+    // Handle extraction outcome
+    if (!extractionResult.success) {
+      const errCode = extractionResult.error?.code || 'EXTRACTION_FAILED';
+      const errMsg = extractionResult.error?.message || 'Document text extraction failed';
+      const ocrStatus =
+        extractionResult.extraction?.ocrStatus ||
+        (errCode === 'OCR_ENGINE_NOT_CONFIGURED'
+          ? 'OCR_ENGINE_NOT_CONFIGURED'
+          : errCode === 'UNSUPPORTED_EXTRACTION_FORMAT'
+          ? 'UNSUPPORTED_EXTRACTION_FORMAT'
+          : 'FAILED');
+
+      doc.status = 'failed';
+      doc.ocrStatus = ocrStatus;
+      doc.isScanned =
+        extractionResult.extraction?.documentType === 'SCANNED' || errCode === 'OCR_ENGINE_NOT_CONFIGURED';
+      doc.errorMessage = errMsg;
+      doc.processingProgress = 0;
+      if (extractionResult.extraction?.pageCount) {
+        doc.pageCount = extractionResult.extraction.pageCount;
+      }
+      await doc.save();
+
+      // Persist failed extraction details for inspection
+      try {
+        const extractionKey = `${doc.storageKey}.extraction.json`;
+        await storageService.saveFile({
+          storageKey: extractionKey,
+          buffer: Buffer.from(JSON.stringify(extractionResult.extraction || {})),
+        });
+      } catch (err) {
+        console.warn('[Extraction Save Warning]:', err.message);
+      }
+
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: errCode,
+          message: errMsg,
+          ocrStatus: doc.ocrStatus,
+        },
+        data: {
+          documentId: doc._id,
+          status: 'failed',
+          ocrStatus: doc.ocrStatus,
+          isScanned: doc.isScanned,
+          pageCount: doc.pageCount,
+        },
+      });
+    }
+
+    // Successful extraction: update MongoDB document record
+    const ext = extractionResult.extraction;
+    doc.pageCount = ext.pageCount || doc.pageCount || 1;
+    doc.paragraphCount = ext.paragraphCount || 0;
+    doc.extractedTextLength = ext.extractedTextLength || 0;
+    doc.isScanned = ext.documentType === 'SCANNED';
+    doc.ocrStatus = ext.ocrStatus || 'NOT_REQUIRED';
+    doc.processingProgress = 100;
+    doc.status = 'analyzed';
+    doc.errorMessage = null;
+    await doc.save();
+
+    // Persist full extraction payload (pages, paragraphs, tables, segments) in private object storage
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    await storageService.saveFile({
+      storageKey: extractionKey,
+      buffer: Buffer.from(JSON.stringify(ext)),
+    });
+
+    // Audit log
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'DOCUMENT_PROCESS',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: {
+        fileName: doc.fileName,
+        format: ext.format,
+        pageCount: doc.pageCount,
+        paragraphCount: doc.paragraphCount,
+        tableCount: ext.tableCount || 0,
+        segmentCount: ext.segmentCount || 0,
+        extractedTextLength: doc.extractedTextLength,
+        ocrStatus: doc.ocrStatus,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        status: doc.status,
+        format: ext.format,
+        pageCount: doc.pageCount,
+        paragraphCount: doc.paragraphCount,
+        tableCount: ext.tableCount || 0,
+        extractedTextLength: doc.extractedTextLength,
+        segmentCount: ext.segmentCount || 0,
+        isScanned: doc.isScanned,
+        ocrStatus: doc.ocrStatus,
+        processingDurationMs: ext.processingDurationMs || 0,
+      },
+      message: 'Document processed and text extracted successfully',
+    });
+  } catch (error) {
+    console.error('[Document Processing Error]:', error);
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to process document: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/processing-status
+ * Retrieve live extraction and processing status
+ * (Phase 8 Step 4)
+ */
+export const getProcessingStatus = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this document status' },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        fileName: doc.fileName,
+        status: doc.status,
+        processingProgress: doc.processingProgress,
+        isScanned: doc.isScanned,
+        ocrStatus: doc.ocrStatus,
+        pageCount: doc.pageCount,
+        paragraphCount: doc.paragraphCount,
+        extractedTextLength: doc.extractedTextLength,
+        errorMessage: doc.errorMessage,
+        updatedAt: doc.updatedAt,
+      },
+      message: 'Document processing status retrieved',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve processing status: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/extraction
+ * Retrieve full extraction metadata, segmented paragraphs, and tables
+ * (Phase 8 Step 4)
+ */
+export const getExtractionMetadata = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this document extraction' },
+      });
+    }
+
+    if (doc.status === 'processing') {
+      return res.status(409).json({
+        success: false,
+        error: { code: 'DOCUMENT_PROCESSING', message: 'Document extraction is still in progress' },
+      });
+    }
+
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    let extractionData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: extractionKey });
+      extractionData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // File not found in storage
+    }
+
+    if (!extractionData) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'EXTRACTION_NOT_FOUND',
+          message: 'Document has not been processed yet or extraction data is unavailable',
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        fileName: doc.fileName,
+        format: extractionData.format,
+        pageCount: doc.pageCount,
+        paragraphCount: doc.paragraphCount,
+        tableCount: extractionData.tableCount || 0,
+        extractedTextLength: doc.extractedTextLength,
+        segmentCount: extractionData.segmentCount || (extractionData.segments ? extractionData.segments.length : 0),
+        isScanned: doc.isScanned,
+        ocrStatus: doc.ocrStatus,
+        status: doc.status,
+        pages: extractionData.pages || [],
+        paragraphs: extractionData.paragraphs || [],
+        tables: extractionData.tables || [],
+        segments: extractionData.segments || [],
+      },
+      message: 'Document extraction retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve extraction: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/ocr-status
+ * Retrieve environment OCR engine availability
+ * (Phase 8 Step 4)
+ */
+export const getOcrCapabilities = async (req, res) => {
+  try {
+    const status = await getOcrStatus();
+    return res.status(200).json({
+      success: true,
+      data: status,
+      message: 'OCR engine capability status retrieved',
+    });
+  } catch (error) {
+    return res.status(503).json({
+      success: false,
+      error: { code: 'OCR_SERVICE_UNAVAILABLE', message: error.message },
     });
   }
 };

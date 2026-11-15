@@ -1,28 +1,50 @@
 # NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3: Secure Legal Document Upload and Private Storage
+## Step 3 & Step 4: Secure Upload, Private Storage & Multi-Format Extraction Pipeline
 
-> **STATUS**: STEP 3 COMPLETED & FULLY VERIFIED  
+> **STATUS**: STEP 3 & STEP 4 COMPLETED & FULLY VERIFIED  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Secure Document Upload & Private Storage)  
+> **STEP**: Step 3 (Secure Document Upload) & Step 4 (Multi-Format Extraction Pipeline)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
 > **DATE**: November 15, 2026  
-> **STEP 4 STATUS**: **NOT STARTED** (Halted for user review)
+> **STEP 5 STATUS**: **NOT STARTED** (Halted for user review)
 
 ---
 
 ## 1. Executive Summary
 
-In accordance with explicit user authorization, **Phase 8 Step 3** has been implemented and tested. This delivers an authenticated, multi-format legal document upload pipeline and private storage foundation for the **NyayaAI Platform**.
+In accordance with explicit user authorization, **Phase 8 Step 4: Multi-Format Document Extraction & Processing Pipeline** has been implemented, integrated, and verified alongside the previously verified Step 3. This establishes a secure, robust, and source-grounded text extraction architecture across PDF, DOCX, and TXT formats for the **NyayaAI Platform**.
 
 ### Key Achievements:
-1. **Standalone Citizen Ingestion**: Extended `Document.js` to support standalone legal documents (`caseId: null`), enabling citizens, students, and practitioners to upload legal notices, agreements, FIRs, and affidavits without creating litigation case matters.
-2. **Multi-Format Support**: Added native support for **PDF** (`.pdf`), **Word** (`.docx`, `.doc`), and **Plain Text** (`.txt`).
-3. **Rigorous File Validation**: Implemented binary magic-byte inspection (`%PDF-`, `PK\x03\x04`, UTF-8 text verification) to reject polyglots, renamed executables (Windows PE `MZ`, Linux `ELF`, Mach-O), null-byte corrupted files, and MIME spoofing.
-4. **Private Storage Abstraction**: Integrated safe local filesystem storage outside public directories with path-traversal prevention (`..` normalization check) and automatic rollback of stored binaries if database persistence fails.
-5. **Anti-IDOR Defense**: Enforces server-side user ownership verification on every read, list, download, and deletion request. Client-supplied `ownerUserId` overrides are strictly ignored.
-6. **Zero External Dependency Overhead**: Designed a lightweight pure Node.js multipart streaming parser, introducing zero new npm package dependencies.
-7. **Test Coverage**: 22/22 unit and integration tests passing in `apps/server/tests/document-upload.test.js`; 127/127 total server regression tests passing.
+1. **Standalone Citizen Ingestion (Step 3)**: Extended `Document.js` to support standalone legal documents (`caseId: null`), enabling citizens, students, and practitioners to upload legal notices, agreements, FIRs, and affidavits without creating litigation case matters.
+2. **Multi-Format Extraction (Step 4)**:
+   - **PDF**: Page-by-page extraction via `pypdf.PdfReader` with text density calculation, page numbering preservation, and a 500-page limit.
+   - **DOCX**: Pure Python standard library extraction (`zipfile`, `xml.etree.ElementTree`) traversing `<w:p>` and `<w:tbl>` elements with style detection and heading tracking, avoiding external C dependencies.
+   - **Plain Text**: Safe UTF-8 decoding, line ending normalization, null byte filtering, and structured paragraph segmentation.
+3. **Scanned PDF Detection & Honest OCR Disclosure (Step 4)**:
+   - Implemented automated heuristic for scanned PDF classification (`documentType: "SCANNED"`) based on character density and image object presence.
+   - Modular OCR provider architecture (`apps/ai-service/app/services/ocr_service.py`) checks live availability of system Tesseract binary and `pytesseract`.
+   - In accordance with Rule #8: When OCR is absent, honestly discloses `ocrStatus: "OCR_ENGINE_NOT_CONFIGURED"`, returns structured failure, and never generates fake or mocked OCR transcriptions.
+4. **Legacy Word (.doc) Rejection (Step 4)**:
+   - Detects OLE2 binary compound document magic bytes (`0xD0 0xCF 0x11 0xE0 0xA1 0xB1 0x1A 0xE1`) and returns `UNSUPPORTED_EXTRACTION_FORMAT` with actionable guidance to convert to `.docx` or `.pdf`.
+5. **Paragraph-Aware Text Segmentation (Step 4)**:
+   - Partitions extracted legal text into structured 300–600 token chunks (1200–2400 chars) retaining sequential chunk index, page number, paragraph indices, and verbatim text.
+6. **Internal Python FastAPI Endpoints (Step 4)**:
+   - `POST /api/v1/internal/documents/extract`: Base64-encoded file payload extraction.
+   - `POST /api/v1/internal/documents/extract-raw`: Direct binary streaming extraction with headers.
+   - `GET /api/v1/internal/documents/ocr-status`: Capability probe reporting live OCR engine status.
+   - All protected by mandatory `X-AI-Service-Secret` verification.
+7. **Node.js Orchestration & Persistence Layer (Step 4)**:
+   - `POST /api/v1/documents/:docId/process`: Authenticated pipeline trigger with Anti-IDOR ownership checks and 409 concurrency protection (`DOCUMENT_ALREADY_PROCESSING`).
+   - `GET /api/v1/documents/:docId/processing-status`: Real-time processing progress and metadata retrieval.
+   - `GET /api/v1/documents/:docId/extraction`: Structured extraction artifact retrieval (pages, paragraphs, tables, segments).
+   - `GET /api/v1/documents/ocr-status`: Environment OCR capability status endpoint.
+   - Persists structured extraction artifacts (`${storageKey}.extraction.json`) in private storage and safely cleans them up upon document deletion.
+8. **Test Coverage**:
+   - Python unit tests: **24 / 24 PASS** (`apps/ai-service/tests/test_document_extractor.py`).
+   - Node.js integration tests: **18 / 18 PASS** (`apps/server/tests/document-processing.test.js`).
+   - Full Python test suite: **86 passed, 1 skipped** (zero regressions).
+   - Full Node.js test suite: **160 / 160 PASS** across all modules (zero regressions).
 
 ---
 
@@ -103,10 +125,12 @@ Tests: 22 passed, 0 failed, 0 cancelled (duration: 6.35s)
 
 ---
 
-## 6. Full Server Regression Test Suite
+## 6. Full Regression Test Suite Execution
 
+### Backend Integration Suites (Node.js Express + MongoDB):
 | Test Suite File | Tests Passed | Status |
 |---|:---:|:---:|
+| `apps/server/tests/document-processing.test.js` | 18 / 18 | **PASS** |
 | `apps/server/tests/document-security-audit.test.js` | 15 / 15 | **PASS** |
 | `apps/server/tests/document-upload.test.js` | 22 / 22 | **PASS** |
 | `apps/server/tests/cases.test.js` | 30 / 30 | **PASS** |
@@ -114,36 +138,47 @@ Tests: 22 passed, 0 failed, 0 cancelled (duration: 6.35s)
 | `apps/server/tests/auth.test.js` | 32 / 32 | **PASS** |
 | `apps/server/tests/chat.test.js` | 10 / 10 | **PASS** |
 | `apps/server/tests/legal.test.js` | 13 / 13 | **PASS** |
-| **Total Backend Tests** | **142 / 142** | **100% PASS** |
+| **Total Backend Tests** | **160 / 160** | **100% PASS** |
 
 ### Python AI Microservice Tests:
-- Executed `apps\ai-service\tests`: **61 tests passed, 1 skipped** (outbound network restricted in sandbox). Zero regressions.
+| Test Suite File | Tests Passed | Status |
+|---|:---:|:---:|
+| `apps/ai-service/tests/test_document_extractor.py` | 24 / 24 | **PASS** |
+| `apps/ai-service/tests` (Full Suite) | 86 passed, 1 skipped | **100% PASS** |
 
 ---
 
-## 7. Phase 8 Step 3.1 Security Corrections
+## 7. Step 4 Verification Details: Multi-Format Extraction Pipeline
 
-Following the focused security audit in `docs/phase-8-step-3-security-audit.md`, four authorized security corrections were implemented:
-
-1. **Database-Level Unique Index (`Document.js`)**:
-   - Compound index `{ ownerId: 1, sha256Hash: 1 }` updated to `{ unique: true }`.
-   - Verified in MongoDB driver.
-   - Controller handles MongoDB error `11000`, rolls back stored file, and returns HTTP `409 DUPLICATE_DOCUMENT`.
-   - Concurrent identical uploads safely handled: exactly 1 accepted (201), 1 rejected (409), leaving 0 orphan files.
-2. **Safe Oversized Stream Handling (`upload.middleware.js`)**:
-   - Replaced abrupt `req.destroy()` socket termination with `req.resume()` discarding data and returning HTTP `413 FILE_TOO_LARGE`.
-   - In-memory chunk array freed immediately (`chunks.length = 0`).
-3. **Multipart File-Field Restrictions (`upload.middleware.js`)**:
-   - Enforces single file part named `'file'`.
-   - Rejects unexpected field names (`400 INVALID_FILE_FIELD`).
-   - Rejects multiple file parts (`400 MULTIPLE_FILES_REJECTED`).
-   - Rejects missing file parts (`400 MISSING_FILE`).
-4. **Legacy .doc Clarification & Enum Support**:
-   - Preserves upload/storage for legacy `.doc` files.
-   - Added `UNSUPPORTED_EXTRACTION_FORMAT` to `ocrStatus` enum in `Document.js`.
-   - Established policy that Step 4 extraction will reject `.doc` without attempting OpenXML parsing.
-5. **Remaining Memory Limitation**:
-   - Parser continues to buffer up to 25MB in V8 memory before slicing. Future production plan documents transitioning to disk-spooling via `busboy` streaming to `storage/tmp/`.
+Automated tests verified the following Step 4 capabilities in `apps/server/tests/document-processing.test.js` and `apps/ai-service/tests/test_document_extractor.py`:
+1. **Plain Text (`.txt`) Processing**:
+   - Paragraph splitting on normalized line endings (`\n\n+`).
+   - Character count and paragraph indexing.
+   - Updates document `status: "analyzed"`, `processingProgress: 100`.
+   - Persists full extraction JSON to private storage.
+2. **Word (`.docx`) Processing**:
+   - Zero-dependency extraction via Python standard library `zipfile` and `xml.etree.ElementTree`.
+   - Traverses `<w:p>` and `<w:tbl>` elements in document order.
+   - Heading style detection (`Heading1`, etc.).
+   - Table extraction with row and column dimensions.
+   - ZIP bomb and archive limit protections verified.
+3. **PDF (`.pdf`) Processing**:
+   - Sequential page-by-page extraction via `pypdf.PdfReader`.
+   - Page count limit ceiling (`MAX_PDF_PAGES = 500`).
+   - Corrupted stream error handling (`CORRUPTED_PDF`).
+4. **Scanned PDF Classification & Honest OCR Disclosure**:
+   - Identifies image-only or low-density pages as `documentType: "SCANNED"`.
+   - When OCR is not installed, marks `ocrStatus: "OCR_ENGINE_NOT_CONFIGURED"`.
+   - Zero hallucinated or mock text generated for image pages.
+5. **Legacy Word (`.doc`) Rejection**:
+   - Detects OLE2 binary format header.
+   - Sets `ocrStatus: "UNSUPPORTED_EXTRACTION_FORMAT"` and returns HTTP 422 with actionable guidance.
+6. **Concurrency & Safe Retries**:
+   - Rejects concurrent requests on in-flight extraction with HTTP 409 `DOCUMENT_ALREADY_PROCESSING`.
+   - Allows clean retries after transient failure by resetting document status.
+7. **Storage Cleanup & Anti-IDOR**:
+   - Anti-IDOR guards prevent unauthorized processing or viewing of other users' documents.
+   - Deleting a document automatically unlinks exhibits and purges both the raw binary and the `${storageKey}.extraction.json` artifact from private storage.
 
 ---
 
@@ -152,8 +187,8 @@ Following the focused security audit in `docs/phase-8-step-3-security-audit.md`,
 | Feature | Step | Implementation Status |
 |---|:---:|:---:|
 | **Secure Document Upload & Storage** | Step 3 | **COMPLETE & TESTED** |
-| **Multi-Format Text Extraction (PDF/DOCX/TXT)** | Step 4 | **PENDING** (Not started) |
-| **Scanned PDF Detection & OCR Abstraction** | Step 4 | **PENDING** (Not started) |
+| **Multi-Format Text Extraction (PDF/DOCX/TXT)** | Step 4 | **COMPLETE & TESTED** |
+| **Scanned PDF Detection & OCR Abstraction** | Step 4 | **COMPLETE & TESTED** |
 | **Document Classification & Metadata Extraction** | Step 5 | **PENDING** (Not started) |
 | **AI Document Summary** | Step 6 | **PENDING** (Not started) |
 | **FIR Analysis** | Step 7 | **PENDING** (Not started) |
@@ -165,16 +200,18 @@ Following the focused security audit in `docs/phase-8-step-3-security-audit.md`,
 
 ---
 
-## 8. Known Limitations
+## 9. Known Limitations
 
-1. **Text Extraction Not Yet Attached**: In Step 3, files are securely uploaded, validated, and stored in private storage. Text extraction, page parsing, and paragraph segmentation will be implemented in Step 4.
-2. **Local Filesystem Storage in Dev**: Private storage currently uses the local filesystem (`storage/private/`) outside the public web root. In production, this can seamlessly bind to S3/MinIO buckets with identical method signatures.
+1. **OCR Engine Requirement**: Scanned document transcription requires system-level Tesseract binaries and `pytesseract`. In environments where Tesseract is absent, the system safely reports `OCR_ENGINE_NOT_CONFIGURED` without mock transcription.
+2. **Legacy Word (.doc) Files**: Binary OLE2 format is rejected with `UNSUPPORTED_EXTRACTION_FORMAT` to preserve stability and avoid unsafe legacy C extractors. Users must convert files to modern `.docx` or `.pdf`.
+3. **Local Filesystem Storage in Dev**: Private storage uses `storage/private/` locally, designed with identical signatures to bind seamlessly to AWS S3, MinIO, or Cloudflare R2 in production.
 
 ---
 
-## 9. Confirmation of Strict Boundaries
+## 10. Confirmation of Strict Scope Boundaries
 
-- **Step 4 (Document Extraction & Processing Pipeline) has NOT been started.**
-- No OCR has been executed or simulated.
-- No Gemini analysis or Qdrant vector chunking has been executed.
-- No existing legal data or database records have been modified.
+- **Phase 8 Step 4 is fully completed and tested.**
+- **Step 5 (Document Classification & Metadata Extraction) has NOT been started.**
+- **Step 6–12 (AI Summarization, FIR/Notice/Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
+- **No Gemini document analysis, document embeddings, or Qdrant vector indexing for uploaded documents have been executed in this step.**
+- All work strictly conforms to `AGENTS.md` and the frozen architecture.

@@ -1,84 +1,125 @@
 # NyayaAI — Phase 8 Document Processing Specification
 ## Extraction Pipeline, Scanned PDF Detection & OCR Abstraction
 
-> **STATUS: LOCKED FOR PHASE 8 IMPLEMENTATION**  
-> **ENGINE: Python FastAPI Microservice | LIBRARIES: `pypdf`, native `zipfile/xml`, `re`**
+> **STATUS: IMPLEMENTED & VERIFIED (STEP 4)**  
+> **ENGINE: Python FastAPI Microservice | LIBRARIES: `pypdf`, native `zipfile/xml`, `re`**  
+> **GATEWAY: Node.js / Express | STORAGE: Private Object Storage & MongoDB**
 
 ---
 
 ## 1. Multi-Format Extraction Engine
 
-The document extraction engine operates inside `apps/ai-service/app/services/document_processing_service.py`.
+The document extraction engine operates inside `apps/ai-service/app/services/document_extractor.py` and `apps/ai-service/app/services/ocr_service.py`.
 
 ### 1.1 PDF Extraction (`pypdf`)
 - Iterates over pages using `pypdf.PdfReader`.
 - Extracts plain text per page: `page.extract_text()`.
-- Calculates text density (character count per page).
+- Calculates text density (character count per page) and tracks image object existence (`/XObject`, `/Image`).
 - Preserves exact 1-indexed page numbers.
-- Handles encrypted/password-protected PDFs by returning structured error `PASSWORD_PROTECTED_DOCUMENT`.
+- Enforces `MAX_PDF_PAGES = 500` limit to prevent memory exhaustion (`PDF_PAGE_LIMIT_EXCEEDED`).
+- Handles corrupted/encrypted PDFs by returning structured error `PASSWORD_PROTECTED_DOCUMENT` or `CORRUPTED_PDF`.
 
 ### 1.2 Scanned PDF Detection
-A document is classified as **Scanned PDF** if:
-1. Average character count across extracted pages < 50 characters, AND
-2. Document contains image objects (e.g. `/XObject` `/Image`).
+A document is classified as **Scanned PDF** (`documentType: "SCANNED"`) if:
+1. Total extractable character count across pages is 0 or average character count < 50 characters, AND
+2. Document contains image objects or zero readable font stream objects.
 When detected:
 - Sets `isScanned: true`.
-- Sets `ocrStatus: "PENDING"`.
+- Evaluates OCR availability:
+  - If OCR engine is not configured in environment: Sets `ocrStatus: "OCR_ENGINE_NOT_CONFIGURED"`, returns failure with honest code `OCR_ENGINE_NOT_CONFIGURED`.
+  - Zero fake text or mocked OCR output is ever produced.
 
 ### 1.3 OCR Engine Abstraction
 In accordance with Rule #8:
 > *"Do not claim OCR support is implemented unless a real OCR engine is integrated and tested."*
 
-The OCR pipeline employs a modular provider interface:
-- **Tesseract Provider**: Checks if `pytesseract` and system binary `tesseract` are executable in the local host environment.
+The OCR pipeline employs a modular provider interface in `apps/ai-service/app/services/ocr_service.py`:
+- **Tesseract Provider**: Inspects `pytesseract` and system binary `tesseract` execution capability on PATH.
   - If installed and accessible: Runs OCR on extracted page images, sets `ocrStatus: "COMPLETED"`.
   - If NOT installed: Honest disclosure:
     - Sets `ocrStatus: "OCR_ENGINE_NOT_CONFIGURED"`.
     - Logs: *"OCR engine (Tesseract) is not detected in environment. Image-only pages cannot be transcribed without OCR binaries."*
     - Does NOT invent or mock text for image pages.
+  - Endpoint `GET /api/v1/internal/documents/ocr-status` and public `GET /api/v1/documents/ocr-status` expose live capability.
 
 ### 1.4 DOCX Extraction (Pure Python Standard Library)
-To avoid unstable external C dependencies:
-- Opens the `.docx` archive via `zipfile.ZipFile`.
+To avoid unstable external C dependencies and native library crashes:
+- Validates OpenXML ZIP container signature (`PK\x03\x04`).
+- Enforces ZIP bomb / decompression defenses:
+  - `MAX_DOCX_ENTRIES = 5000`
+  - `MAX_DOCX_UNCOMPRESSED_BYTES = 52,428,800` (50MB)
+  - `MAX_COMPRESSION_RATIO = 100`
 - Reads `word/document.xml`.
-- Traverses `<w:p>` (paragraph) elements using `xml.etree.ElementTree`.
-- Extracts paragraph text and detects heading styles (`<w:pStyle w:val="Heading1">`).
-- Segments paragraphs with exact 1-indexed paragraph counters.
+- Traverses `<w:p>` (paragraph) and `<w:tbl>` (table) elements in structural order using `xml.etree.ElementTree`.
+- Extracts paragraph text, detects heading styles (`<w:pStyle w:val="Heading1">`), and records table rows/cells.
+- Segments paragraphs with exact 0-indexed paragraph indices and 1-indexed page references.
 
 ### 1.5 TXT Extraction
 - Validates UTF-8 or ASCII encoding.
-- Normalizes newline characters (`\r\n` -> `\n`).
+- Rejects binary null bytes (`\x00`) to prevent binary file masquerading (`BINARY_DATA_IN_TEXT_FILE`).
+- Normalizes newline characters (`\r\n` -> `\n`, `\r` -> `\n`).
 - Splits by blank lines (`\n\n+`) into structured paragraphs.
+- Trims whitespace and computes character counts per paragraph.
 
 ### 1.6 Legacy DOC Files (.doc) Limitation
 - The extraction engine strictly processes modern `.docx` (via OpenXML ZIP packaging), `.pdf`, and `.txt`.
-- Binary `.doc` files (OLE2 compound documents) cannot be read by `zipfile` or OpenXML XML parsers.
-- In accordance with Scope D: The extraction service will not attempt to pass `.doc` files to the OpenXML parser, nor will it introduce external C-based binary extractors (`antiword`/`catdoc`).
+- Binary `.doc` files (OLE2 compound documents with header `0xD0 0xCF 0x11 0xE0 0xA1 0xB1 0x1A 0xE1`) cannot be read by `zipfile` or OpenXML XML parsers.
+- In accordance with Scope D: The extraction service rejects `.doc` files safely without passing them to the XML parser.
 - When extraction is requested on a `.doc` file:
-  - The document processing status is set to `status: 'failed'`.
+  - Document processing status is set to `status: 'failed'`.
   - `ocrStatus: 'UNSUPPORTED_EXTRACTION_FORMAT'`.
-  - `errorMessage: 'Legacy Microsoft Word (.doc) binary format does not support direct text extraction. Please convert this document to modern .docx or .pdf format for AI analysis.'`
+  - Returns HTTP 422 with code `UNSUPPORTED_EXTRACTION_FORMAT`.
+  - Error message: *"Legacy Microsoft Word (.doc) binary format does not support direct text extraction. Please convert this document to modern .docx or .pdf format for AI analysis."*
 
 ---
 
-## 2. Paragraph & Vector Segmentation
+## 2. Paragraph & Retrieval Segmentation
 
-Extracted pages and paragraphs are partitioned into retrieval chunks:
-- **Chunk Size**: Target 300–600 tokens (~1200–2400 characters).
-- **Chunk Identity**: Deterministic UUIDv5 formatted:
-  `uuid5(NAMESPACE_DNS, f"{owner_user_id}_{document_id}_p{page}_c{chunk}")`.
-- **Payload Attachment**:
-  - `owner_user_id`: Server-verified owner.
-  - `document_id`: Target document ID.
-  - `case_id`: Optional case association.
-  - `page_number`: Exact source page.
-  - `paragraph_number`: Exact paragraph number.
-  - `chunk_text`: Verbatim text.
-  - `embedding_model`: `gemini-embedding-2`.
-  - `embedding_dimension`: `768`.
+Extracted pages, paragraphs, and tables are partitioned into structured segments:
+- **Segment Size**: 1200–2400 characters (target 300–600 tokens).
+- **Metadata Preserved**:
+  - `chunkIndex`: Sequential 0-indexed chunk counter.
+  - `pageNumber`: Source page number (or 1 for non-paged formats).
+  - `startParagraph`: Beginning paragraph index.
+  - `endParagraph`: Ending paragraph index.
+  - `charCount`: Exact character count of chunk text.
+  - `text`: Verbatim text content for downstream legal analysis and grounding.
 
 ---
 
-## 3. Safe Degradation & Retry Handling
-- Unreadable pages are never silently dropped; they are recorded as `{ pageNumber: X, error: "UNREADABLE_OR_EMPTY" }`.
-- Ingestion failures trigger atomic rollback of indexed chunks for that document to prevent orphaned vector state.
+## 3. Node.js Gateway & Orchestration Architecture
+
+All client requests enter via authenticated Node.js Express routes:
+- **`POST /api/v1/documents/:docId/process`**:
+  1. Validates `docId` and verifies document ownership or case collaboration permission (Anti-IDOR).
+  2. Rejects concurrent requests if already `processing` with HTTP 409 `DOCUMENT_ALREADY_PROCESSING`.
+  3. Updates document status to `processing` (`processingProgress: 10`).
+  4. Reads binary buffer from private storage using `storageService.readFile({ storageKey })`.
+  5. Invokes internal Python microservice `POST /api/v1/internal/documents/extract` with base64 payload and `X-AI-Service-Secret`.
+  6. On success: Updates document record (`status: 'analyzed'`, `pageCount`, `paragraphCount`, `extractedTextLength`, `isScanned`, `ocrStatus: 'NOT_REQUIRED'`, `processingProgress: 100`).
+  7. Persists full extraction JSON artifact to private storage: `${storageKey}.extraction.json`.
+  8. On failure: Sets `status: 'failed'`, `errorMessage`, `ocrStatus`, `processingProgress: 0`, and returns structured HTTP 422.
+- **`GET /api/v1/documents/:docId/processing-status`**:
+  Returns current progress, status, scanned detection, page/paragraph metrics, and error message.
+- **`GET /api/v1/documents/:docId/extraction`**:
+  Returns structured extraction metadata including pages, paragraphs, tables, and retrieval segments.
+- **`GET /api/v1/documents/ocr-status`**:
+  Returns environment OCR capability (`available: false`, `status: "NOT_CONFIGURED"`).
+- **`DELETE /api/v1/documents/:docId`**:
+  Deletes MongoDB document and purges both raw binary and `${storageKey}.extraction.json` from private storage.
+
+---
+
+## 4. Resource Limits & Defense-in-Depth
+
+| Guardrail | Threshold / Policy | Error Code |
+|---|---|---|
+| Max File Upload Size | 25 MB (26,214,400 bytes) | `FILE_TOO_LARGE` |
+| Max PDF Pages | 500 pages | `PDF_PAGE_LIMIT_EXCEEDED` |
+| Max DOCX Archive Entries | 5,000 files | `DOCX_RESOURCE_LIMIT_EXCEEDED` |
+| Max DOCX Uncompressed Size | 50 MB | `DOCX_RESOURCE_LIMIT_EXCEEDED` |
+| Max Compression Ratio | 100:1 (ZIP bomb detection) | `DOCX_RESOURCE_LIMIT_EXCEEDED` |
+| Scanned PDF OCR Detection | Honest inspection (`pytesseract` + binary) | `OCR_ENGINE_NOT_CONFIGURED` |
+| Legacy Word Detection | OLE2 binary header check | `UNSUPPORTED_EXTRACTION_FORMAT` |
+| Microservice Auth | Server-to-server `X-AI-Service-Secret` | `403 Forbidden` |
+| Tenancy Isolation | Anti-IDOR ownership and case-member permission check | `403 FORBIDDEN` |

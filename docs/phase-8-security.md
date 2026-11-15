@@ -78,7 +78,27 @@ The following security controls have been implemented and verified via automated
 
 ---
 
-## 5. Architectural Memory Limitation & Scope Boundaries
+## 5. Step 4 Verification Record: Extraction Pipeline Security Controls
+
+The following extraction pipeline security mechanisms have been implemented and verified via automated test suites `apps/ai-service/tests/test_document_extractor.py` and `apps/server/tests/document-processing.test.js`:
+
+| Security Mechanism | Implementation File | Verification Test | Status |
+|---|---|---|:---:|
+| **Processing Authentication** | `apps/server/src/routes/document.routes.js` | Rejects unauthenticated `/process`, `/status`, `/extraction` with 401 | **PASS** |
+| **Anti-IDOR Ownership Guard** | `apps/server/src/controllers/document.controller.js` | User B cannot process or view User A's document (403 FORBIDDEN) | **PASS** |
+| **Concurrent Processing Guard** | `apps/server/src/controllers/document.controller.js` | Rejects duplicate processing request if in flight (409 Conflict) | **PASS** |
+| **DOCX ZIP Bomb Defense** | `apps/ai-service/app/services/document_extractor.py` | Enforces 50MB uncompressed, 5,000 files, 100x ratio limits | **PASS** |
+| **DOCX Safe XML Parsing** | `apps/ai-service/app/services/document_extractor.py` | Standard library ElementTree prevents XXE / entity expansions | **PASS** |
+| **PDF Page Limit Ceiling** | `apps/ai-service/app/services/document_extractor.py` | Rejects PDFs > 500 pages with `PDF_PAGE_LIMIT_EXCEEDED` | **PASS** |
+| **Honest OCR Zero-Mock Policy** | `apps/ai-service/app/services/ocr_service.py` | Discloses missing Tesseract, returns `OCR_ENGINE_NOT_CONFIGURED` without mock text | **PASS** |
+| **Legacy DOC Format Safety** | `apps/ai-service/app/services/document_extractor.py` | Rejects OLE2 `.doc` with `UNSUPPORTED_EXTRACTION_FORMAT` safely | **PASS** |
+| **Internal Microservice Secret** | `apps/ai-service/app/api/routes/document_processing.py` | Validates `X-AI-Service-Secret`, rejects invalid secret with 403 | **PASS** |
+| **Extraction Artifact Isolation** | `apps/server/src/controllers/document.controller.js` | Persists `${storageKey}.extraction.json` in private storage | **PASS** |
+| **Complete Storage Cleanup** | `apps/server/src/controllers/document.controller.js` | Deletes both binary file and extraction JSON on document deletion | **PASS** |
+
+---
+
+## 6. Architectural Memory Limitation & Scope Boundaries
 
 1. **In-Memory Buffering Limitation**:
    - The zero-dependency multipart parser in `upload.middleware.js` buffers incoming file bytes in V8 memory up to the 25MB ceiling before parsing.
