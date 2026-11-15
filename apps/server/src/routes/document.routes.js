@@ -21,6 +21,10 @@ import {
   getFIRAnalysis,
   getFIRAnalysisStatus,
   retryFIRAnalysis,
+  analyzeLegalNotice,
+  getLegalNoticeAnalysis,
+  getLegalNoticeAnalysisStatus,
+  retryLegalNoticeAnalysis,
 } from '../controllers/document.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { documentUploadMiddleware } from '../middleware/upload.middleware.js';
@@ -83,6 +87,18 @@ router.get('/:docId/fir-analysis/status', getFIRAnalysisStatus);
 
 // POST /api/v1/documents/:docId/fir-analysis/retry - Retry failed or re-execute FIR analysis
 router.post('/:docId/fir-analysis/retry', retryFIRAnalysis);
+
+// POST /api/v1/documents/:docId/legal-notice-analysis - Deep analysis of legal notices & replies
+router.post('/:docId/legal-notice-analysis', analyzeLegalNotice);
+
+// GET /api/v1/documents/:docId/legal-notice-analysis - Retrieve full persisted legal notice analysis
+router.get('/:docId/legal-notice-analysis', getLegalNoticeAnalysis);
+
+// GET /api/v1/documents/:docId/legal-notice-analysis/status - Retrieve legal notice analysis status & coverage
+router.get('/:docId/legal-notice-analysis/status', getLegalNoticeAnalysisStatus);
+
+// POST /api/v1/documents/:docId/legal-notice-analysis/retry - Retry failed or re-execute legal notice analysis
+router.post('/:docId/legal-notice-analysis/retry', retryLegalNoticeAnalysis);
 
 // GET /api/v1/documents/:docId/download - Download raw file binary from private storage
 router.get('/:docId/download', downloadDocument);

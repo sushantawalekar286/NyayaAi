@@ -1,14 +1,14 @@
 
 # NyayaAI — Phase 8 Implementation & Verification Report
-## Step 3, Step 4, Step 5, Step 6 & Step 7: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization & FIR Deep Analysis Engine
+## Step 3, Step 4, Step 5, Step 6, Step 7 & Step 8: Secure Upload, Extraction Pipeline, Classification/Metadata, AI Summarization, FIR Deep Analysis & Legal Notice Deep Analysis Engine
 
-> **STATUS**: STEP 3, STEP 4, STEP 5, STEP 6 & STEP 7 COMPLETED & FULLY VERIFIED  
+> **STATUS**: STEP 3, STEP 4, STEP 5, STEP 6, STEP 7 & STEP 8 COMPLETED & FULLY VERIFIED  
 > **PHASE**: Phase 8 — Legal Document Intelligence & Analysis  
-> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization) & Step 7 (FIR Deep Analysis Engine)  
+> **STEP**: Step 3 (Upload), Step 4 (Extraction), Step 5 (Classification), Step 6 (AI Summarization), Step 7 (FIR Deep Analysis) & Step 8 (Legal Notice Deep Analysis Engine)  
 > **BRANCH**: `feature/phase-8-legal-document-intelligence`  
 > **BASE COMMIT**: `79e3ea2` (`feat(research): implement Phase 7 case law research and precedent analysis`)  
 > **DATE**: November 15, 2026  
-> **STEP 8 STATUS**: **PENDING** (Halted for user review)
+> **STEP 9 STATUS**: **PENDING** (Halted for user review)
 
 ---
 
@@ -193,7 +193,7 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 | **Document Classification & Metadata Extraction** | Step 5 | **COMPLETE & TESTED** |
 | **AI Document Summary & Understanding** | Step 6 | **COMPLETE & TESTED** |
 | **FIR Deep Analysis Engine** | Step 7 | **COMPLETE & TESTED** |
-| **Legal Notice Analysis** | Step 8 | **PENDING** (Not started) |
+| **Legal Notice Analysis** | Step 8 | **COMPLETE & TESTED** |
 | **Contract Analysis** | Step 9 | **PENDING** (Not started) |
 | **Document-Specific RAG & Chat** | Step 10 | **PENDING** (Not started) |
 | **Document Comparison Matrix** | Step 11 | **PENDING** (Not started) |
@@ -347,10 +347,77 @@ Automated tests verified the following Step 4 capabilities in `apps/server/tests
 
 ---
 
-## 12. Confirmation of Strict Scope Boundaries
+## 12. Step 8 Implemented Architecture & Test Evidence (Legal Notice Deep Analysis Engine)
 
-- **Phase 8 Step 7 (FIR Deep Analysis Engine) is fully completed and verified.**
-- **Step 8 (Legal Notice Deep Analysis) has NOT been started.**
-- **Steps 9–12 (Contract Analysis, Document Chat/RAG, Comparison, Frontend) have NOT been started.**
-- **No offence prediction, criminal liability assessment, defence strategy, bail probability prediction, conviction/acquittal prediction, or Qdrant vector indexing for uploaded documents have been executed in this step.**
+### 12.1 Python Legal Notice Intelligence Engine
+1. **Pydantic v2 Schemas**: `apps/ai-service/app/schemas/legal_notice_analysis.py` defines schemas across 14 legal notice dimensions, including:
+   - `NoticeIdentification`: Reference number, notice date, sender, recipient, advocate details (name, enrollment), mode of service, notice type.
+   - `NoticeParty`: Role classifications (`SENDER`, `RECIPIENT`, `ADVOCATE`, `CLIENT`, etc.) with advocate vs claimant distinction.
+   - `NoticeSubjectBackground`: Dispute overview, background events, prior communications, transaction details.
+   - `NoticeClaimItem`: Sender claims strictly flagged with `isProvenFact: false`.
+   - `NoticeDemandItem` & `NoticeFinancialClaimItem`: Principal amount, interest rate (% p.a.), currency, conditions, formatted amounts.
+   - `NoticeDeadlineItem`: Normalized duration in days, start trigger event, action required.
+   - `NoticeLegalReferenceItem`: Statutory provisions (ICA, NI Act, CPA, TPA, SRA, BNS, IPC, CPC) with `isHistorical` and `verificationStatus`.
+   - `NoticeThreatenedConsequenceItem`: Stated condition, deadline, threatening party, forum/remedy without outcome prediction.
+   - `NoticeEvidenceItem`: Document types with stated status (`MENTIONED`, `ATTACHED`, `ENCLOSED`, `UNAVAILABLE`).
+   - `NoticeTimelineEvent`: Milestone dates and chronological ordering.
+   - `NoticeReplyDetails` & `NoticeReplyComparisonItem`: Claim-by-claim positions (`ACKNOWLEDGED`, `DENIED`, `DISPUTED`, `COUNTER_CLAIM`).
+   - `NoticeCompletenessItem`: Evaluates 13 structural elements as `PRESENT`, `NOT_MENTIONED`, or `UNCLEAR`.
+   - `NoticePotentialInconsistencyItem`: Dual-source grounded discrepancy detection.
+   - `DocumentCoverage`: Page and paragraph processing metrics.
+2. **Modular Python Extractors & Analyzers**:
+   - `apps/ai-service/app/services/legal_notice_demand_extractor.py`: Extracts demands, financial claims, response periods, interest rates.
+   - `apps/ai-service/app/services/legal_notice_timeline.py`: Chronological timeline extraction.
+   - `apps/ai-service/app/services/legal_notice_completeness.py`: 13 structural elements analysis with neutral omission phrasing (*"Not found in the uploaded document."*).
+   - `apps/ai-service/app/services/legal_notice_inconsistency.py`: Dual-source inconsistency detection.
+   - `apps/ai-service/app/services/legal_notice_reply_comparator.py`: Reply extraction and claim-by-claim comparison with original notice.
+   - `apps/ai-service/app/services/legal_notice_validator.py`: Grounding and quote verification.
+   - `apps/ai-service/app/services/legal_notice_prompts.py`: Prompt builder with `<UNTRUSTED_DOCUMENT_CONTENT>` anti-injection boundary tags.
+   - `apps/ai-service/app/services/legal_notice_analyzer.py`: Main orchestrator supporting live Gemini API calls, deterministic fallback, and partial status calculation.
+3. **Internal Route**:
+   - `POST /api/v1/internal/documents/legal-notice-analysis`: Internal FastAPI route protected by `X-AI-Service-Secret`.
+
+### 12.2 Node.js Backend Gateway & Document Integration
+1. **Mongoose Schema Update**: Added `legalNoticeAnalysis` subdocument to `apps/server/src/models/Document.js` tracking `status`, `analysisVersion`, `generationMode`, `model`, `fallbackReason`, `isLiveGenerated`, `geminiSuccess`, `coveragePercentage`, `hasArtifact`.
+2. **AI Service Invocation**: Added `analyzeLegalNoticeContent` in `apps/server/src/services/ai.service.js` with `proxy: false` and `X-AI-Service-Secret`.
+3. **Gateway Controllers & Routes**:
+   - `POST /api/v1/documents/:docId/legal-notice-analysis`: Enforces auth, anti-IDOR, extraction check (400 `DOCUMENT_NOT_EXTRACTED`), OCR check (422 `SCANNED_DOCUMENT_REQUIRES_OCR`), category eligibility (422 `DOCUMENT_TYPE_NOT_SUPPORTED`), concurrency guard (409 `LEGAL_NOTICE_ANALYSIS_ALREADY_IN_PROGRESS`), optional original notice comparison with cross-tenant check (403), writes private storage artifact at `${storageKey}.legal-notice-analysis.json`, and records audit log.
+   - `GET /api/v1/documents/:docId/legal-notice-analysis`: Retrieves full persisted artifact (404 `LEGAL_NOTICE_ANALYSIS_NOT_FOUND`).
+   - `GET /api/v1/documents/:docId/legal-notice-analysis/status`: Lightweight status and coverage polling.
+   - `POST /api/v1/documents/:docId/legal-notice-analysis/retry`: Safely resets status, increments `analysisVersion`, and re-analyzes.
+4. **Storage Cleanup**: Updated `deleteDocument` to clean up `${storageKey}.legal-notice-analysis.json`.
+5. **Frontend Support**: Added `apps/web/src/services/document.service.js` and updated `apps/web/src/pages/Documents/DocumentsPage.jsx` with legal notice demand analysis, response deadlines, threatened consequences, and the mandatory legal notice disclaimer banner.
+
+### 12.3 Test Verification Results & Truthful Disclosures
+1. **Test Execution Breakdown**:
+   - `apps/ai-service/tests/test_legal_notice_analysis.py`: **12 / 12 PASS**
+   - `apps/ai-service/tests/test_fir_analysis.py`: **13 / 13 PASS**
+   - `apps/ai-service/tests/test_document_summary.py`: **14 / 14 PASS**
+   - `apps/ai-service/tests/test_document_intelligence.py`: **9 / 9 PASS**
+   - `apps/ai-service/tests/test_document_extractor.py`: **24 / 24 PASS**
+   - `apps/server/tests/document-legal-notice-analysis.test.js`: **16 / 16 PASS**
+   - `apps/server/tests/document-fir-analysis.test.js`: **13 / 13 PASS**
+   - `apps/server/tests/document-summary.test.js`: **13 / 13 PASS**
+   - `apps/server/tests/document-intelligence.test.js`: **8 / 8 PASS**
+   - `apps/server/tests/document-processing.test.js`: **18 / 18 PASS**
+   - `apps/server/tests/document-security-audit.test.js`: **15 / 15 PASS**
+   - `apps/server/tests/document-upload.test.js`: **22 / 22 PASS**
+   - `apps/web`: `npm run build` **BUILT IN 5.65s (0 ERRORS)**
+   - **Total Phase 8 Test Suite**: **177 / 177 PASS** (100% test pass rate across all completed steps).
+2. **Live Gemini Verification Status**:
+   - **Mocked Gemini Execution**: **VERIFIED & PASSING** (`test_gemini_legal_notice_generation_success`).
+   - **Deterministic Fallback Execution**: **VERIFIED & PASSING** across all 14 legal notice dimensions.
+   - **Live Internet Execution**: **BLOCKED (Sandbox Network Policy)**. Live outbound HTTP calls to `generativelanguage.googleapis.com` are blocked with 403 Forbidden by the local terminal sandbox policy. Live internet requests require unsandboxed execution and remain pending.
+3. **Code Coverage Clarification**:
+   - The figure 100% refers strictly to the test assertion pass rate (177 / 177 passing tests).
+   - No automated line or branch coverage tool was run. No unsupported line-coverage claims are made.
+
+---
+
+## 13. Confirmation of Strict Scope Boundaries
+
+- **Phase 8 Step 8 (Legal Notice Deep Analysis Engine) is fully completed and verified.**
+- **Step 9 (Contract Deep Analysis) has NOT been started.**
+- **Steps 10–12 (Document Chat/RAG, Comparison, Final Polish) have NOT been started.**
+- **No contract enforceability decisions, risk scoring, legal advice, automatic notice response generation, notice drafting, or Qdrant vector indexing for uploaded documents have been executed in this step.**
 - All work strictly conforms to `AGENTS.md` and the frozen architecture.

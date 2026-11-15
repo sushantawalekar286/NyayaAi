@@ -7,7 +7,7 @@ import TimelineEvent from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 import { validateFile } from '../utils/fileValidation.js';
-import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent, analyzeFIRContent } from '../services/ai.service.js';
+import { extractDocumentContent, getOcrStatus, classifyAndExtractDocumentMetadata, summarizeDocumentContent, analyzeFIRContent, analyzeLegalNoticeContent } from '../services/ai.service.js';
 
 /**
  * POST /api/v1/documents/upload
@@ -744,6 +744,11 @@ export const deleteDocument = async (req, res) => {
         await storageService.deleteFile({ storageKey: `${doc.storageKey}.fir-analysis.json` });
       } catch {
         // FIR analysis file may not exist
+      }
+      try {
+        await storageService.deleteFile({ storageKey: `${doc.storageKey}.legal-notice-analysis.json` });
+      } catch {
+        // Legal notice analysis file may not exist
       }
     }
 
@@ -2248,6 +2253,499 @@ export const retryFIRAnalysis = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to retry FIR analysis: ' + error.message },
+    });
+  }
+};
+
+const LEGAL_NOTICE_DISCLAIMER =
+  'NyayaAI provides document-based legal information and analysis, not a legal opinion. ' +
+  'Statements in a legal notice are claims made by the sender and are not independently established facts. ' +
+  'Deadlines and legal consequences should be verified against the applicable law, service records, and the complete case context. ' +
+  'Consult a qualified legal professional before taking action.';
+
+/**
+ * POST /api/v1/documents/:docId/legal-notice-analysis
+ * Performs deep, structured, source-grounded analysis of Legal Notices and Notice Replies
+ * (Phase 8 Step 8)
+ */
+export const analyzeLegalNotice = async (req, res) => {
+  let doc = null;
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to analyze this legal notice document' },
+      });
+    }
+
+    // 1. Precondition: extraction artifact must exist
+    const extractionKey = `${doc.storageKey}.extraction.json`;
+    let extractionData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: extractionKey });
+      extractionData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // Extraction file not found
+    }
+
+    if (!extractionData) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_NOT_EXTRACTED',
+          message: 'Document must be processed and text extracted before legal notice analysis',
+        },
+      });
+    }
+
+    // 2. Precondition: Scanned PDF without OCR
+    if (doc.isScanned && doc.ocrStatus !== 'COMPLETED') {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'SCANNED_DOCUMENT_REQUIRES_OCR',
+          message: 'Document is scanned and requires OCR transcription before legal notice deep analysis can be performed',
+        },
+      });
+    }
+
+    // Read optional Step 5 intelligence artifact if available
+    const intelligenceKey = `${doc.storageKey}.intelligence.json`;
+    let intelligenceData = null;
+    try {
+      const intelBuffer = await storageService.readFile({ storageKey: intelligenceKey });
+      intelligenceData = JSON.parse(intelBuffer.toString('utf-8'));
+    } catch {
+      // Step 5 may not have been run yet
+    }
+
+    // 3. Precondition: Category eligibility check
+    const docType = (intelligenceData?.classification?.documentType || doc.documentIntelligence?.documentType || doc.documentCategory || '').toUpperCase();
+    const docCategory = (intelligenceData?.classification?.documentCategory || doc.documentIntelligence?.documentCategory || '').toUpperCase();
+    const subcat = (intelligenceData?.classification?.subcategory || doc.documentIntelligence?.subcategory || '').toUpperCase();
+
+    const fullExtractedText = (extractionData.paragraphs || []).map((p) => (typeof p === 'string' ? p : p.text || '')).join(' ');
+    const isNoticeTextCandidate =
+      /legal\s+notice|notice\s+under\s+section|reply\s+to\s+(?:the\s+)?(?:legal\s+)?notice|under\s+instructions\s+from\s+my\s+client|call\s+upon\s+you|statutory\s+notice/i.test(fullExtractedText);
+
+    const incompatibleCategories = new Set([
+      'CONTRACT',
+      'AGREEMENT',
+      'LEASE',
+      'LEASE_AGREEMENT',
+      'EMPLOYMENT_AGREEMENT',
+      'RENTAL_AGREEMENT',
+      'DEED',
+      'STATUTE',
+      'JUDGMENT',
+      'ORDER',
+      'AFFIDAVIT',
+      'FIR',
+      'FIRST_INFORMATION_REPORT',
+      'BAIL_APPLICATION',
+      'PETITION',
+    ]);
+
+    if ((incompatibleCategories.has(docType) || incompatibleCategories.has(docCategory) || incompatibleCategories.has(subcat)) && !isNoticeTextCandidate) {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_TYPE_NOT_SUPPORTED',
+          message: 'Document type is not supported for legal notice deep analysis. Only Legal Notices and Notice Replies are eligible.',
+        },
+      });
+    }
+
+    // 4. Precondition: Concurrency guard
+    if (doc.legalNoticeAnalysis && doc.legalNoticeAnalysis.status === 'processing') {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'LEGAL_NOTICE_ANALYSIS_ALREADY_IN_PROGRESS',
+          message: 'Legal notice deep analysis is already currently in progress',
+        },
+      });
+    }
+
+    // Optional: Handle original notice document reference for notice reply comparison
+    let originalNoticePayload = null;
+    const originalDocId = req.body?.originalNoticeDocumentId;
+    if (originalDocId) {
+      if (!mongoose.Types.ObjectId.isValid(originalDocId)) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ORIGINAL_DOC_ID', message: 'Invalid original notice document ID format' },
+        });
+      }
+
+      const origDoc = await Document.findById(originalDocId);
+      if (!origDoc) {
+        return res.status(404).json({
+          success: false,
+          error: { code: 'ORIGINAL_NOTICE_NOT_FOUND', message: 'Referenced original notice document not found' },
+        });
+      }
+
+      const origAccess = await verifyDocAccess(req, origDoc);
+      if (!origAccess) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'You do not have authorization to access the referenced original notice document' },
+        });
+      }
+
+      try {
+        const origKey = `${origDoc.storageKey}.extraction.json`;
+        const origBuffer = await storageService.readFile({ storageKey: origKey });
+        const origExtraction = JSON.parse(origBuffer.toString('utf-8'));
+        originalNoticePayload = {
+          documentId: origDoc._id.toString(),
+          fileName: origDoc.fileName,
+          paragraphs: origExtraction.paragraphs || [],
+        };
+      } catch {
+        // Original notice extraction not found
+      }
+    }
+
+    // Set status to processing
+    if (!doc.legalNoticeAnalysis) {
+      doc.legalNoticeAnalysis = {};
+    }
+    doc.legalNoticeAnalysis.status = 'processing';
+    doc.legalNoticeAnalysis.generatedAt = new Date();
+    await doc.save();
+
+    const classification = intelligenceData?.classification || {
+      documentType: doc.documentIntelligence?.documentType || 'LEGAL_NOTICE',
+      documentCategory: doc.documentIntelligence?.documentCategory || 'LEGAL_NOTICE',
+    };
+    const commonMetadata = intelligenceData?.commonMetadata || {};
+    const categoryMetadata = intelligenceData?.categoryMetadata || {};
+    const legalReferences = intelligenceData?.legalReferences || [];
+
+    // Invoke Python AI legal notice analysis service
+    const analysisResponse = await analyzeLegalNoticeContent({
+      documentId: doc._id.toString(),
+      fileName: doc.fileName,
+      format: extractionData.format || 'PDF',
+      pages: extractionData.pages || [],
+      paragraphs: extractionData.paragraphs || [],
+      segments: extractionData.segments || [],
+      tables: extractionData.tables || [],
+      classification,
+      commonMetadata,
+      categoryMetadata,
+      legalReferences,
+      options: req.body?.options || {},
+      originalNoticeDocument: originalNoticePayload,
+    });
+
+    const noticeData = analysisResponse.analysis;
+
+    // Enforce rule: incomplete coverage must never be reported as completed
+    const coveragePct = noticeData.coverage?.coveragePercentage ?? 100;
+    const processedPages = noticeData.coverage?.processedPages ?? doc.pageCount ?? 1;
+    const totalPages = noticeData.coverage?.totalPages ?? doc.pageCount ?? 1;
+    const processedSegments = noticeData.coverage?.processedSegments ?? 0;
+    const totalSegments = noticeData.coverage?.totalSegments ?? 0;
+
+    let finalStatus = 'completed';
+    const rawStatus = (noticeData.status || '').toLowerCase();
+    if (
+      rawStatus === 'partial' ||
+      coveragePct < 100 ||
+      processedPages < totalPages ||
+      (totalSegments > 0 && processedSegments < totalSegments)
+    ) {
+      finalStatus = 'partial';
+    } else if (rawStatus === 'failed') {
+      finalStatus = 'failed';
+    }
+
+    // Standardize status on noticeData object
+    noticeData.status = finalStatus;
+
+    // Persist full Legal Notice analysis artifact in private object storage
+    const noticeKey = `${doc.storageKey}.legal-notice-analysis.json`;
+    await storageService.saveFile({
+      storageKey: noticeKey,
+      buffer: Buffer.from(JSON.stringify(noticeData)),
+    });
+
+    // Update Document model
+    doc.legalNoticeAnalysis = {
+      status: finalStatus,
+      analysisVersion: (doc.legalNoticeAnalysis.analysisVersion || 1),
+      documentCategory: 'LEGAL_NOTICE',
+      generationMode: noticeData.generationMode || (noticeData.isLiveGenerated ? 'GEMINI' : 'DETERMINISTIC_FALLBACK'),
+      model: noticeData.modelUsed || null,
+      fallbackReason: noticeData.fallbackReason || null,
+      isLiveGenerated: Boolean(noticeData.isLiveGenerated),
+      geminiSuccess: Boolean(noticeData.geminiSuccess),
+      generatedAt: doc.legalNoticeAnalysis.generatedAt || new Date(),
+      completedAt: new Date(),
+      processedPageCount: processedPages,
+      totalPageCount: totalPages,
+      processedSegmentCount: processedSegments,
+      totalSegmentCount: totalSegments,
+      coveragePercentage: coveragePct,
+      errorCode: null,
+      lastError: null,
+      hasArtifact: true,
+    };
+
+    if (doc.status === 'processing' || doc.status === 'uploaded') {
+      doc.status = 'analyzed';
+    }
+
+    await doc.save();
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'DOCUMENT_LEGAL_NOTICE_ANALYSIS',
+      resourceType: 'document',
+      resourceId: doc._id.toString(),
+      metadata: {
+        fileName: doc.fileName,
+        model: doc.legalNoticeAnalysis.model,
+        generationMode: doc.legalNoticeAnalysis.generationMode,
+        coveragePercentage: doc.legalNoticeAnalysis.coveragePercentage,
+        status: doc.legalNoticeAnalysis.status,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        legalNoticeAnalysis: noticeData,
+        legalNoticeAnalysisStatus: doc.legalNoticeAnalysis,
+        disclaimer: LEGAL_NOTICE_DISCLAIMER,
+      },
+      message: 'Legal notice deep analysis completed successfully',
+    });
+  } catch (error) {
+    console.error('[Legal Notice Deep Analysis Error]:', error);
+
+    if (doc) {
+      try {
+        doc.legalNoticeAnalysis.status = 'failed';
+        doc.legalNoticeAnalysis.errorCode = error.code || 'LEGAL_NOTICE_ANALYSIS_ERROR';
+        doc.legalNoticeAnalysis.lastError = error.message;
+        await doc.save();
+      } catch (saveErr) {
+        console.error('[Document Legal Notice Status Save Error]:', saveErr);
+      }
+    }
+
+    const statusCode = error.statusCode || 500;
+    const isDocTypeNotSupported =
+      error.message?.includes('DOCUMENT_TYPE_NOT_SUPPORTED') ||
+      error.data?.detail?.includes('DOCUMENT_TYPE_NOT_SUPPORTED');
+
+    if (isDocTypeNotSupported) {
+      return res.status(422).json({
+        success: false,
+        error: {
+          code: 'DOCUMENT_TYPE_NOT_SUPPORTED',
+          message: 'Document type is not supported for legal notice deep analysis. Only Legal Notices and Notice Replies are eligible.',
+        },
+      });
+    }
+
+    return res.status(statusCode).json({
+      success: false,
+      error: { code: error.code || 'SERVER_ERROR', message: 'Failed to perform legal notice analysis: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/legal-notice-analysis
+ * Retrieves full persisted legal notice analysis artifact from private object storage
+ * (Phase 8 Step 8)
+ */
+export const getLegalNoticeAnalysis = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this legal notice analysis' },
+      });
+    }
+
+    const noticeKey = `${doc.storageKey}.legal-notice-analysis.json`;
+    let noticeData = null;
+    try {
+      const buffer = await storageService.readFile({ storageKey: noticeKey });
+      noticeData = JSON.parse(buffer.toString('utf-8'));
+    } catch {
+      // Artifact not found in private storage
+    }
+
+    if (!noticeData) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'LEGAL_NOTICE_ANALYSIS_NOT_FOUND',
+          message: 'Legal notice analysis has not been performed yet or artifact is missing',
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        fileName: doc.fileName,
+        legalNoticeAnalysis: noticeData,
+        legalNoticeAnalysisStatus: doc.legalNoticeAnalysis,
+        disclaimer: LEGAL_NOTICE_DISCLAIMER,
+      },
+      message: 'Legal notice analysis retrieved successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve legal notice analysis: ' + error.message },
+    });
+  }
+};
+
+/**
+ * GET /api/v1/documents/:docId/legal-notice-analysis/status
+ * Retrieves lightweight legal notice analysis status and coverage metrics
+ * (Phase 8 Step 8)
+ */
+export const getLegalNoticeAnalysisStatus = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to view this legal notice analysis status' },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: doc._id,
+        legalNoticeAnalysisStatus: doc.legalNoticeAnalysis || { status: 'pending' },
+      },
+      message: 'Legal notice analysis status retrieved',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retrieve legal notice analysis status: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/documents/:docId/legal-notice-analysis/retry
+ * Retries failed or re-executes legal notice analysis, incrementing analysisVersion
+ * (Phase 8 Step 8)
+ */
+export const retryLegalNoticeAnalysis = async (req, res) => {
+  try {
+    const { docId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(docId)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format' },
+      });
+    }
+
+    const doc = await Document.findById(docId);
+    if (!doc) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found' },
+      });
+    }
+
+    const access = await verifyDocAccess(req, doc);
+    if (!access) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have authorization to retry legal notice analysis' },
+      });
+    }
+
+    // Reset status and increment version
+    if (!doc.legalNoticeAnalysis) {
+      doc.legalNoticeAnalysis = {};
+    }
+    doc.legalNoticeAnalysis.status = 'pending';
+    doc.legalNoticeAnalysis.analysisVersion = (doc.legalNoticeAnalysis.analysisVersion || 1) + 1;
+    doc.legalNoticeAnalysis.errorCode = null;
+    doc.legalNoticeAnalysis.lastError = null;
+    await doc.save();
+
+    // Delegate directly to analyzeLegalNotice
+    return await analyzeLegalNotice(req, res);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to retry legal notice analysis: ' + error.message },
     });
   }
 };

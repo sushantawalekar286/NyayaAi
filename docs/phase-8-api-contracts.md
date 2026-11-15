@@ -649,7 +649,105 @@ Retrieves lightweight FIR analysis status and coverage metrics from MongoDB docu
 Re-runs FIR analysis, safely resetting prior state and incrementing `analysisVersion`.
 - **Response `200 OK`**: Returns refreshed FIR analysis payload with incremented `analysisVersion`.
 
-### 1.20 `POST /api/v1/documents/:documentId/analyze`
+### 1.20 `POST /api/v1/documents/:documentId/legal-notice-analysis`
+Performs deep, structured, source-grounded analysis of Legal Notices and Legal Notice Replies.
+- **Preconditions**:
+  - Valid user authentication and document ownership/case access authorization (401/403).
+  - Document text extraction must be completed (`.extraction.json` exists; otherwise 400 `DOCUMENT_NOT_EXTRACTED`).
+  - Scanned PDF requires completed OCR (otherwise 422 `SCANNED_DOCUMENT_REQUIRES_OCR`).
+  - Document category must be eligible for Legal Notice analysis (incompatible types like leases, contracts, FIRs rejected with 422 `DOCUMENT_TYPE_NOT_SUPPORTED`).
+  - Concurrency guard: Only one analysis job per document at a time (409 `LEGAL_NOTICE_ANALYSIS_ALREADY_IN_PROGRESS`).
+- **Request Body (Optional)**:
+```json
+{
+  "isReply": false,
+  "originalNoticeDocumentId": "6735a123f1a2b3c4d5e6f710",
+  "options": {}
+}
+```
+- **Response `200 OK`**:
+```json
+{
+  "success": true,
+  "data": {
+    "documentId": "6735a123f1a2b3c4d5e6f710",
+    "legalNoticeAnalysis": {
+      "documentId": "6735a123f1a2b3c4d5e6f710",
+      "status": "completed",
+      "generationMode": "GEMINI",
+      "modelUsed": "gemini-2.5-pro",
+      "fallbackReason": null,
+      "isLiveGenerated": true,
+      "geminiSuccess": true,
+      "noticeIdentification": {
+        "title": "LEGAL NOTICE FOR RECOVERY OF DUES",
+        "noticeDate": "2024-03-15",
+        "sender": "ABC Enterprises Pvt Ltd",
+        "recipient": "XYZ Logistics Ltd",
+        "advocateName": "Advocate R. K. Sharma",
+        "advocateEnrollment": "D/1234/2010",
+        "referenceNumber": "LN/2024/089",
+        "modeOfService": "SPEED_POST",
+        "deliveryDate": null,
+        "documentLanguage": "English",
+        "noticeType": "DEMAND_NOTICE",
+        "sourceCoordinates": {}
+      },
+      "parties": [],
+      "subjectAndBackground": { "disputeOverview": "..." },
+      "claims": [],
+      "demands": [],
+      "deadlines": [],
+      "financialClaims": [],
+      "legalReferences": [],
+      "threatenedConsequences": [],
+      "evidenceAndMaterials": [],
+      "timeline": [],
+      "replyDetails": null,
+      "replyComparisons": [],
+      "completenessAnalysis": [],
+      "potentialInconsistencies": [],
+      "coverage": {
+        "processedPages": 4,
+        "totalPages": 4,
+        "processedParagraphs": 28,
+        "totalParagraphs": 28,
+        "processedSegments": 1,
+        "totalSegments": 1,
+        "coveragePercentage": 100
+      },
+      "disclaimer": "NyayaAI provides document-based legal information and analysis, not a legal opinion. Statements in a legal notice are claims made by the sender and are not independently established facts. Deadlines and legal consequences should be verified against the applicable law, service records, and the complete case context. Consult a qualified legal professional before taking action."
+    },
+    "legalNoticeAnalysisStatus": {
+      "status": "completed",
+      "analysisVersion": 1,
+      "documentCategory": "LEGAL_NOTICE",
+      "generationMode": "GEMINI",
+      "model": "gemini-2.5-pro",
+      "coveragePercentage": 100,
+      "hasArtifact": true
+    },
+    "disclaimer": "NyayaAI provides document-based legal information and analysis, not a legal opinion. Statements in a legal notice are claims made by the sender and are not independently established facts. Deadlines and legal consequences should be verified against the applicable law, service records, and the complete case context. Consult a qualified legal professional before taking action."
+  },
+  "message": "Legal notice deep analysis completed successfully"
+}
+```
+
+### 1.21 `GET /api/v1/documents/:documentId/legal-notice-analysis`
+Retrieves the full persisted legal notice analysis artifact from private object storage (`.legal-notice-analysis.json`).
+- **Response `200 OK`**: Returns full analysis payload.
+- **Errors**: `404 Not Found` (`LEGAL_NOTICE_ANALYSIS_NOT_FOUND`) if legal notice analysis has not been performed yet.
+
+### 1.22 `GET /api/v1/documents/:documentId/legal-notice-analysis/status`
+Retrieves lightweight legal notice analysis status and coverage metrics from MongoDB document record.
+- **Status Values**: Strictly one of `pending`, `processing`, `completed`, `partial`, `failed`.
+- **Response `200 OK`**: Returns `{ documentId, legalNoticeAnalysisStatus }`.
+
+### 1.23 `POST /api/v1/documents/:documentId/legal-notice-analysis/retry`
+Re-runs legal notice analysis, safely resetting prior state and incrementing `analysisVersion`.
+- **Response `200 OK`**: Returns refreshed legal notice analysis payload with incremented `analysisVersion`.
+
+### 1.24 `POST /api/v1/documents/:documentId/analyze`
 Generates structured legal intelligence based on document category.
 - **Request Body**:
 ```json
@@ -753,6 +851,7 @@ Protected by `X-AI-Service-Secret` header.
 | `/api/v1/internal/documents/analyze-structure` | `POST` | Multi-indicator classification & structured metadata extraction with field-level provenance |
 | `/api/v1/internal/documents/summarize` | `POST` | AI-powered source-grounded summarization & map-reduce orchestrator |
 | `/api/v1/internal/documents/fir-analysis` | `POST` | Deep structured FIR & police complaint analysis engine with source coordinates & presumption of innocence |
+| `/api/v1/internal/documents/legal-notice-analysis` | `POST` | Deep structured Legal Notice & Notice Reply analysis engine with demand extraction, financial claim parsing, response deadlines, and notice reply comparison |
 | `/api/v1/internal/documents/index` | `POST` | Paragraph chunking, embedding generation, Qdrant upsert |
 | `/api/v1/internal/documents/analyze` | `POST` | Structured Gemini generation (FIR, Notice, Contract, Summary) |
 | `/api/v1/internal/documents/chat` | `POST` | Document-grounded RAG retrieval & answer generation |

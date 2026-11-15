@@ -16,6 +16,10 @@ import {
   Database,
   Briefcase,
   Download,
+  Scale,
+  IndianRupee,
+  FileCheck,
+  AlertCircle,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
@@ -24,6 +28,7 @@ import Badge from '../../components/common/Badge';
 import { MOCK_DOCUMENTS } from '../../data/mockData';
 import { useAuth } from '../../features/auth/useAuth';
 import caseService from '../../services/case.service';
+import documentService from '../../services/document.service';
 
 export default function DocumentsPage() {
   const { user, isAuthenticated } = useAuth();
@@ -437,6 +442,91 @@ export default function DocumentsPage() {
                           {p}
                         </span>
                       ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Legal Notice Demands & Financial Claims (Phase 8 Step 8) */}
+                {(selectedDoc.legalNoticeAnalysis || selectedDoc.demands) && (
+                  <div className="space-y-4 p-4 rounded-xl bg-blue-50/40 border border-blue-200/80">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs uppercase font-bold text-[#315E91] tracking-wider flex items-center gap-1.5">
+                        <IndianRupee className="w-4 h-4 text-[#315E91]" />
+                        <span>Demands & Financial Claims Analysis</span>
+                      </h4>
+                      <Badge variant="gold" size="sm">Source Grounded</Badge>
+                    </div>
+
+                    {/* Notice Identification Details */}
+                    {selectedDoc.legalNoticeAnalysis?.noticeIdentification && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-white p-3 rounded-lg border border-slate-200">
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Notice Ref</span>
+                          <span className="font-semibold text-slate-700">{selectedDoc.legalNoticeAnalysis.noticeIdentification.referenceNumber || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Notice Date</span>
+                          <span className="font-semibold text-slate-700">{selectedDoc.legalNoticeAnalysis.noticeIdentification.noticeDate || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Mode of Service</span>
+                          <span className="font-semibold text-slate-700">{selectedDoc.legalNoticeAnalysis.noticeIdentification.modeOfService || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Notice Type</span>
+                          <span className="font-semibold text-slate-700">{selectedDoc.legalNoticeAnalysis.noticeIdentification.noticeType || 'LEGAL_NOTICE'}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Financial Claims / Demands */}
+                    <div className="space-y-2">
+                      {(selectedDoc.legalNoticeAnalysis?.financialClaims || selectedDoc.demands || []).map((fc, idx) => (
+                        <div key={idx} className="p-3 bg-white rounded-lg border border-slate-200 text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#14243A]">{fc.formattedAmount || fc.amount || 'Monetary Demand'}</span>
+                            {fc.interestRatePercent && (
+                              <Badge variant="secondary" size="sm">Interest: {fc.interestRatePercent}% p.a.</Badge>
+                            )}
+                          </div>
+                          <p className="text-slate-600">{fc.calculationExplanation || fc.description}</p>
+                          {fc.deadline && (
+                            <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1 mt-1">
+                              <Clock className="w-3.5 h-3.5 text-[#315E91]" />
+                              <span>Response Period: {fc.deadline}</span>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Threatened Consequences */}
+                    {selectedDoc.legalNoticeAnalysis?.threatenedConsequences && selectedDoc.legalNoticeAnalysis.threatenedConsequences.length > 0 && (
+                      <div className="pt-2">
+                        <span className="text-[11px] font-bold uppercase text-slate-500 block mb-1.5 flex items-center gap-1">
+                          <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
+                          <span>Threatened Legal Consequences</span>
+                        </span>
+                        <div className="space-y-1.5 text-xs">
+                          {selectedDoc.legalNoticeAnalysis.threatenedConsequences.map((tc, idx) => (
+                            <div key={idx} className="p-2.5 bg-rose-50/50 rounded-lg border border-rose-200/80 text-rose-900">
+                              <p className="font-medium">{tc.description}</p>
+                              {tc.forumOrRemedy && (
+                                <span className="text-[11px] text-rose-700 block mt-0.5">Forum: {tc.forumOrRemedy}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Mandatory Disclaimer */}
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2.5 leading-relaxed">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold block mb-1">Mandatory Legal Notice Disclaimer</span>
+                        <p>{selectedDoc.legalNoticeAnalysis?.disclaimer || 'NyayaAI provides document-based legal information and analysis, not a legal opinion. Statements in a legal notice are claims made by the sender and are not independently established facts. Deadlines and legal consequences should be verified against the applicable law, service records, and the complete case context. Consult a qualified legal professional before taking action.'}</p>
+                      </div>
                     </div>
                   </div>
                 )}

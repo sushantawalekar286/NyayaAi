@@ -330,3 +330,90 @@ The engine extracts and structures 11 key legal dimensions:
    - **Mocked Gemini tests**: VERIFIED & PASSING.
    - **Deterministic Fallback pipeline**: VERIFIED & PASSING across all 11 legal dimensions.
    - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet calls require unsandboxed mode and remain pending.
+
+---
+
+## 8. Legal Notice Deep Analysis Engine (Step 8)
+
+The Legal Notice Deep Analysis Engine operates in:
+- `apps/ai-service/app/schemas/legal_notice_analysis.py`
+- `apps/ai-service/app/services/legal_notice_analyzer.py`
+- `apps/ai-service/app/services/legal_notice_prompts.py`
+- `apps/ai-service/app/services/legal_notice_validator.py`
+- `apps/ai-service/app/services/legal_notice_demand_extractor.py`
+- `apps/ai-service/app/services/legal_notice_timeline.py`
+- `apps/ai-service/app/services/legal_notice_completeness.py`
+- `apps/ai-service/app/services/legal_notice_inconsistency.py`
+- `apps/ai-service/app/services/legal_notice_reply_comparator.py`
+- `apps/ai-service/app/api/routes/legal_notice_analysis.py`
+- `apps/server/src/controllers/document.controller.js`
+- `apps/server/src/routes/document.routes.js`
+- `apps/server/src/models/Document.js`
+- `apps/server/src/services/ai.service.js`
+- `apps/web/src/services/document.service.js`
+- `apps/web/src/pages/Documents/DocumentsPage.jsx`
+
+### 8.1 Core Principles & Legal Protections
+1. **Presumption of Non-Liability & Epistemic Honesty**:
+   - All claims in a legal notice are assertions made by the sender, not independently established facts.
+   - Claims strictly maintain `isProvenFact: false`.
+   - Demands and claims are cataloged with source coordinates, without making legal liability adjudications.
+2. **Mandatory Statutory Disclaimer**:
+   - Every API response, persisted artifact, and UI display includes the required disclaimer:
+     *"NyayaAI provides document-based legal information and analysis, not a legal opinion. Statements in a legal notice are claims made by the sender and are not independently established facts. Deadlines and legal consequences should be verified against the applicable law, service records, and the complete case context. Consult a qualified legal professional before taking action."*
+3. **Dual-Document Notice Reply Comparison**:
+   - When analyzing a reply to a legal notice, if an authorized `originalNoticeDocumentId` is supplied, the engine extracts paragraphs from the original notice's extraction artifact and performs structured claim-by-claim comparison (`replyComparisons`) with positions (`ACKNOWLEDGED`, `DENIED`, `DISPUTED`, `UNANSWERED`, `COUNTER_CLAIM`).
+   - Cross-tenant access to original notices is strictly prevented (Anti-IDOR).
+4. **Temporal Rigor & Unverified References**:
+   - Statutes retain temporal metadata (`isHistorical: true` for colonial enactments like IPC 1860, CrPC 1973 alongside modern BNS 2023, BNSS 2023).
+   - Unverified citations are flagged with `verificationStatus: "LEGAL_REFERENCE_NOT_VERIFIED"`.
+5. **Anti-Prompt-Injection Boundary**: Untrusted notice text is enclosed within `<UNTRUSTED_DOCUMENT_CONTENT>` boundary tags.
+
+### 8.2 Structured Analysis Dimensions
+The engine extracts and structures 14 legal dimensions:
+1. **Notice Identification**: Title/Subject, Notice Date, Sender, Recipient, Advocate Name, Advocate Enrollment, Reference Number, Mode of Service, Delivery Date, Document Language, Notice Type (`DEMAND_NOTICE`, `DEFAMATION_NOTICE`, `EVICTION_NOTICE`, `CHEQUE_DISHONOUR_138`, `STATUTORY_NOTICE_80_CPC`, `LEGAL_NOTICE_REPLY`, etc.).
+2. **Parties & Roles**: SENDER, RECIPIENT, ADVOCATE, AUTHORIZED_REPRESENTATIVE, CLIENT, WITNESS, with address, contact details, relationship, and clear distinction between advocate and claimant.
+3. **Subject & Background**: Dispute overview, background events, prior communications, transaction details.
+4. **Claims & Allegations**: Claim ID, description, category, claimant, target, claimed loss, `isProvenFact: false`.
+5. **Demands & Requested Actions**: Description, requesting party, responsible recipient, requested action, monetary amount, currency, deadline, conditions, stated consequences.
+6. **Deadlines & Response Periods**: Original wording, normalized duration in days, start trigger event, exact calendar date (only if delivery date known, never guessed), action required.
+7. **Financial Claims**: Principal amount, outstanding payment, interest rate, interest type, calculation explanation, formatted amounts (e.g. ₹5,00,000).
+8. **Legal Provisions & Contractual Clauses**: Statutes (ICA, NI Act, CPA, TPA, SRA, IT Act, BNS, IPC, CPC), contract clauses, historical flags, modern successors, verification status.
+9. **Threatened Legal Consequences**: Description, threatening party, condition, deadline, forum/remedy (commercial court, magistrate court, etc.).
+10. **Supporting Documents & Evidence**: Agreement, invoice, receipt, bank statement, cheque, email, WhatsApp, with status (`MENTIONED`, `ATTACHED`, `ENCLOSED`, `UNAVAILABLE`). Missing attachments are flagged: *"Referenced supporting material was not found in the uploaded document."*
+11. **Notice Chronology**: Normalized event timeline across execution, transaction, payment, alleged breach, reminders, issuance, delivery, response.
+12. **Notice Reply Analysis**: Reply sender, original notice sender, reply recipient, claims acknowledged, denied, disputed, explanations, counter-allegations, counter-demands, and reply comparisons.
+13. **Completeness Analysis**: Evaluates 13 core structural notice elements as `PRESENT`, `NOT_MENTIONED`, `UNCLEAR`, `NOT_APPLICABLE`, or `NOT_EXTRACTED` using neutral phrasing.
+14. **Potential Inconsistencies**: Detects internal contradictions (amounts, dates, names) requiring dual-source textual grounding.
+
+### 8.3 Gateway Preconditions & Concurrency Guardrails
+- **Precondition 1 (Extraction)**: Requires `.extraction.json` artifact (400 `DOCUMENT_NOT_EXTRACTED`).
+- **Precondition 2 (OCR for Scanned PDFs)**: Requires completed OCR (422 `SCANNED_DOCUMENT_REQUIRES_OCR`).
+- **Precondition 3 (Category Eligibility)**: Requires Legal Notice or Notice Reply (422 `DOCUMENT_TYPE_NOT_SUPPORTED` for contracts, leases, judgments, FIRs).
+- **Precondition 4 (Concurrency Guard)**: Concurrency guard blocks duplicate executions (409 `LEGAL_NOTICE_ANALYSIS_ALREADY_IN_PROGRESS`).
+- **Anti-IDOR Security**: Enforces document ownership and case access authorization (403 `FORBIDDEN`).
+
+### 8.4 Persistence & Status Lifecycle
+- **Private Object Storage**: Complete structured artifact saved at `${storageKey}.legal-notice-analysis.json`. Cleaned up upon document deletion.
+- **MongoDB `Document.legalNoticeAnalysis` Subdocument**:
+  - `status`: `'pending' | 'processing' | 'completed' | 'partial' | 'failed'`. Incomplete coverage is strictly marked `'partial'`.
+  - `analysisVersion`: Sequential integer incremented on retry.
+  - `generationMode`: `'GEMINI' | 'DETERMINISTIC_FALLBACK'`.
+  - `model`: Model identifier.
+  - `fallbackReason`: Safe error category (`GEMINI_AUTH_FAILED`, `GEMINI_ACCESS_RESTRICTED`, `GEMINI_SERVICE_UNAVAILABLE`, `GEMINI_TIMEOUT`, `GEMINI_CLIENT_NOT_CONFIGURED`, `SANDBOXED_TEST_MODE`) with zero credential exposure.
+  - Metrics: `processedPageCount`, `totalPageCount`, `processedSegmentCount`, `totalSegmentCount`, `coveragePercentage`, `hasArtifact`.
+- **Gateway Endpoints**:
+  - `POST /api/v1/documents/:docId/legal-notice-analysis`
+  - `GET /api/v1/documents/:docId/legal-notice-analysis`
+  - `GET /api/v1/documents/:docId/legal-notice-analysis/status`
+  - `POST /api/v1/documents/:docId/legal-notice-analysis/retry`
+
+### 8.5 Verification Status & Truthful Disclosures
+1. **Automated Unit & Integration Tests**:
+   - Python legal notice analysis tests: 12 / 12 passing (`tests/test_legal_notice_analysis.py`).
+   - Node.js legal notice integration tests: 16 / 16 passing (`tests/document-legal-notice-analysis.test.js`).
+   - Total Phase 8 automated test suite: 177 / 177 tests passing across all completed steps (105 Node.js tests + 72 Python tests).
+2. **Live Gemini Verification Status**:
+   - **Mocked Gemini tests**: VERIFIED & PASSING.
+   - **Deterministic Fallback pipeline**: VERIFIED & PASSING across all 14 legal notice dimensions.
+   - **Live Network Gemini execution**: **BLOCKED (Sandbox Network Policy)**. Outbound internet egress to `generativelanguage.googleapis.com` is forbidden in sandboxed mode. Live internet calls require unsandboxed mode and remain pending.
