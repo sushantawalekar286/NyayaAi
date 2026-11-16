@@ -24,7 +24,7 @@ flowchart LR
 
 ---
 
-## Step 1: Architecture Review, Requirements & Database/API Design (Current Step)
+## Step 1: Architecture Review, Requirements & Database/API Design (Completed)
 * **Objective:** Design the complete architectural baseline, database schemas, REST contracts, AI pipelines, and roadmap for Phase 9 without altering frozen code.
 * **Features:**
   - Architecture review of existing case-management code (`cases`, `case_members`, `documents`, `evidence_items`, `timeline_events`).
@@ -39,31 +39,34 @@ flowchart LR
   - `docs/phase-9-implementation-roadmap.md`
 * **Dependencies:** Phase 8 completion (baseline commit `a05a3b5`).
 * **Completion Criteria:** All 5 architectural documents authored, Git branch created, zero unauthorized code/schema changes.
+* **Status:** **COMPLETED** (Commit `5ab7805`).
 
 ---
 
-## Step 2: Case Data Models, Extended Schemas & Case Workspace Persistence
+## Step 2: Case Data Models, Extended Schemas & Case Workspace Persistence (Completed)
 * **Objective:** Implement Mongoose models for new Phase 9 collections and non-breaking extensions on existing models.
 * **Features:**
-  - Implement `apps/server/src/models/CaseParty.js`.
-  - Implement `apps/server/src/models/CaseIssue.js`.
-  - Implement `apps/server/src/models/CaseIntelligenceReport.js`.
-  - Safely extend `apps/server/src/models/Case.js` (`intelligenceStatus`, `lastAnalyzedAt`, `activeIntelligenceReportId`).
-  - Safely extend `apps/server/src/models/TimelineEvent.js` (`source`, `documentId`, `pageNumber`, `sourceExcerpt`, `confidence`, `isVerified`, `dateCertainty`).
-* **Files Likely to Change:**
-  - `apps/server/src/models/CaseParty.js` (New)
-  - `apps/server/src/models/CaseIssue.js` (New)
-  - `apps/server/src/models/CaseIntelligenceReport.js` (New)
+  - Implemented `apps/server/src/models/CaseParty.js` with role enums, entity types, presumption of innocence checks, and cross-case validation.
+  - Implemented `apps/server/src/models/CaseIssue.js` with category enums, statutory version tracking, priority, and cross-case validation.
+  - Implemented `apps/server/src/models/CaseIntelligenceReport.js` with report versioning, generation mode, storageKey, and execution metadata.
+  - Safely extended `apps/server/src/models/Case.js` (`intelligenceStatus`, `lastAnalyzedAt`, `activeIntelligenceReportId`).
+  - Safely extended `apps/server/src/models/TimelineEvent.js` (`source`, `documentId`, `pageNumber`, `sourceExcerpt`, `confidence`, `isVerified`, `dateCertainty`).
+  - Created automated test suite `apps/server/tests/case-models.test.js` (25/25 passing).
+* **Files Created/Modified:**
+  - `apps/server/src/models/CaseParty.js` (Created)
+  - `apps/server/src/models/CaseIssue.js` (Created)
+  - `apps/server/src/models/CaseIntelligenceReport.js` (Created)
   - `apps/server/src/models/Case.js` (Modified)
   - `apps/server/src/models/TimelineEvent.js` (Modified)
-  - `apps/server/tests/case-models.test.js` (New)
+  - `apps/server/tests/case-models.test.js` (Created)
 * **Database Impact:** 3 new collections (`case_parties`, `case_issues`, `case_intelligence_reports`), 2 extended schemas with compound indexes.
-* **Tests:** Unit tests verifying schema validation, unique indexes, enum constraints, and default values.
+* **Tests:** 25 passing unit tests covering validation, enums, defaults, cross-case protections, and versioning. Regression test suite verified.
 * **Completion Criteria:** All models instantiate cleanly, pass validation tests, and preserve backward compatibility.
+* **Status:** **COMPLETED**.
 
 ---
 
-## Step 3: Python AI Case Intelligence Engine & Internal Pipelines
+## Step 3: Python AI Case Intelligence Engine & Internal Pipelines (Next Step)
 * **Objective:** Implement the Python FastAPI case intelligence orchestration engine, Pydantic schemas, and Gemini/fallback pipelines.
 * **Features:**
   - Pydantic v2 request/response schemas for case intelligence.

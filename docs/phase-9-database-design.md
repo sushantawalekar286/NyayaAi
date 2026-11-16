@@ -562,3 +562,34 @@ erDiagram
      - Active `case_intelligence_reports` transition to `status: "partial"` with `lastError: "One or more source documents were deleted"`.
 3. **Intelligence Invalidation on New Document Upload:**
    - When a new document is uploaded to an analyzed case, `caseDoc.intelligenceStatus` transitions from `'completed'` to `'partial'` with notification that new evidence is available for re-analysis.
+
+---
+
+## 6. Step 2 Implementation & Verification Summary
+
+### 6.1 Implemented Models and File Locations
+- **`CaseParty` (Collection #26):** Implemented in [apps/server/src/models/CaseParty.js](file:///d:/NyayaAI/apps/server/src/models/CaseParty.js).
+  - Dynamic verification default: `isVerified: function() { return this.source === 'user_entered' || this.source === 'manual'; }`.
+  - Immutable presumption of innocence on claims: `isProvenFact: false`.
+  - Cross-case pre-save hook rejecting foreign `sourceDocumentId` and claim documents.
+- **`CaseIssue` (Collection #27):** Implemented in [apps/server/src/models/CaseIssue.js](file:///d:/NyayaAI/apps/server/src/models/CaseIssue.js).
+  - Dynamic verification default: `isVerified: function() { return this.source === 'manual'; }`.
+  - Statutory era versioning (`MODERN_CODE`, `COLONIAL_CODE`, `SPECIAL_ACT`, `UNKNOWN`).
+  - Cross-case pre-save hook validating `relatedPartyIds`, `relatedEvidenceIds`, and `relatedDocumentIds`.
+- **`CaseIntelligenceReport` (Collection #28):** Implemented in [apps/server/src/models/CaseIntelligenceReport.js](file:///d:/NyayaAI/apps/server/src/models/CaseIntelligenceReport.js).
+  - Strict generation modes (`gemini`, `deterministic_fallback`, `hybrid`).
+  - Automatic `completedAt` population and fallback flag synchronization.
+  - Cross-case pre-save validation for `sourceDocumentIds`.
+- **`Case` (Collection #5 Extended):** Updated in [apps/server/src/models/Case.js](file:///d:/NyayaAI/apps/server/src/models/Case.js).
+  - Non-breaking fields: `intelligenceStatus` (default: `'not_generated'`), `lastAnalyzedAt`, `activeIntelligenceReportId`.
+- **`TimelineEvent` (Collection #9 Extended):** Updated in [apps/server/src/models/TimelineEvent.js](file:///d:/NyayaAI/apps/server/src/models/TimelineEvent.js).
+  - Provenance fields: `source`, `documentId`, `pageNumber`, `sourceExcerpt`, `confidence`, `isVerified`, `dateCertainty`.
+  - Dynamic default setting `isVerified: false` for AI-extracted events and `true` for manual events.
+  - Cross-case pre-save validation for `documentId`.
+
+### 6.2 Automated Test Verification
+- Test file: [apps/server/tests/case-models.test.js](file:///d:/NyayaAI/apps/server/tests/case-models.test.js).
+- Total tests: 25.
+- Passed: **25 / 25**.
+- Failed / Skipped: **0 / 0**.
+
