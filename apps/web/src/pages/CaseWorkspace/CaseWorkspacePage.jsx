@@ -18,6 +18,7 @@ import {
   Users,
   Database,
   RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
@@ -28,6 +29,7 @@ import Tabs from '../../components/common/Tabs';
 import { MOCK_CASES } from '../../data/mockData';
 import { useAuth } from '../../features/auth/useAuth';
 import caseService from '../../services/case.service';
+import CaseIntelligenceTab from './components/CaseIntelligenceTab';
 
 export default function CaseWorkspacePage() {
   const { user, isAuthenticated } = useAuth();
@@ -294,6 +296,7 @@ export default function CaseWorkspacePage() {
   const activeEvidence = liveEvidence || selectedCase?.evidence || [];
 
   const tabs = [
+    { id: 'intelligence', label: 'Case Intelligence', icon: Sparkles },
     { id: 'timeline', label: 'Procedural Timeline', icon: Clock, count: activeTimeline.length },
     { id: 'evidence', label: 'Evidence & Exhibits', icon: Scale, count: activeEvidence.length },
     { id: 'analysis', label: 'Merits & Strategy', icon: Gavel },
@@ -425,6 +428,14 @@ export default function CaseWorkspacePage() {
 
       {/* Tab Contents */}
       <div>
+        {activeTab === 'intelligence' && (
+          <CaseIntelligenceTab
+            caseId={selectedCase?._id}
+            isLive={selectedCase?.isLive}
+            onUpdateCase={loadCases}
+          />
+        )}
+
         {activeTab === 'timeline' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">

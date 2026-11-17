@@ -26,7 +26,34 @@ import {
 import {
   listTimelineEvents,
   createTimelineEvent,
+  updateTimelineEvent,
+  deleteTimelineEvent,
+  verifyTimelineEvent,
 } from '../controllers/timeline.controller.js';
+import {
+  generateCaseIntelligenceHandler,
+  getIntelligenceStatusHandler,
+  getActiveIntelligenceReportHandler,
+  getIntelligenceHistoryHandler,
+  getReportVersionHandler,
+  retryIntelligenceHandler,
+} from '../controllers/caseIntelligence.controller.js';
+import {
+  listParties,
+  createParty,
+  getPartyById,
+  updateParty,
+  deleteParty,
+  verifyParty,
+} from '../controllers/caseParty.controller.js';
+import {
+  listIssues,
+  createIssue,
+  getIssueById,
+  updateIssue,
+  deleteIssue,
+  verifyIssue,
+} from '../controllers/caseIssue.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import {
   verifyCaseAccess,
@@ -126,6 +153,120 @@ router.post(
   verifyCaseAccess,
   requireCasePermission('edit_strategy'),
   createTimelineEvent
+);
+router.put(
+  '/:caseId/timeline/:eventId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  updateTimelineEvent
+);
+router.delete(
+  '/:caseId/timeline/:eventId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  deleteTimelineEvent
+);
+router.post(
+  '/:caseId/timeline/:eventId/verify',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  verifyTimelineEvent
+);
+
+// ==========================================
+// 6. Case Parties & Litigation Participants
+// ==========================================
+router.get('/:caseId/parties', verifyCaseAccess, listParties);
+router.post(
+  '/:caseId/parties',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  createParty
+);
+router.get('/:caseId/parties/:partyId', verifyCaseAccess, getPartyById);
+router.put(
+  '/:caseId/parties/:partyId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  updateParty
+);
+router.delete(
+  '/:caseId/parties/:partyId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  deleteParty
+);
+router.post(
+  '/:caseId/parties/:partyId/verify',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  verifyParty
+);
+
+// ==========================================
+// 7. Case Legal Issues & Statutory Provisions
+// ==========================================
+router.get('/:caseId/issues', verifyCaseAccess, listIssues);
+router.post(
+  '/:caseId/issues',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  createIssue
+);
+router.get('/:caseId/issues/:issueId', verifyCaseAccess, getIssueById);
+router.put(
+  '/:caseId/issues/:issueId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  updateIssue
+);
+router.delete(
+  '/:caseId/issues/:issueId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  deleteIssue
+);
+router.post(
+  '/:caseId/issues/:issueId/verify',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  verifyIssue
+);
+
+// ==========================================
+// 8. Case Intelligence Orchestration & Reports
+// ==========================================
+router.post(
+  '/:caseId/intelligence/generate',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  generateCaseIntelligenceHandler
+);
+router.get(
+  '/:caseId/intelligence/status',
+  verifyCaseAccess,
+  getIntelligenceStatusHandler
+);
+router.get(
+  '/:caseId/intelligence',
+  verifyCaseAccess,
+  getActiveIntelligenceReportHandler
+);
+router.get(
+  '/:caseId/intelligence/history',
+  verifyCaseAccess,
+  getIntelligenceHistoryHandler
+);
+router.get(
+  '/:caseId/intelligence/reports/:reportId',
+  verifyCaseAccess,
+  getReportVersionHandler
+);
+router.post(
+  '/:caseId/intelligence/retry',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  retryIntelligenceHandler
 );
 
 export default router;

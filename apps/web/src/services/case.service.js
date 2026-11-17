@@ -124,6 +124,135 @@ export const caseService = {
     const response = await api.get(`/documents/${documentId}/download-url`);
     return response.data;
   },
+
+  // ==========================================
+  // Case Intelligence API (Phase 9)
+  // ==========================================
+
+  /**
+   * Trigger case intelligence analysis
+   */
+  async generateIntelligence(caseId, payload = {}) {
+    const response = await api.post(`/cases/${caseId}/intelligence/generate`, payload);
+    return response.data;
+  },
+
+  /**
+   * Get intelligence analysis status
+   */
+  async getIntelligenceStatus(caseId) {
+    const response = await api.get(`/cases/${caseId}/intelligence/status`);
+    return response.data;
+  },
+
+  /**
+   * Get active case intelligence report & synthesized artifacts
+   */
+  async getActiveIntelligenceReport(caseId) {
+    const response = await api.get(`/cases/${caseId}/intelligence`);
+    return response.data;
+  },
+
+  /**
+   * Get intelligence report versions history
+   */
+  async getIntelligenceHistory(caseId) {
+    const response = await api.get(`/cases/${caseId}/intelligence/history`);
+    return response.data;
+  },
+
+  /**
+   * Get specific historical version of intelligence report
+   */
+  async getIntelligenceReportVersion(caseId, reportId) {
+    const response = await api.get(`/cases/${caseId}/intelligence/reports/${reportId}`);
+    return response.data;
+  },
+
+  /**
+   * Retry failed or partial intelligence analysis
+   */
+  async retryIntelligence(caseId) {
+    const response = await api.post(`/cases/${caseId}/intelligence/retry`);
+    return response.data;
+  },
+
+  // ==========================================
+  // Timeline Milestones Management & Verification
+  // ==========================================
+
+  async updateTimelineEvent(caseId, eventId, eventData) {
+    const response = await api.put(`/cases/${caseId}/timeline/${eventId}`, eventData);
+    return response.data;
+  },
+
+  async deleteTimelineEvent(caseId, eventId) {
+    const response = await api.delete(`/cases/${caseId}/timeline/${eventId}`);
+    return response.data;
+  },
+
+  async verifyTimelineEvent(caseId, eventId) {
+    const response = await api.post(`/cases/${caseId}/timeline/${eventId}/verify`);
+    return response.data;
+  },
+
+  // ==========================================
+  // Case Parties Management & Verification
+  // ==========================================
+
+  async getCaseParties(caseId, params = {}) {
+    const response = await api.get(`/cases/${caseId}/parties`, { params });
+    return response.data;
+  },
+
+  async createCaseParty(caseId, partyData) {
+    const response = await api.post(`/cases/${caseId}/parties`, partyData);
+    return response.data;
+  },
+
+  async updateCaseParty(caseId, partyId, partyData) {
+    const response = await api.put(`/cases/${caseId}/parties/${partyId}`, partyData);
+    return response.data;
+  },
+
+  async deleteCaseParty(caseId, partyId) {
+    const response = await api.delete(`/cases/${caseId}/parties/${partyId}`);
+    return response.data;
+  },
+
+  async verifyCaseParty(caseId, partyId) {
+    const response = await api.post(`/cases/${caseId}/parties/${partyId}/verify`);
+    return response.data;
+  },
+
+  // ==========================================
+  // Case Legal Issues & Statutory Mapping
+  // ==========================================
+
+  async getCaseIssues(caseId, params = {}) {
+    const response = await api.get(`/cases/${caseId}/issues`, { params });
+    return response.data;
+  },
+
+  async createCaseIssue(caseId, issueData) {
+    const response = await api.post(`/cases/${caseId}/issues`, issueData);
+    return response.data;
+  },
+
+  async updateCaseIssue(caseId, issueId, issueData) {
+    const response = await api.put(`/cases/${caseId}/issues/${issueId}`, issueData);
+    return response.data;
+  },
+
+  async deleteCaseIssue(caseId, issueId) {
+    const response = await api.delete(`/cases/${caseId}/issues/${issueId}`);
+    return response.data;
+  },
+
+  async verifyCaseIssue(caseId, issueId) {
+    const response = await api.post(`/cases/${caseId}/issues/${issueId}/verify`);
+    return response.data;
+  },
 };
 
 export default caseService;

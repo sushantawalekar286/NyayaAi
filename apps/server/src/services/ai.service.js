@@ -1045,3 +1045,105 @@ export const compareDocumentsContent = async ({
   }
 };
 
+/**
+ * Invokes the internal Python FastAPI Case Intelligence Engine.
+ * (Phase 9: Multi-Document Case Intelligence & Chronology Reasoning)
+ */
+export const generateCaseIntelligence = async ({
+  caseId,
+  ownerId,
+  caseRefNumber = null,
+  title,
+  court = null,
+  caseType = null,
+  clientName = null,
+  opposingParty = null,
+  description = null,
+  documents = [],
+  userEnteredEvents = [],
+  userEnteredParties = [],
+  focusAreas = [],
+  forceReanalysis = false,
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim() || 'nyaya-ai-local-dev-secret';
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-AI-Service-Secret': secret,
+  };
+
+  const payload = {
+    caseId: String(caseId),
+    ownerId: String(ownerId),
+    caseRefNumber: caseRefNumber ? String(caseRefNumber) : null,
+    title: String(title || 'Case Matter'),
+    court: court ? String(court) : null,
+    caseType: caseType ? String(caseType) : null,
+    clientName: clientName ? String(clientName) : null,
+    opposingParty: opposingParty ? String(opposingParty) : null,
+    description: description ? String(description) : null,
+    documents: documents.map((doc) => ({
+      documentId: String(doc.documentId || doc._id),
+      fileName: String(doc.fileName || 'Document'),
+      documentCategory: doc.documentCategory || doc.category || null,
+      extractedText: doc.extractedText ? String(doc.extractedText) : null,
+      pages: doc.pages || [],
+      intelligenceArtifact: doc.intelligenceArtifact || null,
+    })),
+    userEnteredEvents: userEnteredEvents.map((ev) => ({
+      eventDate: ev.eventDate ? (ev.eventDate instanceof Date ? ev.eventDate.toISOString().split('T')[0] : String(ev.eventDate)) : '',
+      title: String(ev.title || 'Milestone'),
+      description: String(ev.description || ev.title || ''),
+      eventType: String(ev.eventType || 'Hearing'),
+      orderSummary: ev.orderSummary ? String(ev.orderSummary) : null,
+      nextSteps: ev.nextSteps ? String(ev.nextSteps) : null,
+      isVerified: Boolean(ev.isVerified !== false),
+    })),
+    userEnteredParties: userEnteredParties.map((p) => ({
+      name: String(p.name || ''),
+      role: String(p.role || 'Other'),
+      entityType: p.entityType ? String(p.entityType) : 'Individual',
+      description: p.description ? String(p.description) : null,
+      representedBy: p.representedBy ? String(p.representedBy) : null,
+      contactInfo: p.contactInfo || null,
+      isVerified: Boolean(p.isVerified !== false),
+    })),
+    focusAreas: Array.isArray(focusAreas) ? focusAreas : [],
+    forceReanalysis: Boolean(forceReanalysis),
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/cases/intelligence/generate`,
+      payload,
+      {
+        headers,
+        timeout: 90000,
+        proxy: false,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024,
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Case intelligence service error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'Internal AI Case Intelligence service is temporarily unreachable.'
+        : `AI case intelligence service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
+

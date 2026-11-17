@@ -85,18 +85,29 @@ export const createTimelineEvent = async (req, res) => {
 
 /**
  * GET /api/v1/cases/:caseId/timeline
- * Retrieve chronological case milestones and orders
+ * Retrieve chronological case milestones and orders with filtering
  */
 export const listTimelineEvents = async (req, res) => {
   try {
     const caseDoc = req.case;
+    const { source, isVerified, eventType, sortOrder } = req.query;
 
-    const events = await TimelineEvent.find({ caseId: caseDoc._id }).sort({ eventDate: -1, createdAt: -1 });
+    const filter = { caseId: caseDoc._id };
+    if (source) filter.source = source;
+    if (isVerified !== undefined) filter.isVerified = isVerified === 'true';
+    if (eventType && TIMELINE_EVENT_TYPES.includes(eventType)) filter.eventType = eventType;
+
+    const sortDir = sortOrder === 'asc' ? 1 : -1;
+    const events = await TimelineEvent.find(filter)
+      .populate('documentId', 'fileName documentCategory')
+      .populate('verifiedBy', 'fullName email')
+      .sort({ eventDate: sortDir, createdAt: sortDir });
 
     return res.status(200).json({
       success: true,
       data: {
         events,
+        count: events.length,
       },
       message: 'Case timeline retrieved successfully',
     });
@@ -104,6 +115,143 @@ export const listTimelineEvents = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: 'SERVER_ERROR', message: 'Failed to retrieve timeline: ' + error.message },
+    });
+  }
+};
+
+/**
+ * PUT /api/v1/cases/:caseId/timeline/:eventId
+ * Update / correct a timeline milestone
+ */
+export const updateTimelineEvent = async (req, res) => {
+  const caseDoc = req.case;
+  const { eventId } = req.params;
+
+  try {
+    const event = await TimelineEvent.findById(eventId);
+    if (!event || !event.caseId.equals(caseDoc._id)) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'EVENT_NOT_FOUND', message: 'Timeline milestone not found in this legal matter' },
+      });
+    }
+
+    const { eventDate, title, description, eventType, orderSummary, nextSteps, dateCertainty } = req.body;
+
+    if (eventDate) event.eventDate = new Date(eventDate);
+    if (title && title.trim()) event.title = title.trim();
+    if (description && description.trim()) event.description = description.trim();
+    if (eventType && TIMELINE_EVENT_TYPES.includes(eventType)) event.eventType = eventType;
+    if (orderSummary !== undefined) event.orderSummary = orderSummary ? orderSummary.trim() : null;
+    if (nextSteps !== undefined) event.nextSteps = nextSteps ? nextSteps.trim() : null;
+    if (dateCertainty) event.dateCertainty = dateCertainty;
+
+    await event.save();
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'TIMELINE_EVENT_UPDATE',
+      resourceType: 'timeline_event',
+      resourceId: event._id.toString(),
+      metadata: { title: event.title, eventType: event.eventType },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { event },
+      message: 'Timeline milestone updated successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to update timeline event: ' + error.message },
+    });
+  }
+};
+
+/**
+ * DELETE /api/v1/cases/:caseId/timeline/:eventId
+ * Remove or reject an AI-extracted milestone
+ */
+export const deleteTimelineEvent = async (req, res) => {
+  const caseDoc = req.case;
+  const { eventId } = req.params;
+
+  try {
+    const event = await TimelineEvent.findById(eventId);
+    if (!event || !event.caseId.equals(caseDoc._id)) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'EVENT_NOT_FOUND', message: 'Timeline milestone not found in this legal matter' },
+      });
+    }
+
+    await TimelineEvent.findByIdAndDelete(eventId);
+
+    await recordAuditLog({
+      req,
+      userId: req.user._id,
+      action: 'TIMELINE_EVENT_DELETE',
+      resourceType: 'timeline_event',
+      resourceId: String(eventId),
+      metadata: { deletedTitle: event.title, source: event.source },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { deletedEventId: eventId },
+      message: 'Timeline milestone removed successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to delete timeline event: ' + error.message },
+    });
+  }
+};
+
+/**
+ * POST /api/v1/cases/:caseId/timeline/:eventId/verify
+ * Confirm and verify an AI-extracted milestone after human review
+ */
+export const verifyTimelineEvent = async (req, res) => {
+  const caseDoc = req.case;
+  const userId = req.user._id;
+  const { eventId } = req.params;
+
+  try {
+    const event = await TimelineEvent.findById(eventId);
+    if (!event || !event.caseId.equals(caseDoc._id)) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'EVENT_NOT_FOUND', message: 'Timeline milestone not found in this legal matter' },
+      });
+    }
+
+    event.isVerified = true;
+    event.verifiedBy = userId;
+    event.verifiedAt = new Date();
+    await event.save();
+
+    await recordAuditLog({
+      req,
+      userId,
+      action: 'TIMELINE_EVENT_VERIFY',
+      resourceType: 'timeline_event',
+      resourceId: event._id.toString(),
+      metadata: { title: event.title },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { event },
+      message: `Timeline milestone '${event.title}' verified successfully.`,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to verify timeline event: ' + error.message },
     });
   }
 };
