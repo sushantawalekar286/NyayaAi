@@ -66,32 +66,35 @@ flowchart LR
 
 ---
 
-## Step 3: Python AI Case Intelligence Engine & Internal Pipelines (Next Step)
+## Step 3: Python AI Case Intelligence Engine & Internal Pipelines
 * **Objective:** Implement the Python FastAPI case intelligence orchestration engine, Pydantic schemas, and Gemini/fallback pipelines.
 * **Features:**
-  - Pydantic v2 request/response schemas for case intelligence.
-  - Multi-document chronology synthesizer with date conflict detection.
-  - Party disambiguation engine with presumption of innocence flags.
-  - Legal issue and statutory mapping engine (BNS 2023 vs IPC 1860, BSA 2023).
-  - Contradiction and missing information analyzer.
-  - Internal endpoint `POST /internal/cases/intelligence/generate`.
-  - Robust deterministic rule-based fallback generator.
-* **Files Likely to Change:**
-  - `apps/ai-service/app/schemas/case_intelligence.py` (New)
-  - `apps/ai-service/app/services/case_intelligence_orchestrator.py` (New)
-  - `apps/ai-service/app/services/case_chronology_synthesizer.py` (New)
-  - `apps/ai-service/app/services/case_party_disambiguator.py` (New)
-  - `apps/ai-service/app/services/case_issue_mapper.py` (New)
-  - `apps/ai-service/app/services/case_contradiction_detector.py` (New)
-  - `apps/ai-service/app/api/routes/case_intelligence.py` (New)
-  - `apps/ai-service/tests/test_case_intelligence.py` (New)
-* **AI Impact:** Full internal multi-document reasoning pipeline with prompt injection defenses.
-* **Tests:** Python unittest suite verifying schema parsing, prompt boundary isolation, statutory mapping, and deterministic fallback.
+  - Pydantic v2 request/response schemas for case intelligence (`case_intelligence.py`).
+  - Multi-document chronology synthesizer with date conflict detection and ISO formatting (`case_chronology_synthesizer.py`).
+  - Party disambiguation engine with strict presumption of innocence (`case_party_disambiguator.py`).
+  - Legal issue and statutory mapping engine (BNS 2023 vs IPC 1860, BNSS 2023 vs CrPC 1973, BSA 2023 vs IEA 1872) (`case_issue_mapper.py`, `case_statutory_mapper.py`).
+  - Contradiction and missing information analyzer (`case_contradiction_detector.py`).
+  - Internal endpoint `POST /api/v1/internal/cases/intelligence/generate` and root alias `/internal/cases/intelligence/generate` secured by `X-AI-Service-Secret` (`case_intelligence.py`).
+  - Robust deterministic rule-based fallback generator with `<UNTRUSTED_CASE_DATA>` prompt injection isolation (`case_intelligence_orchestrator.py`).
+* **Files Changed/Created:**
+  - `apps/ai-service/app/schemas/case_intelligence.py` (Created)
+  - `apps/ai-service/app/services/case_statutory_mapper.py` (Created)
+  - `apps/ai-service/app/services/case_chronology_synthesizer.py` (Created)
+  - `apps/ai-service/app/services/case_party_disambiguator.py` (Created)
+  - `apps/ai-service/app/services/case_issue_mapper.py` (Created)
+  - `apps/ai-service/app/services/case_contradiction_detector.py` (Created)
+  - `apps/ai-service/app/services/case_intelligence_orchestrator.py` (Created)
+  - `apps/ai-service/app/api/routes/case_intelligence.py` (Created)
+  - `apps/ai-service/app/main.py` (Modified - registered router under `/api/v1` and root)
+  - `apps/ai-service/tests/test_case_intelligence.py` (Created - 18 passing tests)
+* **AI Impact:** Full internal multi-document reasoning pipeline with prompt injection defenses and strict evidentiary provenance.
+* **Tests:** Python unittest suite (18/18 tests passed) verifying schema parsing, prompt boundary isolation, statutory mapping, and deterministic fallback. Full suite passing (182/182 tests).
 * **Completion Criteria:** 100% test pass on internal case intelligence routes with mock and fallback coverage.
+* **Status:** **COMPLETED**.
 
 ---
 
-## Step 4: Node.js Orchestration & Case Intelligence APIs
+## Step 4: Node.js Orchestration & Case Intelligence APIs (Next Step)
 * **Objective:** Implement the Node.js case intelligence controller, storage persistence, and public REST endpoints.
 * **Features:**
   - `POST /api/v1/cases/:caseId/intelligence/generate`
