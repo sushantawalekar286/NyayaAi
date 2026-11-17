@@ -2,9 +2,9 @@ import mongoose from 'mongoose';
 import CaseIntelligenceReport from '../models/CaseIntelligenceReport.js';
 import Case from '../models/Case.js';
 import Document from '../models/Document.js';
-import CaseParty from '../models/CaseParty.js';
-import CaseIssue from '../models/CaseIssue.js';
-import TimelineEvent from '../models/TimelineEvent.js';
+import CaseParty, { CASE_PARTY_ROLES, CASE_PARTY_ENTITY_TYPES } from '../models/CaseParty.js';
+import CaseIssue, { CASE_ISSUE_CATEGORIES } from '../models/CaseIssue.js';
+import TimelineEvent, { TIMELINE_EVENT_TYPES } from '../models/TimelineEvent.js';
 import storageService from '../services/storage.service.js';
 import { generateCaseIntelligence } from '../services/ai.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
@@ -52,6 +52,16 @@ export const generateCaseIntelligenceHandler = async (req, res) => {
       caseId: caseDoc._id,
       isArchived: false,
     });
+
+    if (documents.length > 100) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: `Case contains ${documents.length} documents, which exceeds the maximum supported dossier limit of 100 documents.`,
+        },
+      });
+    }
 
     const docPayloads = [];
     for (const doc of documents) {
@@ -216,145 +226,157 @@ export const generateCaseIntelligenceHandler = async (req, res) => {
       completedAt: new Date(),
     });
 
-    // 9. Synchronize AI-extracted Chronology to TimelineEvent collection (deduplicated)
+    // 9. Synchronize AI-extracted Chronology to TimelineEvent collection (deduplicated & isolated)
     if (Array.isArray(aiResult.timelineEvents)) {
       for (const ev of aiResult.timelineEvents) {
-        if (!ev.eventDate || !ev.title) continue;
-        const evDate = new Date(ev.eventDate);
-        if (isNaN(evDate.getTime())) continue;
+        try {
+          if (!ev.eventDate || !ev.title) continue;
+          const evDate = new Date(ev.eventDate);
+          if (isNaN(evDate.getTime())) continue;
 
-        // Check if matching event already exists
-        const exists = await TimelineEvent.findOne({
-          caseId: caseDoc._id,
-          eventDate: evDate,
-          title: ev.title.trim(),
-        });
-
-        if (!exists) {
-          const docId = ev.documentId && mongoose.Types.ObjectId.isValid(ev.documentId)
-            ? new mongoose.Types.ObjectId(ev.documentId)
-            : null;
-
-          await TimelineEvent.create({
+          // Check if matching event already exists
+          const exists = await TimelineEvent.findOne({
             caseId: caseDoc._id,
             eventDate: evDate,
             title: ev.title.trim(),
-            description: ev.description || ev.title.trim(),
-            eventType: ev.eventType || 'Other',
-            orderSummary: ev.orderSummary || null,
-            nextSteps: ev.nextSteps || null,
-            source: 'ai_extracted',
-            documentId: docId,
-            pageNumber: ev.pageNumber || null,
-            sourceExcerpt: ev.sourceExcerpt || null,
-            confidence: typeof ev.confidence === 'number' ? ev.confidence : 0.9,
-            isVerified: false, // Invariant: AI items start strictly unverified
-            dateCertainty: ev.dateCertainty || 'exact',
           });
+
+          if (!exists) {
+            const docId = ev.documentId && mongoose.Types.ObjectId.isValid(ev.documentId)
+              ? new mongoose.Types.ObjectId(ev.documentId)
+              : null;
+
+            await TimelineEvent.create({
+              caseId: caseDoc._id,
+              eventDate: evDate,
+              title: ev.title.trim(),
+              description: ev.description || ev.title.trim(),
+              eventType: TIMELINE_EVENT_TYPES.includes(ev.eventType) ? ev.eventType : 'Other',
+              orderSummary: ev.orderSummary || null,
+              nextSteps: ev.nextSteps || null,
+              source: 'ai_extracted',
+              documentId: docId,
+              pageNumber: ev.pageNumber || null,
+              sourceExcerpt: ev.sourceExcerpt || null,
+              confidence: typeof ev.confidence === 'number' ? ev.confidence : 0.9,
+              isVerified: false, // Invariant: AI items start strictly unverified
+              dateCertainty: ev.dateCertainty || 'exact',
+            });
+          }
+        } catch (syncItemErr) {
+          console.warn('[Sync Timeline Item Warning]', syncItemErr.message);
         }
       }
     }
 
-    // 10. Synchronize AI-extracted Parties to CaseParty collection (deduplicated)
+    // 10. Synchronize AI-extracted Parties to CaseParty collection (deduplicated & isolated)
     if (Array.isArray(aiResult.parties)) {
       for (const p of aiResult.parties) {
-        if (!p.name) continue;
-        const normName = p.name.trim();
+        try {
+          if (!p.name) continue;
+          const normName = p.name.trim();
 
-        const exists = await CaseParty.findOne({
-          caseId: caseDoc._id,
-          name: { $regex: new RegExp(`^${normName}$`, 'i') },
-        });
-
-        if (!exists) {
-          const docId = p.sourceDocumentId && mongoose.Types.ObjectId.isValid(p.sourceDocumentId)
-            ? new mongoose.Types.ObjectId(p.sourceDocumentId)
-            : null;
-
-          // Preserve presumption of innocence: allegations are NOT proven facts
-          const claims = (p.associatedClaims || []).map((c) => ({
-            summary: c.summary,
-            documentId: c.documentId && mongoose.Types.ObjectId.isValid(c.documentId)
-              ? new mongoose.Types.ObjectId(c.documentId)
-              : null,
-            pageNumber: c.pageNumber || null,
-            isProvenFact: false, // Strict legal rule
-          }));
-
-          await CaseParty.create({
+          const exists = await CaseParty.findOne({
             caseId: caseDoc._id,
-            ownerId: caseDoc.ownerId,
-            name: normName,
-            role: p.role || 'Other',
-            entityType: p.entityType || 'Individual',
-            description: p.description || null,
-            representedBy: p.representedBy || null,
-            contactInfo: p.contactInfo || {},
-            associatedClaims: claims,
-            source: 'ai_extracted',
-            sourceDocumentId: docId,
-            sourcePageNumber: p.sourcePageNumber || null,
-            sourceExcerpt: p.sourceExcerpt || null,
-            confidence: typeof p.confidence === 'number' ? p.confidence : 0.9,
-            isVerified: false, // Invariant: AI items start strictly unverified
-            isProvenFact: false, // Presumption of innocence
-            notes: p.notes || null,
+            name: { $regex: new RegExp(`^${normName}$`, 'i') },
           });
+
+          if (!exists) {
+            const docId = p.sourceDocumentId && mongoose.Types.ObjectId.isValid(p.sourceDocumentId)
+              ? new mongoose.Types.ObjectId(p.sourceDocumentId)
+              : null;
+
+            // Preserve presumption of innocence: allegations are NOT proven facts
+            const claims = (p.associatedClaims || []).map((c) => ({
+              summary: c.summary,
+              documentId: c.documentId && mongoose.Types.ObjectId.isValid(c.documentId)
+                ? new mongoose.Types.ObjectId(c.documentId)
+                : null,
+              pageNumber: c.pageNumber || null,
+              isProvenFact: false, // Strict legal rule
+            }));
+
+            await CaseParty.create({
+              caseId: caseDoc._id,
+              ownerId: caseDoc.ownerId,
+              name: normName,
+              role: CASE_PARTY_ROLES.includes(p.role) ? p.role : 'Other',
+              entityType: CASE_PARTY_ENTITY_TYPES.includes(p.entityType) ? p.entityType : 'Individual',
+              description: p.description || null,
+              representedBy: p.representedBy || null,
+              contactInfo: p.contactInfo || {},
+              associatedClaims: claims,
+              source: 'ai_extracted',
+              sourceDocumentId: docId,
+              sourcePageNumber: p.sourcePageNumber || null,
+              sourceExcerpt: p.sourceExcerpt || null,
+              confidence: typeof p.confidence === 'number' ? p.confidence : 0.9,
+              isVerified: false, // Invariant: AI items start strictly unverified
+              isProvenFact: false, // Presumption of innocence
+              notes: p.notes || null,
+            });
+          }
+        } catch (syncPartyErr) {
+          console.warn('[Sync Party Item Warning]', syncPartyErr.message);
         }
       }
     }
 
-    // 11. Synchronize AI-extracted Legal Issues to CaseIssue collection (deduplicated)
+    // 11. Synchronize AI-extracted Legal Issues to CaseIssue collection (deduplicated & isolated)
     if (Array.isArray(aiResult.issues)) {
       for (const iss of aiResult.issues) {
-        if (!iss.title) continue;
-        const normTitle = iss.title.trim();
+        try {
+          if (!iss.title) continue;
+          const normTitle = iss.title.trim();
 
-        const exists = await CaseIssue.findOne({
-          caseId: caseDoc._id,
-          title: { $regex: new RegExp(`^${normTitle}$`, 'i') },
-        });
-
-        if (!exists) {
-          const docIds = (iss.relatedDocumentIds || [])
-            .filter((id) => mongoose.Types.ObjectId.isValid(id))
-            .map((id) => new mongoose.Types.ObjectId(id));
-
-          const facts = (iss.supportingFacts || []).map((f) => ({
-            fact: f.fact,
-            sourceType: f.sourceType || 'pleading',
-            documentId: f.documentId && mongoose.Types.ObjectId.isValid(f.documentId)
-              ? new mongoose.Types.ObjectId(f.documentId)
-              : null,
-            pageNumber: f.pageNumber || null,
-            excerpt: f.excerpt || null,
-          }));
-
-          const provisions = (iss.relatedStatutoryProvisions || []).map((pr) => ({
-            statute: pr.statute,
-            section: pr.section,
-            title: pr.title || null,
-            statutoryVersion: pr.statutoryVersion || 'MODERN_CODE',
-            crossReference: pr.crossReference || null,
-            applicabilityRationale: pr.applicabilityRationale || null,
-          }));
-
-          await CaseIssue.create({
+          const exists = await CaseIssue.findOne({
             caseId: caseDoc._id,
-            ownerId: caseDoc.ownerId,
-            title: normTitle,
-            description: iss.description || normTitle,
-            issueCategory: iss.issueCategory || 'Substantive Law',
-            status: iss.status || 'Framed',
-            priority: iss.priority || 'Medium',
-            supportingFacts: facts,
-            relatedDocumentIds: docIds,
-            relatedStatutoryProvisions: provisions,
-            legalProvisions: provisions,
-            uncertaintyNotes: iss.uncertaintyNotes || null,
-            source: 'ai_identified',
-            isVerified: false, // Invariant: AI items start strictly unverified
+            title: { $regex: new RegExp(`^${normTitle}$`, 'i') },
           });
+
+          if (!exists) {
+            const docIds = (iss.relatedDocumentIds || [])
+              .filter((id) => mongoose.Types.ObjectId.isValid(id))
+              .map((id) => new mongoose.Types.ObjectId(id));
+
+            const facts = (iss.supportingFacts || []).map((f) => ({
+              fact: f.fact,
+              sourceType: f.sourceType || 'pleading',
+              documentId: f.documentId && mongoose.Types.ObjectId.isValid(f.documentId)
+                ? new mongoose.Types.ObjectId(f.documentId)
+                : null,
+              pageNumber: f.pageNumber || null,
+              excerpt: f.excerpt || null,
+            }));
+
+            const provisions = (iss.relatedStatutoryProvisions || []).map((pr) => ({
+              statute: pr.statute,
+              section: pr.section,
+              title: pr.title || null,
+              statutoryVersion: pr.statutoryVersion || 'MODERN_CODE',
+              crossReference: pr.crossReference || null,
+              applicabilityRationale: pr.applicabilityRationale || null,
+            }));
+
+            await CaseIssue.create({
+              caseId: caseDoc._id,
+              ownerId: caseDoc.ownerId,
+              title: normTitle,
+              description: iss.description || normTitle,
+              issueCategory: CASE_ISSUE_CATEGORIES.includes(iss.issueCategory) ? iss.issueCategory : 'Substantive Law',
+              status: iss.status || 'Framed',
+              priority: iss.priority || 'Medium',
+              supportingFacts: facts,
+              relatedDocumentIds: docIds,
+              relatedStatutoryProvisions: provisions,
+              legalProvisions: provisions,
+              uncertaintyNotes: iss.uncertaintyNotes || null,
+              source: 'ai_identified',
+              isVerified: false, // Invariant: AI items start strictly unverified
+            });
+          }
+        } catch (syncIssueErr) {
+          console.warn('[Sync Issue Item Warning]', syncIssueErr.message);
         }
       }
     }
@@ -513,15 +535,23 @@ export const getActiveIntelligenceReportHandler = async (req, res) => {
 
 /**
  * GET /api/v1/cases/:caseId/intelligence/history
- * Lists historical intelligence reports for version selection.
+ * Lists historical intelligence reports for version selection with pagination.
  */
 export const getIntelligenceHistoryHandler = async (req, res) => {
   const caseDoc = req.case;
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const skip = (page - 1) * limit;
 
   try {
-    const reports = await CaseIntelligenceReport.find({ caseId: caseDoc._id })
-      .sort({ version: -1 })
-      .select('version status generationMode model coverage sourceDocumentCount completedAt createdAt');
+    const [reports, totalCount] = await Promise.all([
+      CaseIntelligenceReport.find({ caseId: caseDoc._id })
+        .sort({ version: -1 })
+        .skip(skip)
+        .limit(limit)
+        .select('version status generationMode model coverage sourceDocumentCount completedAt createdAt'),
+      CaseIntelligenceReport.countDocuments({ caseId: caseDoc._id }),
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -529,6 +559,12 @@ export const getIntelligenceHistoryHandler = async (req, res) => {
         caseId: caseDoc._id,
         activeReportId: caseDoc.activeIntelligenceReportId,
         reports,
+        pagination: {
+          total: totalCount,
+          page,
+          limit,
+          pages: Math.ceil(totalCount / limit),
+        },
       },
       message: 'Case intelligence report history retrieved successfully.',
     });
@@ -546,25 +582,48 @@ export const getIntelligenceHistoryHandler = async (req, res) => {
 
 /**
  * GET /api/v1/cases/:caseId/intelligence/reports/:reportId
+ * GET /api/v1/cases/:caseId/intelligence/versions/:version
  * Retrieves a specific historical version of the intelligence report.
  */
 export const getReportVersionHandler = async (req, res) => {
   const caseDoc = req.case;
-  const { reportId } = req.params;
+  const identifier = req.params.reportId || req.params.version;
 
-  if (!mongoose.Types.ObjectId.isValid(reportId)) {
+  if (!identifier) {
     return res.status(400).json({
       success: false,
-      error: { code: 'INVALID_ID', message: 'Invalid report identifier format' },
+      error: { code: 'INVALID_ID', message: 'Report identifier or version is required' },
     });
   }
 
   try {
-    const report = await CaseIntelligenceReport.findById(reportId);
+    let report = null;
+    if (mongoose.Types.ObjectId.isValid(identifier)) {
+      report = await CaseIntelligenceReport.findById(identifier);
+    } else if (/^\d+$/.test(identifier)) {
+      report = await CaseIntelligenceReport.findOne({
+        caseId: caseDoc._id,
+        version: parseInt(identifier, 10),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid report identifier format (expected ObjectId or integer version)' },
+      });
+    }
+
     if (!report || !report.caseId.equals(caseDoc._id)) {
       return res.status(404).json({
         success: false,
         error: { code: 'REPORT_NOT_FOUND', message: 'Report version not found for this legal case' },
+      });
+    }
+
+    // Security check: Guard against storage key manipulation or path traversal
+    if (!report.storageKey || report.storageKey.includes('..') || !report.storageKey.startsWith('case-intelligence/')) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_STORAGE_PATH', message: 'Storage key failed security validation' },
       });
     }
 

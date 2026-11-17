@@ -4,6 +4,8 @@ import CaseIssue, {
   CASE_ISSUE_STATUSES,
   CASE_ISSUE_PRIORITIES,
 } from '../models/CaseIssue.js';
+import Document from '../models/Document.js';
+import CaseParty from '../models/CaseParty.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
 /**
@@ -111,6 +113,33 @@ export const createIssue = async (req, res) => {
   try {
     const validPartyIds = (relatedPartyIds || []).filter((id) => mongoose.Types.ObjectId.isValid(id));
     const validDocIds = (relatedDocumentIds || []).filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+    // Tenancy guard: verify referenced parties and documents belong to this case
+    if (validPartyIds.length > 0) {
+      const matchingParties = await CaseParty.find({ _id: { $in: validPartyIds }, caseId: caseDoc._id });
+      if (matchingParties.length !== validPartyIds.length) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+            message: 'One or more referenced parties do not belong to this legal matter',
+          },
+        });
+      }
+    }
+
+    if (validDocIds.length > 0) {
+      const matchingDocs = await Document.find({ _id: { $in: validDocIds }, caseId: caseDoc._id });
+      if (matchingDocs.length !== validDocIds.length) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+            message: 'One or more referenced documents do not belong to this legal matter',
+          },
+        });
+      }
+    }
 
     const facts = Array.isArray(supportingFacts)
       ? supportingFacts.map((f) => ({
@@ -246,8 +275,44 @@ export const updateIssue = async (req, res) => {
       issueCategory,
       status,
       priority,
+      relatedPartyIds,
+      relatedDocumentIds,
       uncertaintyNotes,
     } = req.body;
+
+    if (relatedPartyIds && Array.isArray(relatedPartyIds)) {
+      const validPartyIds = relatedPartyIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+      if (validPartyIds.length > 0) {
+        const matchingParties = await CaseParty.find({ _id: { $in: validPartyIds }, caseId: caseDoc._id });
+        if (matchingParties.length !== validPartyIds.length) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+              message: 'One or more referenced parties do not belong to this legal matter',
+            },
+          });
+        }
+      }
+      issue.relatedPartyIds = validPartyIds;
+    }
+
+    if (relatedDocumentIds && Array.isArray(relatedDocumentIds)) {
+      const validDocIds = relatedDocumentIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+      if (validDocIds.length > 0) {
+        const matchingDocs = await Document.find({ _id: { $in: validDocIds }, caseId: caseDoc._id });
+        if (matchingDocs.length !== validDocIds.length) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+              message: 'One or more referenced documents do not belong to this legal matter',
+            },
+          });
+        }
+      }
+      issue.relatedDocumentIds = validDocIds;
+    }
 
     if (title && title.trim()) issue.title = title.trim();
     if (description && description.trim()) issue.description = description.trim();
@@ -261,7 +326,7 @@ export const updateIssue = async (req, res) => {
     await recordAuditLog({
       req,
       userId: req.user._id,
-      action: 'CASE_ISSUE_UPDATE',
+      action: issue.source === 'ai_identified' ? 'CASE_ISSUE_CORRECTION' : 'CASE_ISSUE_UPDATE',
       resourceType: 'case_issue',
       resourceId: issue._id.toString(),
       metadata: { title: issue.title, status: issue.status },
@@ -308,7 +373,7 @@ export const deleteIssue = async (req, res) => {
     await recordAuditLog({
       req,
       userId: req.user._id,
-      action: 'CASE_ISSUE_DELETE',
+      action: issue.source === 'ai_identified' ? 'CASE_ISSUE_REJECT' : 'CASE_ISSUE_DELETE',
       resourceType: 'case_issue',
       resourceId: String(issueId),
       metadata: { deletedTitle: issue.title, category: issue.issueCategory },

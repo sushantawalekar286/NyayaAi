@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import TimelineEvent, { TIMELINE_EVENT_TYPES } from '../models/TimelineEvent.js';
+import Document from '../models/Document.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
 /**
@@ -15,6 +17,10 @@ export const createTimelineEvent = async (req, res) => {
       eventType,
       orderSummary,
       nextSteps,
+      documentId,
+      pageNumber,
+      sourceExcerpt,
+      dateCertainty,
     } = req.body;
 
     if (!eventDate) {
@@ -48,6 +54,28 @@ export const createTimelineEvent = async (req, res) => {
       });
     }
 
+    // Tenancy guard: verify document reference belongs strictly to this case
+    let validatedDocId = null;
+    if (documentId) {
+      if (!mongoose.Types.ObjectId.isValid(documentId)) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ID', message: 'Invalid document identifier format' },
+        });
+      }
+      const doc = await Document.findOne({ _id: documentId, caseId: caseDoc._id });
+      if (!doc) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+            message: 'Referenced document does not belong to this legal matter',
+          },
+        });
+      }
+      validatedDocId = doc._id;
+    }
+
     const event = await TimelineEvent.create({
       caseId: caseDoc._id,
       eventDate: new Date(eventDate),
@@ -56,6 +84,14 @@ export const createTimelineEvent = async (req, res) => {
       eventType,
       orderSummary: orderSummary ? orderSummary.trim() : null,
       nextSteps: nextSteps ? nextSteps.trim() : null,
+      source: 'manual',
+      documentId: validatedDocId,
+      pageNumber: pageNumber || null,
+      sourceExcerpt: sourceExcerpt ? sourceExcerpt.trim() : null,
+      dateCertainty: dateCertainty || 'exact',
+      isVerified: true, // Manual entry authored by case member
+      verifiedBy: req.user._id,
+      verifiedAt: new Date(),
     });
 
     await recordAuditLog({
@@ -127,6 +163,13 @@ export const updateTimelineEvent = async (req, res) => {
   const caseDoc = req.case;
   const { eventId } = req.params;
 
+  if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_ID', message: 'Invalid timeline event identifier format' },
+    });
+  }
+
   try {
     const event = await TimelineEvent.findById(eventId);
     if (!event || !event.caseId.equals(caseDoc._id)) {
@@ -178,6 +221,13 @@ export const deleteTimelineEvent = async (req, res) => {
   const caseDoc = req.case;
   const { eventId } = req.params;
 
+  if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_ID', message: 'Invalid timeline event identifier format' },
+    });
+  }
+
   try {
     const event = await TimelineEvent.findById(eventId);
     if (!event || !event.caseId.equals(caseDoc._id)) {
@@ -219,6 +269,13 @@ export const verifyTimelineEvent = async (req, res) => {
   const caseDoc = req.case;
   const userId = req.user._id;
   const { eventId } = req.params;
+
+  if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_ID', message: 'Invalid timeline event identifier format' },
+    });
+  }
 
   try {
     const event = await TimelineEvent.findById(eventId);

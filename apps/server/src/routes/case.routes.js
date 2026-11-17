@@ -262,6 +262,11 @@ router.get(
   verifyCaseAccess,
   getReportVersionHandler
 );
+router.get(
+  '/:caseId/intelligence/versions/:version',
+  verifyCaseAccess,
+  getReportVersionHandler
+);
 router.post(
   '/:caseId/intelligence/retry',
   verifyCaseAccess,

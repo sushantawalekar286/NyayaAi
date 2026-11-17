@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import CaseParty, { CASE_PARTY_ROLES, CASE_PARTY_ENTITY_TYPES } from '../models/CaseParty.js';
+import Document from '../models/Document.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
 /**
@@ -87,6 +88,23 @@ export const createParty = async (req, res) => {
   }
 
   try {
+    // Tenancy guard: verify any referenced documents in claims belong to this case
+    const claimDocIds = (associatedClaims || [])
+      .map((c) => c.documentId)
+      .filter((id) => id && mongoose.Types.ObjectId.isValid(id));
+    if (claimDocIds.length > 0) {
+      const matchingDocs = await Document.find({ _id: { $in: claimDocIds }, caseId: caseDoc._id });
+      if (matchingDocs.length !== claimDocIds.length) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+            message: 'One or more referenced documents in claims do not belong to this legal matter',
+          },
+        });
+      }
+    }
+
     const claims = Array.isArray(associatedClaims)
       ? associatedClaims.map((c) => ({
           summary: String(c.summary || '').trim(),
@@ -208,6 +226,7 @@ export const updateParty = async (req, res) => {
       description,
       representedBy,
       contactInfo,
+      associatedClaims,
       notes,
     } = req.body;
 
@@ -219,6 +238,32 @@ export const updateParty = async (req, res) => {
     if (contactInfo !== undefined) party.contactInfo = contactInfo;
     if (notes !== undefined) party.notes = notes ? notes.trim() : null;
 
+    if (associatedClaims && Array.isArray(associatedClaims)) {
+      const claimDocIds = associatedClaims
+        .map((c) => c.documentId)
+        .filter((id) => id && mongoose.Types.ObjectId.isValid(id));
+      if (claimDocIds.length > 0) {
+        const matchingDocs = await Document.find({ _id: { $in: claimDocIds }, caseId: caseDoc._id });
+        if (matchingDocs.length !== claimDocIds.length) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+              message: 'One or more referenced documents in claims do not belong to this legal matter',
+            },
+          });
+        }
+      }
+      party.associatedClaims = associatedClaims.map((c) => ({
+        summary: String(c.summary || '').trim(),
+        documentId: c.documentId && mongoose.Types.ObjectId.isValid(c.documentId)
+          ? new mongoose.Types.ObjectId(c.documentId)
+          : null,
+        pageNumber: c.pageNumber || null,
+        isProvenFact: false, // Invariant: claims remain unproven allegations
+      }));
+    }
+
     // Presumption of innocence invariant: do NOT allow isProvenFact override
     party.isProvenFact = false;
 
@@ -227,7 +272,7 @@ export const updateParty = async (req, res) => {
     await recordAuditLog({
       req,
       userId: req.user._id,
-      action: 'CASE_PARTY_UPDATE',
+      action: party.source === 'ai_extracted' ? 'CASE_PARTY_CORRECTION' : 'CASE_PARTY_UPDATE',
       resourceType: 'case_party',
       resourceId: party._id.toString(),
       metadata: { name: party.name, role: party.role },
@@ -275,7 +320,7 @@ export const deleteParty = async (req, res) => {
     await recordAuditLog({
       req,
       userId: req.user._id,
-      action: 'CASE_PARTY_DELETE',
+      action: party.source === 'ai_extracted' ? 'CASE_PARTY_REJECT' : 'CASE_PARTY_DELETE',
       resourceType: 'case_party',
       resourceId: String(partyId),
       metadata: { deletedName: party.name, source: party.source },
@@ -322,6 +367,13 @@ export const verifyParty = async (req, res) => {
     party.isVerified = true;
     party.verifiedBy = userId;
     party.verifiedAt = new Date();
+    // Invariant: Verification never changes an allegation into a proven judicial finding
+    party.isProvenFact = false;
+    if (Array.isArray(party.associatedClaims)) {
+      party.associatedClaims.forEach((c) => {
+        c.isProvenFact = false;
+      });
+    }
     await party.save();
 
     await recordAuditLog({

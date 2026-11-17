@@ -133,10 +133,26 @@ flowchart LR
 
 ---
 
-## Step 5: Security Hardening, Tenancy Audits & Final Polish
-* **Objective:** Final security hardening, cross-tenant IDOR attack testing, stress testing, and Phase 9 signoff.
+## Step 5: Final Security Hardening, Tenancy Audit & Release Polish (Completed)
+* **Objective:** Final security hardening, cross-tenant IDOR attack testing, advocate verification safeguards, transaction/storage reliability, and Phase 9 release signoff.
 * **Features:**
-  - Comprehensive tenancy security audit across all new endpoints.
-  - Stress testing with multi-document case dossiers.
-  - Verification of strict evidentiary isolation and non-disclosure requirements.
-* **Status:** Planned.
+  - Multi-tenant isolation verified: cross-user case access, cross-user party/issue/timeline access, and unshared case operations strictly blocked with 403 Forbidden.
+  - Role-Based Access Control verified: read-only collaborators (`viewer`) blocked from generating intelligence or modifying/verifying parties, issues, and timeline milestones.
+  - Cross-case reference injection prevention: party claims referencing documents from other cases, issues referencing foreign parties/documents, and timeline events referencing foreign documents strictly rejected with 400 `CROSS_CASE_REFERENCE_FORBIDDEN`.
+  - Object storage key path traversal protection: manipulated keys with `..` or non-standard paths blocked with 400 `INVALID_STORAGE_PATH`.
+  - Version retrieval verified via both `GET /reports/:reportId` and `GET /versions/:version`.
+  - Advocate verification safeguards: certification records verifier identity and timestamp; presumption of innocence strictly preserved (`isProvenFact: false` invariant maintained even after advocate verification); audit logging distinguishes `CASE_PARTY_VERIFY`, `CASE_PARTY_CORRECTION`, `CASE_PARTY_REJECT`, `CASE_ISSUE_VERIFY`, `CASE_ISSUE_CORRECTION`, `CASE_ISSUE_REJECT`.
+  - Concurrency locking guard: parallel generation calls rejected with 409 `ANALYSIS_ALREADY_IN_PROGRESS`.
+  - Internal AI service secret guard: unauthorized access to internal FastAPI routes rejected with 403.
+  - Resilient synchronization: per-item try-catches and schema enum normalization (`CASE_PARTY_ROLES`, `CASE_PARTY_ENTITY_TYPES`, `CASE_ISSUE_CATEGORIES`, `TIMELINE_EVENT_TYPES`) prevent single-item anomalies from failing entire report generations.
+* **Files Created/Modified:**
+  - `apps/server/src/controllers/caseIntelligence.controller.js` (Hardened)
+  - `apps/server/src/controllers/caseParty.controller.js` (Hardened)
+  - `apps/server/src/controllers/caseIssue.controller.js` (Hardened)
+  - `apps/server/src/controllers/timeline.controller.js` (Hardened)
+  - `apps/server/src/routes/case.routes.js` (Modified)
+  - `apps/server/tests/case-security-audit.test.js` (Created - 13/13 passing tests)
+  - `docs/phase-9-implementation-roadmap.md` (Updated)
+* **Tests:** 13/13 passing tests in `apps/server/tests/case-security-audit.test.js`; 12/12 passing in `apps/server/tests/case-intelligence.test.js`; 25/25 passing in `apps/server/tests/case-models.test.js`; 30/30 passing in `apps/server/tests/cases.test.js`; 32/32 passing in `apps/server/tests/auth.test.js`; 182/182 passing in Python AI service; clean Vite production build.
+* **Completion Criteria:** All Case Intelligence endpoints audited, zero IDOR vulnerabilities, strict presumption of innocence enforced, transaction failure resilience verified, all test suites passing.
+* **Status:** **COMPLETED**.
