@@ -20,7 +20,8 @@ STOP_WORDS = {
     "was", "were", "what", "which", "who", "whom", "how", "under", "about",
     "and", "or", "not", "any", "all", "can", "could", "would", "should", "does",
     "explain", "tell", "me", "give", "judgment", "judgments", "case", "cases",
-    "precedent", "precedents", "court", "supreme", "high", "find", "search"
+    "precedent", "precedents", "court", "supreme", "high", "find", "search",
+    "code", "act", "law", "laws", "regarding", "provision", "provisions",
 }
 
 
@@ -38,10 +39,15 @@ class JudgmentRetrievalService:
         embedding_service: Optional[EmbeddingService] = None,
         qdrant_service: Optional[QdrantService] = None,
         judgments_dir: str = "data/legal-corpus/raw/supreme-court-judgments",
+        judgments_dirs: Optional[List[str]] = None,
     ):
         self.embedding_service = embedding_service or default_embedding_service
         self.qdrant_service = qdrant_service or default_qdrant_service
         self.judgments_dir = judgments_dir
+        self.judgments_dirs = judgments_dirs or [
+            judgments_dir,
+            "data/legal-corpus/raw/high-court-judgments",
+        ]
 
     def _extract_query_keywords(self, query: str) -> List[str]:
         tokens = [w.lower() for w in re.findall(r"\b[A-Za-z0-9]+\b", query)]
@@ -58,17 +64,18 @@ class JudgmentRetrievalService:
         High-precision lexical keyword and entity search across local judgment records.
         Used as fallback when live vector embeddings are unavailable.
         """
-        if not os.path.exists(self.judgments_dir):
-            return []
-
         keywords = self._extract_query_keywords(query)
         q_lower = query.lower()
         scored_results = []
 
-        files = [f for f in os.listdir(self.judgments_dir) if f.endswith(".json")]
+        files_to_scan = []
+        for d in self.judgments_dirs:
+            if os.path.exists(d):
+                for f_name in os.listdir(d):
+                    if f_name.endswith(".json"):
+                        files_to_scan.append(os.path.join(d, f_name))
 
-        for f_name in files:
-            file_path = os.path.join(self.judgments_dir, f_name)
+        for file_path in files_to_scan:
             with open(file_path, "r", encoding="utf-8") as f:
                 j = json.load(f)
 
@@ -111,6 +118,7 @@ class JudgmentRetrievalService:
                         "neutralCitation": j.get("neutralCitation"),
                         "officialCitation": j.get("officialCitation"),
                         "judgmentDate": j.get("judgmentDate"),
+                        "benchMembers": j.get("benchMembers", []),
                         "paraNumber": p_num,
                         "chunkText": p_text,
                         "statutoryProvisions": provisions,
@@ -125,22 +133,29 @@ class JudgmentRetrievalService:
                 ratio_lower = ratio.lower()
                 matched_ratio_kw = [kw for kw in keywords if kw in ratio_lower]
                 if matched_ratio_kw:
-                    ratio_score = 0.5 + (len(matched_ratio_kw) / max(len(keywords), 1)) * 0.4
-                    scored_results.append({
-                        "chunkId": f"chunk_{cit.replace(' ', '_').lower()}_ratio",
-                        "caseName": case_name,
-                        "court": j.get("court", "Supreme Court of India"),
-                        "neutralCitation": j.get("neutralCitation"),
-                        "officialCitation": j.get("officialCitation"),
-                        "judgmentDate": j.get("judgmentDate"),
-                        "paraNumber": 0,
-                        "chunkText": f"RATIO DECIDENDI: {ratio}",
-                        "statutoryProvisions": provisions,
-                        "precedentClassification": j.get("precedentClassification", "binding"),
-                        "score": round(min(ratio_score, 0.99), 3),
-                        "retrievalMethod": "lexical_ratio_match",
-                        "verificationStatus": "VERIFIED",
-                    })
+                    match_frac = len(matched_ratio_kw) / max(len(keywords), 1)
+                    if match_frac >= 0.25 or len(matched_ratio_kw) >= 2 or any(prov.lower() in q_lower for prov in provisions):
+                        ratio_score = 0.35 + (match_frac * 0.6)
+                    else:
+                        ratio_score = match_frac * 0.4
+
+                    if ratio_score >= 0.2:
+                        scored_results.append({
+                            "chunkId": f"chunk_{cit.replace(' ', '_').lower()}_ratio",
+                            "caseName": case_name,
+                            "court": j.get("court", "Supreme Court of India"),
+                            "neutralCitation": j.get("neutralCitation"),
+                            "officialCitation": j.get("officialCitation"),
+                            "judgmentDate": j.get("judgmentDate"),
+                            "benchMembers": j.get("benchMembers", []),
+                            "paraNumber": 0,
+                            "chunkText": f"RATIO DECIDENDI: {ratio}",
+                            "statutoryProvisions": provisions,
+                            "precedentClassification": j.get("precedentClassification", "binding"),
+                            "score": round(min(ratio_score, 0.99), 3),
+                            "retrievalMethod": "lexical_ratio_match",
+                            "verificationStatus": "VERIFIED",
+                        })
 
         # Sort by score descending and return top matches
         scored_results.sort(key=lambda x: x["score"], reverse=True)
@@ -183,9 +198,10 @@ class JudgmentRetrievalService:
                         "caseName": r.get("case_name"),
                         "court": r.get("court"),
                         "neutralCitation": r.get("neutral_citation"),
-                        "officialCitation": r.get("official_citation"),
-                        "judgmentDate": r.get("judgment_date"),
-                        "paraNumber": r.get("para_number"),
+                        "officialCitation": r.get("official_citation") or r.get("officialCitation"),
+                        "judgmentDate": r.get("judgment_date") or r.get("judgmentDate"),
+                        "benchMembers": r.get("bench_members") or r.get("benchMembers", []),
+                        "paraNumber": r.get("para_number") if r.get("para_number") is not None else r.get("paraNumber"),
                         "chunkText": r.get("chunk_text"),
                         "statutoryProvisions": r.get("statutory_provisions", []),
                         "precedentClassification": r.get("precedent_classification", "binding"),

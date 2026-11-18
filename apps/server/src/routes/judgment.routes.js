@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   searchJudgments,
   getJudgmentById,
+  getJudgmentSummary,
   getJudgmentsByStatute,
   compareJudgments,
   semanticSearchJudgments,
@@ -29,7 +30,10 @@ router.get('/by-statute', getJudgmentsByStatute);
 // 5. Side-by-side judgment comparison matrix
 router.post('/compare', compareJudgments);
 
-// 6. Retrieve single judgment by ID
+// 6. Retrieve structured judgment summary & headnote
+router.get('/:id/summary', getJudgmentSummary);
+
+// 7. Retrieve single judgment by ID
 router.get('/:id', getJudgmentById);
 
 export default router;

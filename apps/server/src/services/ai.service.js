@@ -282,6 +282,134 @@ export const findPrecedentsSemantic = async ({
 };
 
 /**
+ * Invokes the internal Python FastAPI unified legal research assistant pipeline.
+ * (Phase 10 Step 2)
+ */
+export const synthesizeLegalResearch = async ({
+  query,
+  caseId = null,
+  caseContext = null,
+  courtFilter = null,
+  includeStatutes = true,
+  includeJudgments = true,
+  limit = 5,
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim() || 'nyaya-ai-local-dev-secret';
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-AI-Service-Secret': secret,
+  };
+
+  const payload = {
+    query,
+    caseId: caseId ? String(caseId) : null,
+    caseContext,
+    courtFilter,
+    includeStatutes,
+    includeJudgments,
+    limit,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/research/assistant`,
+      payload,
+      { headers, timeout: 35000, proxy: false }
+    );
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Legal research assistant error'
+      );
+      err.statusCode = error.response.status;
+      err.data = error.response.data;
+      throw err;
+    }
+    const err = new Error(
+      error.code === 'ECONNREFUSED'
+        ? 'AI Intelligence legal research service is temporarily unreachable.'
+        : `AI legal research service error: ${error.message}`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
+ * Invokes the internal Python FastAPI judgment summarizer endpoint.
+ * (Phase 10 Step 2)
+ */
+export const getJudgmentSummaryFromAi = async ({ judgmentId = null, judgmentData = null }) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim() || 'nyaya-ai-local-dev-secret';
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-AI-Service-Secret': secret,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/judgments/summary`,
+      { judgmentId: judgmentId ? String(judgmentId) : null, judgmentData },
+      { headers, timeout: 20000, proxy: false }
+    );
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Judgment summarization error'
+      );
+      err.statusCode = error.response.status;
+      throw err;
+    }
+    const err = new Error('AI Judgment summarizer service is temporarily unreachable.');
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
+ * Invokes the internal Python FastAPI judgment ingestion pipeline.
+ * (Phase 10 Step 2)
+ */
+export const ingestJudgmentsToAi = async ({ dryRun = false, testMode = false, batchSize = 16 } = {}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim() || 'nyaya-ai-local-dev-secret';
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-AI-Service-Secret': secret,
+  };
+
+  try {
+    const response = await axios.post(
+      `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/judgments/ingest`,
+      { dryRun, testMode, batchSize },
+      { headers, timeout: 60000, proxy: false }
+    );
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      const err = new Error(
+        error.response.data?.detail || error.response.data?.message || 'Judgment ingestion error'
+      );
+      err.statusCode = error.response.status;
+      throw err;
+    }
+    const err = new Error('AI Judgment ingestion service is temporarily unreachable.');
+    err.statusCode = 503;
+    throw err;
+  }
+};
+
+/**
  * Invokes the internal Python FastAPI document extraction service.
  * Supports base64 payload.
  * (Phase 8 Step 4)

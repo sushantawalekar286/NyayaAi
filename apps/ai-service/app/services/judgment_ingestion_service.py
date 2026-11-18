@@ -32,11 +32,16 @@ class JudgmentIngestionService:
         embedding_service: Optional[EmbeddingService] = None,
         qdrant_service: Optional[QdrantService] = None,
         judgments_dir: str = "data/legal-corpus/raw/supreme-court-judgments",
+        judgments_dirs: Optional[List[str]] = None,
         report_file: str = "data/legal-corpus/metadata/judgment-ingestion-report.json",
     ):
         self.embedding_service = embedding_service or default_embedding_service
         self.qdrant_service = qdrant_service or default_qdrant_service
         self.judgments_dir = judgments_dir
+        self.judgments_dirs = judgments_dirs or [
+            judgments_dir,
+            "data/legal-corpus/raw/high-court-judgments",
+        ]
         self.report_file = report_file
 
     def get_existing_point_ids(self, collection_name: str = "legal_judgment_chunks") -> set:
@@ -80,6 +85,8 @@ class JudgmentIngestionService:
         statutory_provisions = judgment_data.get("statutoryProvisionsCited", [])
         precedent_class = judgment_data.get("precedentClassification", "binding")
         case_number = judgment_data.get("caseNumber", "")
+        bench_members = judgment_data.get("benchMembers", [])
+        source_id = str(judgment_data.get("sourceId") or judgment_data.get("_id") or "")
 
         # Citation slug for chunk ID
         cit_slug = (neutral_cit or official_cit).replace(" ", "_").replace("(", "").replace(")", "").replace(".", "").lower()
@@ -103,8 +110,10 @@ class JudgmentIngestionService:
                 "official_citation": official_cit,
                 "case_number": case_number,
                 "judgment_date": judgment_date,
+                "bench_members": bench_members,
                 "statutory_provisions": statutory_provisions,
                 "precedent_classification": precedent_class,
+                "source_id": source_id,
             })
 
         # 2. Ratio Decidendi Chunk (Segment para 0)
@@ -121,8 +130,10 @@ class JudgmentIngestionService:
                 "official_citation": official_cit,
                 "case_number": case_number,
                 "judgment_date": judgment_date,
+                "bench_members": bench_members,
                 "statutory_provisions": statutory_provisions,
                 "precedent_classification": precedent_class,
+                "source_id": source_id,
             })
 
         # 3. Court Reasoning Chunk
@@ -139,8 +150,10 @@ class JudgmentIngestionService:
                 "official_citation": official_cit,
                 "case_number": case_number,
                 "judgment_date": judgment_date,
+                "bench_members": bench_members,
                 "statutory_provisions": statutory_provisions,
                 "precedent_classification": precedent_class,
+                "source_id": source_id,
             })
 
         return chunks
@@ -180,7 +193,13 @@ class JudgmentIngestionService:
 
         existing_point_ids = self.get_existing_point_ids("legal_judgment_chunks")
 
-        files = [f for f in os.listdir(self.judgments_dir) if f.endswith(".json")]
+        files_to_process = []
+        for d in self.judgments_dirs:
+            if os.path.exists(d):
+                for f_name in sorted(os.listdir(d)):
+                    if f_name.endswith(".json"):
+                        files_to_process.append((os.path.join(d, f_name), f_name))
+
         total_chunks_processed = 0
         points_inserted = 0
         points_skipped_unchanged = 0
@@ -189,8 +208,7 @@ class JudgmentIngestionService:
         judgments_summary = []
         seen_chunk_ids = set()
 
-        for f_name in sorted(files):
-            file_path = os.path.join(self.judgments_dir, f_name)
+        for file_path, f_name in files_to_process:
             with open(file_path, "r", encoding="utf-8") as f:
                 j_data = json.load(f)
 
@@ -224,7 +242,18 @@ class JudgmentIngestionService:
                     "segment_type": c["segment_type"],
                     "statutory_provisions": c["statutory_provisions"],
                     "precedent_classification": c["precedent_classification"],
-                    "source_file": f_name,
+                    "bench_members": c.get("bench_members", []),
+                    "source_id": c.get("source_id", ""),
+                    # Also include camelCase mirrors for seamless consumer compatibility
+                    "caseName": c["case_name"],
+                    "neutralCitation": c["neutral_citation"],
+                    "officialCitation": c["official_citation"],
+                    "judgmentDate": c["judgment_date"],
+                    "paraNumber": c["para_number"],
+                    "statutoryProvisionsCited": c["statutory_provisions"],
+                    "precedentClassification": c["precedent_classification"],
+                    "benchMembers": c.get("bench_members", []),
+                    "sourceFile": f_name,
                     "verification_status": "VERIFIED",
                     "embedding_model": APPROVED_EMBEDDING_MODEL,
                     "embedding_version": EMBEDDING_VERSION,

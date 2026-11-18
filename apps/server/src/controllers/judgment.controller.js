@@ -1,8 +1,10 @@
+import mongoose from 'mongoose';
 import Judgment from '../models/Judgment.js';
 import LegalSource from '../models/LegalSource.js';
 import {
   searchJudgmentsSemantic,
   findPrecedentsSemantic,
+  getJudgmentSummaryFromAi,
 } from '../services/ai.service.js';
 
 /**
@@ -164,6 +166,107 @@ export const searchJudgments = async (req, res, next) => {
         },
       },
       message: 'Judgments retrieved successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get Structured Judgment Summary / Headnote
+ * GET /api/v1/judgments/:id/summary
+ */
+export const getJudgmentSummary = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    let judgment = null;
+
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      judgment = await Judgment.findById(id).lean();
+    }
+    if (!judgment) {
+      judgment = await Judgment.findOne({
+        $or: [
+          { neutralCitation: id.toUpperCase().trim() },
+          { officialCitation: id.trim() },
+        ],
+      }).lean();
+    }
+
+    if (!judgment) {
+      // Also try AI service by identifier in case it is in raw corpus JSON
+      try {
+        const aiSummary = await getJudgmentSummaryFromAi({ judgmentId: id });
+        if (aiSummary && aiSummary.success && aiSummary.data) {
+          return res.status(200).json({
+            success: true,
+            data: { summary: aiSummary.data },
+            message: 'Judgment summary generated successfully',
+          });
+        }
+      } catch (err) {
+        // Fall through to 404
+      }
+
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Judgment record not found',
+        },
+      });
+    }
+
+    // Try AI service for executive headnote enhancement if available
+    let enhancedHeadnote = null;
+    try {
+      const aiSummary = await getJudgmentSummaryFromAi({
+        judgmentId: String(judgment._id),
+        judgmentData: judgment,
+      });
+      if (aiSummary?.data?.executiveHeadnote) {
+        enhancedHeadnote = aiSummary.data.executiveHeadnote;
+      }
+    } catch (aiErr) {
+      // Non-fatal, use deterministic headnote
+    }
+
+    const summary = {
+      judgmentId: judgment._id,
+      caseName: judgment.caseName,
+      court: judgment.court,
+      neutralCitation: judgment.neutralCitation,
+      officialCitation: judgment.officialCitation,
+      citation: judgment.neutralCitation || judgment.officialCitation,
+      judgmentDate: judgment.judgmentDate,
+      benchMembers: judgment.benchMembers || [],
+      benchStrength: judgment.benchMembers ? judgment.benchMembers.length : 1,
+      precedentClassification: judgment.precedentClassification,
+      facts: judgment.facts,
+      issues: judgment.issues || [],
+      submissions: judgment.arguments || {
+        petitioner: 'Submissions on behalf of petitioner / appellant as per judicial record.',
+        respondent: 'Submissions on behalf of respondent / state as per judicial record.',
+      },
+      courtReasoning: judgment.courtReasoning,
+      ratioDecidendi: judgment.ratioDecidendi,
+      decisionOutcome: judgment.decisionOutcome,
+      statutesCited: judgment.statutoryProvisionsCited || [],
+      precedentsApplied: (judgment.precedentsCited || []).map((p) => ({
+        caseName: p.caseName,
+        citation: p.citation,
+        treatment: p.treatment || 'referred',
+        relevanceNote: p.relevanceNote || '',
+      })),
+      authoritativeParagraphs: judgment.authoritativeParagraphs || [],
+      executiveHeadnote: enhancedHeadnote || `${judgment.caseName} (${judgment.neutralCitation || judgment.officialCitation}), decided by the ${judgment.court}. Held: ${judgment.ratioDecidendi}`,
+      summaryType: 'HEADNOTE_STRUCTURED_SUMMARY',
+    };
+
+    return res.status(200).json({
+      success: true,
+      data: { summary },
+      message: 'Judgment summary retrieved successfully',
     });
   } catch (error) {
     next(error);

@@ -109,7 +109,7 @@ const judgmentSchema = new mongoose.Schema(
     },
     precedentClassification: {
       type: String,
-      enum: ['binding', 'persuasive', 'distinguishable', 'overruled'],
+      enum: ['binding', 'persuasive', 'distinguishable', 'overruled', 'pending_verification'],
       default: 'binding',
     },
     sourceFile: {
