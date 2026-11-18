@@ -1,13 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import {
   Search,
-  Filter,
   BookOpen,
   Calendar,
   Scale,
   ExternalLink,
   Bookmark,
-  SlidersHorizontal,
   ChevronRight,
   FileText,
   Check,
@@ -19,50 +17,42 @@ import {
   AlertTriangle,
   Gavel,
   ShieldAlert,
+  Database,
+  BookmarkPlus,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
-import SearchBar from '../../components/common/SearchBar';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
-import Modal from '../../components/common/Modal';
-import CitationCard from '../../components/common/CitationCard';
-import EmptyState from '../../components/common/EmptyState';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import {
   searchJudgments,
   getJudgmentById,
-  searchJudgmentsSemantic,
-  findPrecedents,
   compareJudgments,
   getJudgmentsByStatute,
 } from '../../services/judgment.service';
 
+// Modular Phase 10 Components
+import LegalResearchAssistantTab from './components/LegalResearchAssistantTab';
+import JudgmentSearchTab from './components/JudgmentSearchTab';
+import PrecedentAnalysisTab from './components/PrecedentAnalysisTab';
+import JudgmentDetailModal from './components/JudgmentDetailModal';
+import SaveToCaseModal from './components/SaveToCaseModal';
+
 export default function ResearchPage() {
-  const [activeTab, setActiveTab] = useState('search'); // 'search' | 'precedent-finder' | 'comparison' | 'statute-linker'
+  const [activeTab, setActiveTab] = useState('assistant'); // 'assistant' | 'search' | 'analysis' | 'comparison' | 'statute-linker'
 
-  // --- Search Tab State ---
-  const [judgments, setJudgments] = useState([]);
-  const [loadingJudgments, setLoadingJudgments] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchMode, setSearchMode] = useState('lexical'); // 'lexical' | 'semantic'
-  const [selectedCourt, setSelectedCourt] = useState('All');
-  const [selectedClassification, setSelectedClassification] = useState('All');
-  const [selectedJudgment, setSelectedJudgment] = useState(null);
-  const [modalLoading, setModalLoading] = useState(false);
-  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [copiedCitation, setCopiedCitation] = useState(false);
-  const [retrievalMeta, setRetrievalMeta] = useState(null);
-
-  // --- Precedent Finder Tab State ---
-  const [legalIssueInput, setLegalIssueInput] = useState('');
-  const [precedentsResult, setPrecedentsResult] = useState(null);
-  const [loadingPrecedents, setLoadingPrecedents] = useState(false);
+  // Modals state
+  const [selectedDetailJudgment, setSelectedDetailJudgment] = useState(null);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [selectedSaveJudgment, setSelectedSaveJudgment] = useState(null);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
 
   // --- Comparison Tab State ---
   const [compareJ1Id, setCompareJ1Id] = useState('');
   const [compareJ2Id, setCompareJ2Id] = useState('');
   const [comparisonResult, setComparisonResult] = useState(null);
   const [loadingComparison, setLoadingComparison] = useState(false);
+  const [corpusJudgments, setCorpusJudgments] = useState([]);
 
   // --- Statute Linker Tab State ---
   const [selectedAct, setSelectedAct] = useState('BNSS 2023');
@@ -70,103 +60,45 @@ export default function ResearchPage() {
   const [statuteLinkResult, setStatuteLinkResult] = useState(null);
   const [loadingStatuteLink, setLoadingStatuteLink] = useState(false);
 
-  const courts = [
-    'All',
-    'Supreme Court of India',
-    'High Court of Delhi',
-    'High Court of Bombay',
-    'High Court of Karnataka',
-  ];
-
-  const classifications = [
-    { label: 'All Precedents', value: 'All' },
-    { label: 'Binding Precedent', value: 'binding' },
-    { label: 'Overruled Precedent', value: 'overruled' },
-    { label: 'Persuasive Precedent', value: 'persuasive' },
-  ];
-
-  // Fetch judgments on mount and filter changes
+  // Load benchmark judgments on mount for comparison options
   useEffect(() => {
-    fetchJudgmentsList();
-  }, [selectedCourt, selectedClassification]);
+    fetchCorpusForComparison();
+  }, []);
 
-  const fetchJudgmentsList = async () => {
-    setLoadingJudgments(true);
+  const fetchCorpusForComparison = async () => {
     try {
-      if (searchMode === 'semantic' && searchQuery.trim().length >= 2) {
-        const payload = {
-          query: searchQuery.trim(),
-          limit: 20,
-        };
-        if (selectedCourt !== 'All') payload.court = selectedCourt;
-        if (selectedClassification !== 'All') payload.classification = selectedClassification;
-
-        const data = await searchJudgmentsSemantic(payload);
-        setJudgments(data.results || []);
-        setRetrievalMeta({
-          mode: data.retrievalMode,
-          status: data.statusMessage,
-          count: data.count,
-        });
-      } else {
-        const params = {
-          page: 1,
-          limit: 50,
-        };
-        if (searchQuery.trim()) params.q = searchQuery.trim();
-        if (selectedCourt !== 'All') params.court = selectedCourt;
-        if (selectedClassification !== 'All') params.classification = selectedClassification;
-
-        const data = await searchJudgments(params);
-        setJudgments(data.judgments || []);
-        setRetrievalMeta(null);
+      const data = await searchJudgments({ limit: 50 });
+      const list = data.judgments || [];
+      setCorpusJudgments(list);
+      if (list.length >= 2 && !compareJ1Id) {
+        setCompareJ1Id(list[0]._id || list[0].id);
+        setCompareJ2Id(list[1]._id || list[1].id);
       }
     } catch (err) {
-      console.error('Failed to fetch judgments:', err);
-    } finally {
-      setLoadingJudgments(false);
+      console.warn('Could not pre-load judgments for comparison:', err);
     }
   };
 
-  const handleSearchSubmit = (e) => {
-    if (e) e.preventDefault();
-    fetchJudgmentsList();
-  };
-
-  const handleOpenJudgment = async (j) => {
+  const handleOpenDetail = async (j) => {
     const jId = j._id || j.id || j.judgmentId;
     if (!jId) {
-      setSelectedJudgment(j);
+      setSelectedDetailJudgment(j);
+      setDetailModalOpen(true);
       return;
     }
-    setModalLoading(true);
-    setSelectedJudgment(j); // Initial quick preview
     try {
       const fullDoc = await getJudgmentById(jId);
-      setSelectedJudgment(fullDoc);
+      setSelectedDetailJudgment(fullDoc);
     } catch (err) {
       console.warn('Could not fetch full judgment, using preview:', err);
-    } finally {
-      setModalLoading(false);
+      setSelectedDetailJudgment(j);
     }
+    setDetailModalOpen(true);
   };
 
-  const handlePrecedentFinder = async (e) => {
-    if (e) e.preventDefault();
-    if (!legalIssueInput.trim()) return;
-
-    setLoadingPrecedents(true);
-    try {
-      const res = await findPrecedents({
-        legalIssue: legalIssueInput.trim(),
-        maxResults: 5,
-      });
-      setPrecedentsResult(res);
-    } catch (err) {
-      console.error('Precedent finder failed:', err);
-    } finally {
-      setLoadingPrecedents(false);
-    }
+  const handleOpenSaveToCase = (j) => {
+    setSelectedSaveJudgment(j);
+    setSaveModalOpen(true);
   };
 
   const handleCompareSubmit = async (e) => {
@@ -205,40 +137,75 @@ export default function ResearchPage() {
     }
   };
 
-  const handleCopyModalCitation = () => {
-    if (!selectedJudgment) return;
-    const cit = selectedJudgment.neutralCitation || selectedJudgment.officialCitation || '';
-    navigator.clipboard.writeText(`${selectedJudgment.caseName}, ${cit}`);
-    setCopiedCitation(true);
-    setTimeout(() => setCopiedCitation(false), 2000);
-  };
-
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       <PageHeader
-        title="Case Law Research & Precedent Analysis"
+        title="Legal Research & Precedent Intelligence"
         subtitle="Search authoritative ratio decidendi, analyze judicial decisions, and discover binding precedents with temporal statutory tracking."
         badge={
           <Badge variant="primary" size="sm">
-            Phase 7 Precedent Engine
+            Phase 10 Precedent Intelligence
           </Badge>
         }
         breadcrumbs={[{ label: 'Case Law & Precedents' }]}
         actions={
           <div className="flex items-center gap-2">
             <span className="text-xs text-slate-500 font-mono">
-              Indexed: Supreme Court &bull; High Courts &bull; INSC &bull; SCC
+              Indexed: Supreme Court &bull; INSC &bull; SCC &bull; AIR
             </span>
           </div>
         }
       />
 
-      {/* Tabs Bar */}
-      <div className="flex border-b border-slate-200 gap-1 bg-white p-1 rounded-xl shadow-2xs">
+      {/* Mandatory Bar Council Legal Disclaimer Banner */}
+      <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200/90 flex items-start gap-3 text-xs text-amber-950">
+        <ShieldAlert className="w-5 h-5 text-[#C49A52] shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="font-bold">Indian Legal Disclaimer & Bar Council Advisory:</strong>
+            <span className="bg-amber-100 text-[#C49A52] text-[10px] font-semibold px-2 py-0.5 rounded border border-amber-300">
+              Assistive Drafting Tool
+            </span>
+          </div>
+          <p className="leading-relaxed text-amber-900">
+            AI-generated legal research, authority rankings, and statutory synthesis are strictly assistive in nature and do not constitute formal legal counsel or legal opinions. All statutory provisions, historical cross-mappings (BNS/BNSS/BSA vs. IPC/CrPC/IEA), and judicial precedents must be verified independently by an advocate enrolled with the Bar Council of India before submission in court pleadings.
+          </p>
+        </div>
+      </div>
+
+      {/* Benchmark Corpus Transparency Strip */}
+      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700">
+        <div className="flex items-center gap-2">
+          <Database className="w-4 h-4 text-[#315E91] shrink-0" />
+          <span>
+            <strong>Benchmark Research Corpus: </strong>
+            7 Central Acts (Constitution, BNS, BNSS, BSA, IPC, CrPC, IEA) &bull; 6 Landmark Supreme Court Judgments &bull; 0 High Court Judgments.
+          </span>
+        </div>
+        <span className="text-[11px] font-medium text-slate-500 bg-white px-2.5 py-1 rounded-md border border-slate-200">
+          Corpus Limitation Disclosed
+        </span>
+      </div>
+
+      {/* Navigation Tabs Bar */}
+      <div className="flex border-b border-slate-200 gap-1 bg-white p-1 rounded-xl shadow-2xs overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setActiveTab('assistant')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+            activeTab === 'assistant'
+              ? 'bg-[#14243A] text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 text-[#C49A52]" />
+          <span>Legal Research Assistant</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('search')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'search'
               ? 'bg-[#14243A] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -250,27 +217,27 @@ export default function ResearchPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('precedent-finder')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-            activeTab === 'precedent-finder'
+          onClick={() => setActiveTab('analysis')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+            activeTab === 'analysis'
               ? 'bg-[#14243A] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
-          <Sparkles className="w-4 h-4 text-[#C49A52]" />
-          <span>Precedent Finder</span>
+          <Scale className="w-4 h-4 text-[#315E91]" />
+          <span>Precedent Analysis & Treatment</span>
         </button>
 
         <button
           type="button"
           onClick={() => {
             setActiveTab('comparison');
-            if (judgments.length >= 2 && !compareJ1Id) {
-              setCompareJ1Id(judgments[0]._id || judgments[0].id);
-              setCompareJ2Id(judgments[1]._id || judgments[1].id);
+            if (corpusJudgments.length >= 2 && !compareJ1Id) {
+              setCompareJ1Id(corpusJudgments[0]._id || corpusJudgments[0].id);
+              setCompareJ2Id(corpusJudgments[1]._id || corpusJudgments[1].id);
             }
           }}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'comparison'
               ? 'bg-[#14243A] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -286,7 +253,7 @@ export default function ResearchPage() {
             setActiveTab('statute-linker');
             if (!statuteLinkResult) handleStatuteLinkSubmit();
           }}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'statute-linker'
               ? 'bg-[#14243A] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -298,336 +265,37 @@ export default function ResearchPage() {
       </div>
 
       {/* ======================================================== */}
-      {/* TAB 1: JUDGMENT SEARCH                                    */}
+      {/* TAB 1: AI LEGAL RESEARCH ASSISTANT                       */}
+      {/* ======================================================== */}
+      {activeTab === 'assistant' && (
+        <LegalResearchAssistantTab
+          onOpenJudgmentDetail={handleOpenDetail}
+          onOpenSaveToCase={handleOpenSaveToCase}
+        />
+      )}
+
+      {/* ======================================================== */}
+      {/* TAB 2: JUDGMENT SEARCH                                    */}
       {/* ======================================================== */}
       {activeTab === 'search' && (
-        <div className="space-y-4">
-          {/* Search Controls */}
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3">
-            <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row items-center gap-3">
-              <div className="flex-1 w-full">
-                <SearchBar
-                  value={searchQuery}
-                  onChange={setSearchQuery}
-                  onClear={() => {
-                    setSearchQuery('');
-                    setTimeout(fetchJudgmentsList, 50);
-                  }}
-                  placeholder="Search case name (Puttaswamy), citation (2017 INSC 644), or legal topic..."
-                  size="lg"
-                />
-              </div>
-
-              {/* Mode Toggle */}
-              <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200 shrink-0 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setSearchMode('lexical')}
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    searchMode === 'lexical'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  Lexical Search
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSearchMode('semantic')}
-                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors cursor-pointer ${
-                    searchMode === 'semantic'
-                      ? 'bg-[#14243A] text-white shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#C49A52]" />
-                  <span>AI Semantic</span>
-                </button>
-              </div>
-
-              {/* Filter Button */}
-              <button
-                type="button"
-                onClick={() => setFilterDrawerOpen(!filterDrawerOpen)}
-                className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                  selectedCourt !== 'All' || selectedClassification !== 'All'
-                    ? 'bg-[#14243A] text-white border-[#14243A]'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                <span>Filters</span>
-                {(selectedCourt !== 'All' || selectedClassification !== 'All') && (
-                  <span className="w-2 h-2 rounded-full bg-[#C49A52]" />
-                )}
-              </button>
-            </form>
-
-            {/* Filter Drawer */}
-            {filterDrawerOpen && (
-              <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 animate-in fade-in">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    Court Registry:
-                  </label>
-                  <select
-                    value={selectedCourt}
-                    onChange={(e) => setSelectedCourt(e.target.value)}
-                    className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2 text-slate-800 focus:outline-none focus:border-[#315E91]"
-                  >
-                    {courts.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    Precedent Status:
-                  </label>
-                  <select
-                    value={selectedClassification}
-                    onChange={(e) => setSelectedClassification(e.target.value)}
-                    className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2 text-slate-800 focus:outline-none focus:border-[#315E91]"
-                  >
-                    {classifications.map((cl) => (
-                      <option key={cl.value} value={cl.value}>
-                        {cl.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCourt('All');
-                      setSelectedClassification('All');
-                      setSearchQuery('');
-                      setSearchMode('lexical');
-                    }}
-                    className="text-xs text-rose-600 hover:underline font-semibold py-2 cursor-pointer"
-                  >
-                    Reset All Filters
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Retrieval Status Notice if in Semantic Mode */}
-          {retrievalMeta && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center justify-between text-slate-700">
-              <span className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#C49A52]" />
-                <strong>Retrieval Mode: </strong>
-                <span>{retrievalMeta.mode}</span>
-                {retrievalMeta.status && (
-                  <span className="text-slate-500 italic">({retrievalMeta.status})</span>
-                )}
-              </span>
-              <span className="font-semibold text-slate-800">
-                {retrievalMeta.count} relevant passages retrieved
-              </span>
-            </div>
-          )}
-
-          {/* Results Grid */}
-          {loadingJudgments ? (
-            <div className="py-12 flex justify-center">
-              <LoadingSpinner size="lg" label="Retrieving judicial corpus..." />
-            </div>
-          ) : judgments.length === 0 ? (
-            <EmptyState
-              title="No judgments match your filter criteria"
-              description="Try broadening your search term or setting Precedent Status to 'All Precedents'."
-              actionLabel="Reset Search"
-              onAction={() => {
-                setSearchQuery('');
-                setSelectedCourt('All');
-                setSelectedClassification('All');
-                fetchJudgmentsList();
-              }}
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {judgments.map((j) => (
-                <CitationCard
-                  key={j._id || j.id || j.chunkId}
-                  judgment={j}
-                  onViewDetails={() => handleOpenJudgment(j)}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        <JudgmentSearchTab
+          onOpenJudgmentDetail={handleOpenDetail}
+          onOpenSaveToCase={handleOpenSaveToCase}
+        />
       )}
 
       {/* ======================================================== */}
-      {/* TAB 2: PRECEDENT FINDER                                   */}
+      {/* TAB 3: PRECEDENT ANALYSIS & TREATMENT                    */}
       {/* ======================================================== */}
-      {activeTab === 'precedent-finder' && (
-        <div className="space-y-6">
-          <div className="p-6 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
-            <div>
-              <h3 className="text-base font-bold text-[#14243A] flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-[#C49A52]" />
-                <span>AI Precedent Finder & Authority Synthesis</span>
-              </h3>
-              <p className="text-xs text-slate-600 mt-1">
-                Describe a legal question, factual dispute, or controversy to find governing Indian precedents with source-grounded ratio decidendi.
-              </p>
-            </div>
-
-            <form onSubmit={handlePrecedentFinder} className="space-y-3">
-              <textarea
-                value={legalIssueInput}
-                onChange={(e) => setLegalIssueInput(e.target.value)}
-                placeholder="Example: Mandatory compliance with Section 41A CrPC / Section 35 BNSS notice prior to arrest, and conditions under which bail must be granted."
-                rows={3}
-                className="w-full text-xs rounded-xl border border-slate-300 p-3 text-slate-800 focus:outline-none focus:border-[#315E91] resize-none"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setLegalIssueInput('Bail guidelines for offenses punishable up to 7 years and compliance with Section 41A notice')}
-                    className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer text-[11px]"
-                  >
-                    Bail & Arrest Notice
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLegalIssueInput('Right to privacy under Article 21 and the three-fold proportionality test')}
-                    className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer text-[11px]"
-                  >
-                    Right to Privacy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLegalIssueInput('Custodial torture and mandatory memo of arrest guidelines under Article 21')}
-                    className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer text-[11px]"
-                  >
-                    Custodial Guidelines
-                  </button>
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  disabled={loadingPrecedents || !legalIssueInput.trim()}
-                >
-                  {loadingPrecedents ? 'Synthesizing...' : 'Discover Precedents'}
-                </Button>
-              </div>
-            </form>
-          </div>
-
-          {loadingPrecedents && (
-            <div className="py-12 flex justify-center">
-              <LoadingSpinner size="lg" label="Searching judicial rulings and classifying authority..." />
-            </div>
-          )}
-
-          {precedentsResult && (
-            <div className="space-y-4 animate-in fade-in">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>
-                  Found <strong className="text-slate-800">{precedentsResult.totalPrecedentsFound}</strong> authoritative precedents for controversy
-                </span>
-                <span className="text-[11px] font-mono bg-slate-100 px-2 py-0.5 rounded">
-                  Mode: {precedentsResult.retrievalMode}
-                </span>
-              </div>
-
-              <div className="space-y-4">
-                {precedentsResult.precedents.map((p, idx) => (
-                  <div
-                    key={idx}
-                    className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-xs font-bold text-[#315E91] uppercase">
-                            {p.court}
-                          </span>
-                          <span>&bull;</span>
-                          <span className="text-xs font-mono text-slate-500">{p.citation}</span>
-                        </div>
-                        <h4 className="text-base font-bold text-[#14243A]">{p.caseName}</h4>
-                      </div>
-
-                      <Badge
-                        variant={p.classification === 'overruled' ? 'danger' : 'success'}
-                        size="sm"
-                      >
-                        {p.classification.toUpperCase()}
-                      </Badge>
-                    </div>
-
-                    {/* Relevance Explanation */}
-                    <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/70 text-xs text-[#14243A] leading-relaxed">
-                      <strong className="text-[#315E91]">Why this governs: </strong>
-                      {p.relevanceExplanation}
-                    </div>
-
-                    {/* Ratio Decidendi */}
-                    {p.ratioDecidendi && (
-                      <div className="text-xs text-slate-700 bg-slate-50 p-3 rounded-lg border border-slate-200">
-                        <strong className="text-slate-900 block mb-1">Ratio Decidendi:</strong>
-                        <p>{p.ratioDecidendi}</p>
-                      </div>
-                    )}
-
-                    {/* Supporting Paragraphs */}
-                    {p.supportingParagraphs && p.supportingParagraphs.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Authoritative Passages:
-                        </span>
-                        {p.supportingParagraphs.map((para, pIdx) => (
-                          <div
-                            key={pIdx}
-                            className="p-3 rounded-lg bg-amber-50/40 border border-amber-200/60 text-xs font-serif italic text-slate-800"
-                          >
-                            <span className="font-sans font-bold text-[#C49A52] mr-2">
-                              [Para {para.paraNumber}]
-                            </span>
-                            "{para.text}"
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Statutory Links */}
-                    {p.statutoryProvisions && (
-                      <div className="pt-2 flex flex-wrap gap-1.5 border-t border-slate-100">
-                        {p.statutoryProvisions.map((prov, provIdx) => (
-                          <span
-                            key={provIdx}
-                            className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium"
-                          >
-                            {prov}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+      {activeTab === 'analysis' && (
+        <PrecedentAnalysisTab
+          onOpenJudgmentDetail={handleOpenDetail}
+          onOpenSaveToCase={handleOpenSaveToCase}
+        />
       )}
 
       {/* ======================================================== */}
-      {/* TAB 3: JUDGMENT COMPARISON MATRIX                         */}
+      {/* TAB 4: JUDGMENT COMPARISON MATRIX                         */}
       {/* ======================================================== */}
       {activeTab === 'comparison' && (
         <div className="space-y-6">
@@ -638,14 +306,14 @@ export default function ResearchPage() {
                 <span>Side-by-Side Precedent Authority Comparison</span>
               </h3>
               <p className="text-xs text-slate-600 mt-1">
-                Compare two judicial rulings to evaluate bench strength, doctrine of precedent (Article 141), and identify whether one judgment has been overruled or distinguished.
+                Compare two judicial rulings to evaluate bench strength, doctrine of precedent (Article 141), and determine whether one authority has been overruled or distinguished.
               </p>
             </div>
 
             <form onSubmit={handleCompareSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                  Primary Judgment:
+                  Primary Authority (Judgment 1):
                 </label>
                 <select
                   value={compareJ1Id}
@@ -653,7 +321,7 @@ export default function ResearchPage() {
                   className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2.5 text-slate-800 focus:outline-none focus:border-[#315E91]"
                 >
                   <option value="">Select Judgment 1</option>
-                  {judgments.map((j) => (
+                  {corpusJudgments.map((j) => (
                     <option key={j._id || j.id} value={j._id || j.id}>
                       {j.caseName} [{j.neutralCitation || j.officialCitation}]
                     </option>
@@ -663,7 +331,7 @@ export default function ResearchPage() {
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                  Comparative Judgment:
+                  Comparative Authority (Judgment 2):
                 </label>
                 <select
                   value={compareJ2Id}
@@ -671,7 +339,7 @@ export default function ResearchPage() {
                   className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2.5 text-slate-800 focus:outline-none focus:border-[#315E91]"
                 >
                   <option value="">Select Judgment 2</option>
-                  {judgments.map((j) => (
+                  {corpusJudgments.map((j) => (
                     <option key={j._id || j.id} value={j._id || j.id}>
                       {j.caseName} [{j.neutralCitation || j.officialCitation}]
                     </option>
@@ -802,7 +470,7 @@ export default function ResearchPage() {
       )}
 
       {/* ======================================================== */}
-      {/* TAB 4: STATUTE-TO-CASE LINKAGE                            */}
+      {/* TAB 5: STATUTE-TO-CASE LINKAGE                            */}
       {/* ======================================================== */}
       {activeTab === 'statute-linker' && (
         <div className="space-y-6">
@@ -880,7 +548,9 @@ export default function ResearchPage() {
                       Statutory Continuity Cross-Mapping:
                     </strong>
                     <p className="text-slate-700">
-                      <strong>{statuteLinkResult.targetStatute.act} Section {statuteLinkResult.targetStatute.section}</strong>{' '}
+                      <strong>
+                        {statuteLinkResult.targetStatute.act} Section {statuteLinkResult.targetStatute.section}
+                      </strong>{' '}
                       corresponds historically to{' '}
                       <span className="font-mono bg-white px-2 py-0.5 rounded border border-slate-200">
                         {statuteLinkResult.targetStatute.historicalEquivalent}
@@ -914,9 +584,20 @@ export default function ResearchPage() {
                         <h4 className="text-base font-bold text-[#14243A]">{p.caseName}</h4>
                       </div>
 
-                      <Badge variant="success" size="sm">
-                        {p.classification.toUpperCase()}
-                      </Badge>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="success" size="sm">
+                          {p.classification.toUpperCase()}
+                        </Badge>
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          onClick={() => handleOpenSaveToCase(p)}
+                          className="flex items-center gap-1"
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                          <span>Attach to Case</span>
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
@@ -939,164 +620,36 @@ export default function ResearchPage() {
       )}
 
       {/* ======================================================== */}
-      {/* COMPREHENSIVE JUDGMENT DETAIL MODAL                      */}
+      {/* MODAL: COMPREHENSIVE JUDGMENT DETAIL & HEADNOTE          */}
       {/* ======================================================== */}
-      <Modal
-        isOpen={Boolean(selectedJudgment)}
-        onClose={() => setSelectedJudgment(null)}
-        maxWidth="max-w-4xl"
-        title={selectedJudgment?.caseName}
-        subtitle={`${selectedJudgment?.neutralCitation || selectedJudgment?.officialCitation} • ${selectedJudgment?.court} • ${selectedJudgment?.judgmentDate ? new Date(selectedJudgment.judgmentDate).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : ''}`}
-        footer={
-          <div className="flex items-center justify-between w-full">
-            <button
-              type="button"
-              onClick={handleCopyModalCitation}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              {copiedCitation ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedCitation ? 'Citation Copied' : 'Copy Citation'}</span>
-            </button>
+      {detailModalOpen && selectedDetailJudgment && (
+        <JudgmentDetailModal
+          isOpen={detailModalOpen}
+          onClose={() => {
+            setDetailModalOpen(false);
+            setSelectedDetailJudgment(null);
+          }}
+          judgment={selectedDetailJudgment}
+          onOpenSaveToCase={handleOpenSaveToCase}
+        />
+      )}
 
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setSelectedJudgment(null)}
-            >
-              Close Judgment
-            </Button>
-          </div>
-        }
-      >
-        {selectedJudgment && (
-          <div className="space-y-6 text-sm">
-            {/* Outcome Banner */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-3">
-              <Scale className="w-5 h-5 text-[#315E91] shrink-0 mt-0.5" />
-              <div>
-                <span className="text-xs uppercase font-bold text-slate-500 tracking-wider">
-                  Bench & Ruling Outcome:
-                </span>
-                <p className="font-bold text-[#14243A] mt-0.5">{selectedJudgment.decisionOutcome}</p>
-                <p className="text-xs text-slate-600 mt-1 font-mono">
-                  {Array.isArray(selectedJudgment.benchMembers)
-                    ? selectedJudgment.benchMembers.join(', ')
-                    : selectedJudgment.bench}
-                </p>
-              </div>
-            </div>
-
-            {/* Facts */}
-            {selectedJudgment.facts && (
-              <div>
-                <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-1.5">
-                  1. Case Overview & Facts
-                </h4>
-                <p className="text-xs text-slate-700 leading-relaxed bg-white p-3.5 rounded-xl border border-slate-200">
-                  {selectedJudgment.facts}
-                </p>
-              </div>
-            )}
-
-            {/* Questions of Law */}
-            {selectedJudgment.issues && selectedJudgment.issues.length > 0 && (
-              <div>
-                <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-1.5">
-                  2. Substantial Questions of Law
-                </h4>
-                <div className="space-y-2">
-                  {selectedJudgment.issues.map((issue, idx) => (
-                    <div key={idx} className="flex items-start gap-2.5 text-xs text-slate-700 bg-slate-50 p-3 rounded-lg border border-slate-200">
-                      <span className="font-bold text-[#315E91] shrink-0">Q{idx + 1}.</span>
-                      <span>{issue}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Court Reasoning */}
-            {selectedJudgment.courtReasoning && (
-              <div>
-                <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-1.5">
-                  3. Court Reasoning & Intellectual Deliberations
-                </h4>
-                <p className="text-xs text-slate-700 leading-relaxed bg-white p-3.5 rounded-xl border border-slate-200">
-                  {selectedJudgment.courtReasoning}
-                </p>
-              </div>
-            )}
-
-            {/* Ratio Decidendi */}
-            {selectedJudgment.ratioDecidendi && (
-              <div>
-                <h4 className="text-xs uppercase font-bold text-emerald-700 tracking-wider mb-1.5 flex items-center gap-1.5">
-                  <Gavel className="w-4 h-4" />
-                  <span>4. Ratio Decidendi (Binding Legal Principle)</span>
-                </h4>
-                <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200/80 text-xs text-[#14243A] leading-relaxed">
-                  {selectedJudgment.ratioDecidendi}
-                </div>
-              </div>
-            )}
-
-            {/* Precedents Cited */}
-            {selectedJudgment.precedentsCited && selectedJudgment.precedentsCited.length > 0 && (
-              <div>
-                <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-1.5">
-                  5. Precedents Cited & Judicial Treatment
-                </h4>
-                <div className="space-y-2">
-                  {selectedJudgment.precedentsCited.map((p, idx) => (
-                    <div key={idx} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs flex items-start justify-between gap-3">
-                      <div>
-                        <strong className="text-slate-900">{p.caseName}</strong>
-                        <span className="font-mono text-slate-500 ml-2">({p.citation})</span>
-                        {p.relevanceNote && <p className="text-slate-600 mt-1">{p.relevanceNote}</p>}
-                      </div>
-                      <Badge
-                        variant={p.treatment === 'overruled' ? 'danger' : 'secondary'}
-                        size="sm"
-                      >
-                        {p.treatment.toUpperCase()}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Authoritative Paragraphs */}
-            {selectedJudgment.authoritativeParagraphs && selectedJudgment.authoritativeParagraphs.length > 0 && (
-              <div>
-                <h4 className="text-xs uppercase font-bold text-slate-500 tracking-wider mb-1.5">
-                  6. Authoritative Paragraphs
-                </h4>
-                <div className="space-y-2">
-                  {selectedJudgment.authoritativeParagraphs.map((para, idx) => (
-                    <div key={idx} className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 text-xs text-slate-800 font-serif italic">
-                      <span className="font-sans font-bold text-[#C49A52] mr-2">
-                        [Paragraph {para.paraNumber}]
-                      </span>
-                      "{para.text}"
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Provenance Footer */}
-            <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-              <span className="text-[11px] font-mono">
-                Source Document: {selectedJudgment.sourceFile || 'Official Law Report'}
-              </span>
-              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                Judicially Verified Legal Record
-              </span>
-            </div>
-          </div>
-        )}
-      </Modal>
+      {/* ======================================================== */}
+      {/* MODAL: ATTACH PRECEDENT TO CASE DOSSIER                  */}
+      {/* ======================================================== */}
+      {saveModalOpen && selectedSaveJudgment && (
+        <SaveToCaseModal
+          isOpen={saveModalOpen}
+          onClose={() => {
+            setSaveModalOpen(false);
+            setSelectedSaveJudgment(null);
+          }}
+          judgment={selectedSaveJudgment}
+          onAttached={(prec) => {
+            // Can show notification if needed
+          }}
+        />
+      )}
     </div>
   );
 }

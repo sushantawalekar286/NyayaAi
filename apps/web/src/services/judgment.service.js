@@ -34,3 +34,13 @@ export const getJudgmentsByStatute = async (params) => {
   const response = await api.get('/judgments/by-statute', { params });
   return response.data?.data || response.data;
 };
+
+export const getJudgmentSummary = async (id) => {
+  const response = await api.get(`/judgments/${id}/summary`);
+  return response.data?.data?.summary || response.data?.summary || response.data;
+};
+
+export const synthesizeResearchAssistant = async (payload) => {
+  const response = await api.post('/research/assistant', payload);
+  return response.data?.data || response.data;
+};

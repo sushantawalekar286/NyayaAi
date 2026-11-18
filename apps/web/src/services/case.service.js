@@ -253,6 +253,35 @@ export const caseService = {
     const response = await api.post(`/cases/${caseId}/issues/${issueId}/verify`);
     return response.data;
   },
+
+  // ==========================================
+  // Case Precedents & Legal Authorities (Phase 10)
+  // ==========================================
+
+  async getCasePrecedents(caseId, params = {}) {
+    const response = await api.get(`/cases/${caseId}/precedents`, { params });
+    return response.data?.data || response.data;
+  },
+
+  async getCasePrecedentById(caseId, precedentId) {
+    const response = await api.get(`/cases/${caseId}/precedents/${precedentId}`);
+    return response.data?.data?.precedent || response.data?.precedent || response.data;
+  },
+
+  async attachCasePrecedent(caseId, precedentData) {
+    const response = await api.post(`/cases/${caseId}/precedents`, precedentData);
+    return response.data?.data || response.data;
+  },
+
+  async updateCasePrecedent(caseId, precedentId, precedentData) {
+    const response = await api.patch(`/cases/${caseId}/precedents/${precedentId}`, precedentData);
+    return response.data?.data || response.data;
+  },
+
+  async deleteCasePrecedent(caseId, precedentId, params = {}) {
+    const response = await api.delete(`/cases/${caseId}/precedents/${precedentId}`, { params });
+    return response.data?.data || response.data;
+  },
 };
 
 export default caseService;

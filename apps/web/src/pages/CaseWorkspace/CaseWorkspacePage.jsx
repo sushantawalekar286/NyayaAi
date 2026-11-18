@@ -30,6 +30,7 @@ import { MOCK_CASES } from '../../data/mockData';
 import { useAuth } from '../../features/auth/useAuth';
 import caseService from '../../services/case.service';
 import CaseIntelligenceTab from './components/CaseIntelligenceTab';
+import CasePrecedentsTab from './components/CasePrecedentsTab';
 
 export default function CaseWorkspacePage() {
   const { user, isAuthenticated } = useAuth();
@@ -577,29 +578,39 @@ export default function CaseWorkspacePage() {
         )}
 
         {activeTab === 'research' && (
-          <div className="space-y-3">
-            {(selectedCase?.precedents?.length ? selectedCase.precedents : []).map((p, idx) => (
-              <div
-                key={idx}
-                className="p-4 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-start justify-between gap-4"
-              >
-                <div>
-                  <h4 className="text-sm font-bold text-[#14243A]">{p.title}</h4>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    <strong className="text-slate-700">Ratio Decidendi:</strong> {p.principle}
-                  </p>
+          selectedCase?._id && selectedCase?.isLive ? (
+            <CasePrecedentsTab
+              caseId={selectedCase._id}
+              caseDoc={selectedCase}
+              isOwner={true}
+              permissions={['view_documents', 'view_research', 'edit_strategy', 'manage_documents']}
+              onRefresh={loadCases}
+            />
+          ) : (
+            <div className="space-y-3">
+              {(selectedCase?.precedents?.length ? selectedCase.precedents : []).map((p, idx) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-start justify-between gap-4"
+                >
+                  <div>
+                    <h4 className="text-sm font-bold text-[#14243A]">{p.title}</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      <strong className="text-slate-700">Ratio Decidendi:</strong> {p.principle}
+                    </p>
+                  </div>
+                  <Badge variant="secondary" size="sm" className="shrink-0">
+                    {p.citation}
+                  </Badge>
                 </div>
-                <Badge variant="secondary" size="sm" className="shrink-0">
-                  {p.citation}
-                </Badge>
-              </div>
-            ))}
-            {(!selectedCase?.precedents || selectedCase.precedents.length === 0) && (
-              <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
-                No legal precedents tagged to this case dossier yet.
-              </div>
-            )}
-          </div>
+              ))}
+              {(!selectedCase?.precedents || selectedCase.precedents.length === 0) && (
+                <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
+                  No legal precedents tagged to this case dossier yet.
+                </div>
+              )}
+            </div>
+          )
         )}
       </div>
 

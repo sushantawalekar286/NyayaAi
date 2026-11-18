@@ -54,6 +54,13 @@ import {
   deleteIssue,
   verifyIssue,
 } from '../controllers/caseIssue.controller.js';
+import {
+  attachCasePrecedent,
+  getCasePrecedents,
+  getCasePrecedentById,
+  updateCasePrecedent,
+  deleteCasePrecedent,
+} from '../controllers/casePrecedent.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import {
   verifyCaseAccess,
@@ -272,6 +279,38 @@ router.post(
   verifyCaseAccess,
   requireCasePermission('edit_strategy'),
   retryIntelligenceHandler
+);
+
+// ==========================================
+// 9. Case Precedents & Legal Authorities
+// ==========================================
+router.post(
+  '/:caseId/precedents',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  attachCasePrecedent
+);
+router.get(
+  '/:caseId/precedents',
+  verifyCaseAccess,
+  getCasePrecedents
+);
+router.get(
+  '/:caseId/precedents/:precedentId',
+  verifyCaseAccess,
+  getCasePrecedentById
+);
+router.patch(
+  '/:caseId/precedents/:precedentId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  updateCasePrecedent
+);
+router.delete(
+  '/:caseId/precedents/:precedentId',
+  verifyCaseAccess,
+  requireCasePermission('edit_strategy'),
+  deleteCasePrecedent
 );
 
 export default router;
