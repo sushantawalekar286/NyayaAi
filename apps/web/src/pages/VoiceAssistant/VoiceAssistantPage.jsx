@@ -1,210 +1,454 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Mic,
-  MicOff,
-  Volume2,
-  VolumeX,
-  Play,
-  Pause,
-  RotateCcw,
-  Globe,
+  Radio,
+  History,
+  Sliders,
+  ShieldAlert,
   Sparkles,
   Scale,
-  ShieldCheck,
-  Radio,
+  AlertTriangle,
+  FolderGit2,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 
+// Modular Voice Components
+import VoiceSessionPanel from './components/VoiceSessionPanel';
+import LiveTranscript from './components/LiveTranscript';
+import VoiceSettings from './components/VoiceSettings';
+import VoiceSessionHistory from './components/VoiceSessionHistory';
+import voiceService from '../../services/voice.service';
+import caseService from '../../services/case.service';
+
 export default function VoiceAssistantPage() {
+  const [sessionActive, setSessionActive] = useState(false);
+  const [sessionState, setSessionState] = useState('idle'); // 'idle', 'connecting', 'listening', 'user_speaking', 'processing', 'ai_generating', 'ai_speaking', 'interrupted'
   const [selectedLanguage, setSelectedLanguage] = useState('English');
-  const [isRecording, setIsRecording] = useState(false);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [audioSpeed, setAudioSpeed] = useState('1.0x');
-  const [transcription, setTranscription] = useState(
-    'What are the mandatory procedures police must follow while arresting a woman under Bharatiya Nagarik Suraksha Sanhita?'
-  );
-  const [aiResponse, setAiResponse] = useState({
-    title: 'Arrest of Women: Statutory Safeguards under Section 35 & 43 BNSS 2023',
-    text: 'Under Section 43 of the BNSS, 2023 (formerly Section 46 CrPC), the arrest of a woman must strictly be made by a female police officer. No woman shall be arrested after sunset and before sunrise, except in extraordinary circumstances with prior written permission of the Judicial Magistrate First Class.',
-    hindi: 'भारतीय नागरिक सुरक्षा संहिता (BNSS) की धारा 43 के अनुसार, किसी भी महिला की गिरफ्तारी केवल महिला पुलिस अधिकारी द्वारा ही की जा सकती है। असाधारण परिस्थितियों को छोड़कर सूर्यास्त के बाद और सूर्योदय से पहले किसी भी महिला को गिरफ्तार नहीं किया जा सकता।',
-  });
+  const [speechSpeed, setSpeechSpeed] = useState('1.0x');
+  const [noiseSuppression, setNoiseSuppression] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
 
-  const languages = [
-    { id: 'English', label: 'English', desc: 'Standard Legal English' },
-    { id: 'Hindi', label: 'हिन्दी (Hindi)', desc: 'देवनागरी विधिक शब्दावली' },
-    { id: 'Marathi', label: 'मराठी (Marathi)', desc: 'विधी व न्याय संज्ञान' },
-  ];
+  // Case Context
+  const [userCases, setUserCases] = useState([]);
+  const [selectedCaseId, setSelectedCaseId] = useState('');
 
-  const toggleRecording = () => {
-    if (!isRecording) {
-      setIsRecording(true);
-      setTranscription('Listening to your spoken legal inquiry...');
-      setTimeout(() => {
-        setIsRecording(false);
-        if (selectedLanguage === 'Hindi') {
-          setTranscription('क्या पुलिस किसी को बिना वारंट गिरफ्तार कर सकती है?');
-        } else if (selectedLanguage === 'Marathi') {
-          setTranscription('भाडेकरूचे कायदेशीर हक्क काय आहेत?');
-        } else {
-          setTranscription('Can police seize my smartphone without a magistrate search warrant under the new criminal laws?');
-        }
-      }, 2500);
-    } else {
-      setIsRecording(false);
+  // Transcripts & Visual Sources
+  const [turns, setTurns] = useState([]);
+  const [partialTranscript, setPartialTranscript] = useState('');
+  const [visualSources, setVisualSources] = useState(null);
+  const [latencyMetrics, setLatencyMetrics] = useState({});
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(null);
+
+  // Audio & WebSocket refs
+  const audioContextRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const analyserNodeRef = useRef(null);
+  const scriptProcessorRef = useRef(null);
+  const socketRef = useRef(null);
+  const currentSessionIdRef = useRef(null);
+  const activeAudioSourcesRef = useRef([]);
+  const nextPlayTimeRef = useRef(0);
+
+  // Load cases on mount
+  useEffect(() => {
+    loadUserCases();
+  }, []);
+
+  const loadUserCases = async () => {
+    try {
+      const res = await caseService.getCases({ limit: 50 });
+      setUserCases(res?.data?.cases || res?.cases || []);
+    } catch {
+      // Ignore if unauthenticated
     }
   };
 
-  const togglePlayback = () => {
-    setIsPlayingAudio(!isPlayingAudio);
+  // Helper to stop all playing audio immediately on barge-in
+  const flushAudioBuffers = useCallback(() => {
+    activeAudioSourcesRef.current.forEach((src) => {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // Source might already have finished
+      }
+    });
+    activeAudioSourcesRef.current = [];
+    nextPlayTimeRef.current = 0;
+  }, []);
+
+  // Play incoming PCM chunk incrementally
+  const playPcmChunk = useCallback((base64Pcm) => {
+    if (!audioContextRef.current) return;
+    const ctx = audioContextRef.current;
+    if (ctx.state === 'suspended') {
+      ctx.resume();
+    }
+
+    try {
+      const binaryString = atob(base64Pcm);
+      const len = binaryString.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+
+      const int16Array = new Int16Array(bytes.buffer);
+      const float32Array = new Float32Array(int16Array.length);
+      for (let i = 0; i < int16Array.length; i++) {
+        float32Array[i] = int16Array[i] / 32768.0;
+      }
+
+      const audioBuffer = ctx.createBuffer(1, float32Array.length, 16000);
+      audioBuffer.getChannelData(0).set(float32Array);
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(analyserNodeRef.current || ctx.destination);
+      if (analyserNodeRef.current) {
+        analyserNodeRef.current.connect(ctx.destination);
+      }
+
+      const now = ctx.currentTime;
+      const startTime = Math.max(now, nextPlayTimeRef.current);
+      source.start(startTime);
+      nextPlayTimeRef.current = startTime + audioBuffer.duration;
+
+      activeAudioSourcesRef.current.push(source);
+      source.onended = () => {
+        activeAudioSourcesRef.current = activeAudioSourcesRef.current.filter((s) => s !== source);
+      };
+    } catch (e) {
+      console.warn('Error playing PCM audio chunk:', e);
+    }
+  }, []);
+
+  // Start real-time voice session
+  const startSession = async () => {
+    setErrorMsg(null);
+    setSessionState('connecting');
+
+    try {
+      // 1. Initialize AudioContext and Microphone
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioCtx({ sampleRate: 16000 });
+      audioContextRef.current = audioCtx;
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: noiseSuppression,
+          autoGainControl: true,
+          sampleRate: 16000,
+        },
+      });
+      mediaStreamRef.current = stream;
+
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      analyserNodeRef.current = analyser;
+
+      const sourceNode = audioCtx.createMediaStreamSource(stream);
+      sourceNode.connect(analyser);
+
+      // ScriptProcessor for PCM extraction
+      const processor = audioCtx.createScriptProcessor(2048, 1, 1);
+      scriptProcessorRef.current = processor;
+      sourceNode.connect(processor);
+      processor.connect(audioCtx.destination);
+
+      // 2. Create server voice session
+      const sessionDoc = await voiceService.createVoiceSession({
+        language: selectedLanguage,
+        caseId: selectedCaseId || null,
+        browserAudioConstraints: {
+          noiseSuppression,
+          echoCancellation: true,
+        },
+      });
+
+      const sId = sessionDoc.sessionId;
+      currentSessionIdRef.current = sId;
+
+      // 3. Connect real-time WebSocket
+      const ws = voiceService.createWebSocketConnection(sId);
+      socketRef.current = ws;
+
+      ws.onopen = () => {
+        setSessionActive(true);
+        setSessionState('listening');
+        ws.send(
+          JSON.stringify({
+            event: 'init',
+            language: selectedLanguage,
+            caseId: selectedCaseId || null,
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          const type = data.event;
+
+          if (type === 'state_change') {
+            setSessionState(data.state);
+            if (data.state === 'user_speaking') {
+              flushAudioBuffers();
+            }
+          } else if (type === 'partial_transcript') {
+            setPartialTranscript(data.text);
+          } else if (type === 'final_transcript') {
+            setPartialTranscript('');
+            setTurns((prev) => [
+              ...prev,
+              {
+                turnId: data.turnId || `turn_${Date.now()}`,
+                role: 'user',
+                transcript: data.text,
+                timestamp: Date.now() / 1000,
+              },
+            ]);
+          } else if (type === 'visual_sources') {
+            setVisualSources(data);
+          } else if (type === 'audio_chunk') {
+            if (data.audio) {
+              playPcmChunk(data.audio);
+            }
+          } else if (type === 'turn_complete') {
+            setTurns((prev) => [
+              ...prev,
+              {
+                turnId: `turn_${Date.now()}_ai`,
+                role: 'assistant',
+                transcript: data.transcript,
+                timestamp: Date.now() / 1000,
+                sources: visualSources?.sources,
+              },
+            ]);
+            if (data.latencyMetrics) {
+              setLatencyMetrics(data.latencyMetrics);
+            }
+          } else if (type === 'interrupted') {
+            flushAudioBuffers();
+            setSessionState('interrupted');
+            setTimeout(() => setSessionState('listening'), 300);
+          }
+        } catch {
+          // Non-JSON message
+        }
+      };
+
+      ws.onerror = (err) => {
+        console.error('Voice WebSocket error:', err);
+        setErrorMsg('Voice assistant WebSocket error. Check network connection.');
+      };
+
+      ws.onclose = () => {
+        setSessionActive(false);
+        setSessionState('idle');
+      };
+
+      // 4. Stream microphone PCM frames over WebSocket
+      processor.onaudioprocess = (e) => {
+        if (isMuted || ws.readyState !== WebSocket.OPEN) return;
+
+        const inputData = e.inputBuffer.getChannelData(0);
+        // Convert Float32 to 16-bit PCM
+        const pcm16 = new Int16Array(inputData.length);
+        for (let i = 0; i < inputData.length; i++) {
+          const s = Math.max(-1, Math.min(1, inputData[i]));
+          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+
+        ws.send(pcm16.buffer);
+      };
+    } catch (err) {
+      console.error('Failed to start voice session:', err);
+      setSessionState('idle');
+      setSessionActive(false);
+      setErrorMsg(
+        err.name === 'NotAllowedError'
+          ? 'Microphone permission denied. Please allow microphone access in your browser.'
+          : `Failed to initialize voice session: ${err.message}`
+      );
+    }
+  };
+
+  // End real-time voice session
+  const stopSession = async () => {
+    flushAudioBuffers();
+
+    if (scriptProcessorRef.current) {
+      scriptProcessorRef.current.disconnect();
+      scriptProcessorRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ event: 'end' }));
+      socketRef.current.close();
+      socketRef.current = null;
+    }
+
+    if (currentSessionIdRef.current) {
+      try {
+        await voiceService.endVoiceSession(currentSessionIdRef.current, {
+          turns,
+          latencyMetrics,
+        });
+      } catch (err) {
+        console.warn('Failed to conclude session on server:', err);
+      }
+      currentSessionIdRef.current = null;
+    }
+
+    setSessionActive(false);
+    setSessionState('idle');
+  };
+
+  // Explicit Barge-in Interruption
+  const handleInterrupt = () => {
+    flushAudioBuffers();
+    setSessionState('interrupted');
+
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      socketRef.current.send(
+        JSON.stringify({
+          event: 'interrupt',
+          timestamp: Date.now(),
+        })
+      );
+    }
+
+    if (currentSessionIdRef.current) {
+      voiceService.interruptVoiceSession(currentSessionIdRef.current).catch(() => {});
+    }
+
+    setTimeout(() => {
+      setSessionState('listening');
+    }, 250);
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in duration-200">
+    <div className="space-y-6 max-w-5xl mx-auto animate-in fade-in duration-200">
       <PageHeader
-        title="Multilingual Legal Voice AI"
-        subtitle="Voice-first accessibility designed for Indian citizens, litigants, and vernacular language practitioners."
+        title="Real-Time Full-Duplex Voice Assistant"
+        subtitle="Low-latency voice-to-voice legal consultation with neural noise suppression and natural conversational barge-in."
         breadcrumbs={[{ label: 'Voice Assistant' }]}
-        badge={<Badge variant="gold" size="sm">Prototype Demonstration</Badge>}
+        badge={
+          <Badge variant="primary" size="sm">
+            Phase 11 Full-Duplex Voice
+          </Badge>
+        }
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setHistoryOpen(true)}
+              className="flex items-center gap-1.5"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Session History</span>
+            </Button>
+          </div>
+        }
       />
 
-      {/* Language Selector Tabs */}
-      <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <Globe className="w-5 h-5 text-[#315E91]" />
-          <div>
-            <span className="text-xs font-bold text-[#14243A] block">Acoustic Legal Language:</span>
-            <span className="text-[11px] text-slate-500">Select preferred communication medium</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {languages.map((lang) => (
-            <button
-              key={lang.id}
-              type="button"
-              onClick={() => setSelectedLanguage(lang.id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                selectedLanguage === lang.id
-                  ? 'bg-[#14243A] text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {lang.label}
-            </button>
-          ))}
-        </div>
+      {/* Mandatory Bar Council Legal Disclaimer Banner */}
+      <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200/90 flex items-start gap-3 text-xs text-amber-950">
+        <ShieldAlert className="w-4 h-4 text-[#C49A52] shrink-0 mt-0.5" />
+        <p className="leading-relaxed text-amber-900">
+          <strong>Notice: </strong>
+          NyayaAI provides automated legal information and research assistance. It does not constitute formal legal advice or a substitute for a qualified advocate. Verify all legal authorities and applicable provisions independently.
+        </p>
       </div>
 
-      {/* Microphone Interaction Canvas */}
-      <div className="p-10 rounded-3xl bg-gradient-to-b from-white to-slate-50 border border-slate-200 shadow-xl text-center space-y-6">
-        {/* Status Indicator */}
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 text-xs font-medium text-slate-600">
-          <Radio className={`w-3.5 h-3.5 ${isRecording ? 'text-rose-500 animate-pulse' : 'text-slate-400'}`} />
-          <span>{isRecording ? 'Listening & Acoustic Processing...' : 'Microphone Ready'}</span>
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+          <span>{errorMsg}</span>
         </div>
+      )}
 
-        {/* Big Mic Button with Pulsing Wave */}
-        <div className="relative flex items-center justify-center my-6">
-          {isRecording && (
-            <div className="absolute w-36 h-36 rounded-full bg-rose-500/20 animate-ping pointer-events-none" />
-          )}
-
-          <button
-            type="button"
-            onClick={toggleRecording}
-            className={`relative z-10 w-28 h-28 rounded-full flex flex-col items-center justify-center text-white shadow-2xl transition-all duration-300 transform active:scale-95 cursor-pointer ${
-              isRecording
-                ? 'bg-rose-600 hover:bg-rose-700 ring-8 ring-rose-200'
-                : 'bg-[#14243A] hover:bg-[#1E3452] ring-8 ring-slate-100'
-            }`}
+      {/* Case Context Picker & Settings Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Case Linker */}
+        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-1">
+          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+            <FolderGit2 className="w-3.5 h-3.5 text-[#315E91]" />
+            <span>Case Workspace Context</span>
+          </label>
+          <select
+            value={selectedCaseId}
+            onChange={(e) => setSelectedCaseId(e.target.value)}
+            disabled={sessionActive}
+            className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2 text-slate-800 focus:outline-none focus:border-[#315E91] disabled:bg-slate-100"
           >
-            {isRecording ? <MicOff className="w-10 h-10" /> : <Mic className="w-10 h-10 text-[#C49A52]" />}
-            <span className="text-[10px] font-bold uppercase tracking-wider mt-1">
-              {isRecording ? 'Tap to Stop' : 'Tap to Speak'}
-            </span>
-          </button>
+            <option value="">General Indian Law (No Case Context)</option>
+            {userCases.map((c) => (
+              <option key={c._id || c.id} value={c._id || c.id}>
+                {c.caseRefNumber ? `[${c.caseRefNumber}] ` : ''}
+                {c.title}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <p className="text-xs text-slate-500 max-w-sm mx-auto">
-          Speak clearly into your microphone in {selectedLanguage}. Real-time noise cancellation and legal acoustic synthesis active.
-        </p>
-
-        {/* Simulated Waveform Visualizer */}
-        <div className="flex items-center justify-center gap-1.5 h-10 max-w-xs mx-auto">
-          {[40, 80, 20, 95, 60, 30, 85, 45, 70, 25, 90, 50].map((h, i) => (
-            <div
-              key={i}
-              className={`w-1.5 rounded-full transition-all duration-150 ${
-                isRecording || isPlayingAudio
-                  ? 'bg-[#315E91] animate-pulse'
-                  : 'bg-slate-200'
-              }`}
-              style={{ height: isRecording || isPlayingAudio ? `${h}%` : '20%' }}
-            />
-          ))}
+        {/* Acoustic Settings in Span 2 */}
+        <div className="sm:col-span-2">
+          <VoiceSettings
+            selectedLanguage={selectedLanguage}
+            onLanguageChange={setSelectedLanguage}
+            speechSpeed={speechSpeed}
+            onSpeedChange={setSpeechSpeed}
+            noiseSuppression={noiseSuppression}
+            onToggleNoiseSuppression={setNoiseSuppression}
+          />
         </div>
       </div>
 
-      {/* Transcription Preview Box */}
-      <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-2">
-        <div className="flex items-center justify-between text-xs text-slate-500 font-bold uppercase tracking-wider">
-          <span>Live Speech-to-Text Transcription:</span>
-          <span className="text-[#315E91] font-mono">Audio Confidence: 99.2%</span>
-        </div>
-        <p className="text-sm font-medium text-[#14243A] bg-slate-50 p-4 rounded-xl border border-slate-200/80 leading-relaxed font-sans">
-          "{transcription}"
-        </p>
+      {/* Main Voice Session Panel and Live Transcript Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Voice Session Panel with Central Mic */}
+        <VoiceSessionPanel
+          sessionActive={sessionActive}
+          state={sessionState}
+          latencyMetrics={latencyMetrics}
+          analyserNode={analyserNodeRef.current}
+          isMuted={isMuted}
+          onToggleSession={sessionActive ? stopSession : startSession}
+          onToggleMute={() => setIsMuted(!isMuted)}
+          onInterrupt={handleInterrupt}
+        />
+
+        {/* Real-Time Live Transcript */}
+        <LiveTranscript
+          turns={turns}
+          partialTranscript={partialTranscript}
+          state={sessionState}
+          visualSources={visualSources}
+        />
       </div>
 
-      {/* AI Voice Output & Synthesized Response */}
-      <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
-              <Scale className="w-4 h-4" />
-            </div>
-            <h3 className="text-sm font-bold text-[#14243A]">
-              {selectedLanguage === 'Hindi'
-                ? 'विधिक समाधान (हिंदी प्रतिलेखन)'
-                : aiResponse.title}
-            </h3>
-          </div>
-
-          {/* Audio Player Controls */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={togglePlayback}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#315E91] text-white text-xs font-semibold hover:bg-[#284D77] transition-colors cursor-pointer"
-            >
-              {isPlayingAudio ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>{isPlayingAudio ? 'Pause Voice' : 'Listen Output'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setAudioSpeed(audioSpeed === '1.0x' ? '1.25x' : audioSpeed === '1.25x' ? '1.5x' : '1.0x');
-              }}
-              className="px-2 py-1 rounded-lg border border-slate-200 text-xs font-mono font-semibold text-slate-700 hover:bg-slate-50"
-              title="Change speech playback speed"
-            >
-              {audioSpeed}
-            </button>
-          </div>
-        </div>
-
-        <p className="text-xs sm:text-sm text-slate-700 leading-relaxed bg-slate-50/70 p-4 rounded-xl border border-slate-200">
-          {selectedLanguage === 'Hindi' ? aiResponse.hindi : aiResponse.text}
-        </p>
-
-        <div className="flex items-center gap-2 text-[11px] text-slate-400">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          <span>Statutory source: Bharatiya Nagarik Suraksha Sanhita (BNSS 2023) Section 43 & Section 35</span>
-        </div>
-      </div>
+      {/* Session History Modal */}
+      {historyOpen && (
+        <VoiceSessionHistory
+          isOpen={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          refreshTrigger={turns.length}
+        />
+      )}
     </div>
   );
 }

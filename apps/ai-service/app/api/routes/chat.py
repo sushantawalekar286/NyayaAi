@@ -1,5 +1,6 @@
 from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, status
+from fastapi.responses import StreamingResponse
 from app.core.config import settings
 from app.schemas.chat import (
     ChatGenerateRequest,
@@ -42,6 +43,30 @@ def generate_chat_response(
         history=history_dicts,
     )
     return result
+
+
+@router.post("/internal/chat/stream")
+async def stream_chat_response(
+    payload: ChatGenerateRequest,
+    x_ai_service_secret: Optional[str] = Header(None, alias="X-AI-Service-Secret"),
+):
+    """
+    Streaming RAG endpoint returning Server-Sent Events.
+    Yields incremental tokens, grounded sources, and status events.
+    """
+    _verify_internal_secret(x_ai_service_secret)
+
+    history_dicts = [{"sender": h.sender, "content": h.content} for h in (payload.history or [])]
+
+    return StreamingResponse(
+        default_rag_service.stream_legal_answer(
+            query=payload.userMessage,
+            user_id=payload.userId,
+            case_id=payload.caseId,
+            history=history_dicts,
+        ),
+        media_type="text/event-stream",
+    )
 
 
 @router.post("/internal/legal/answer", response_model=ChatGenerateResponse)

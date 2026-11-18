@@ -18,6 +18,7 @@ import adminLegalRoutes from './routes/adminLegal.routes.js';
 import chatRoutes from './routes/chat.routes.js';
 import judgmentRoutes from './routes/judgment.routes.js';
 import researchRoutes from './routes/research.routes.js';
+import voiceRoutes from './routes/voice.routes.js';
 
 import { notFoundHandler, errorHandler } from './middleware/error.middleware.js';
 
@@ -110,6 +111,7 @@ app.use('/api/v1/legal', legalRoutes);
 app.use('/api/v1/chat', chatRoutes);
 app.use('/api/v1/judgments', judgmentRoutes);
 app.use('/api/v1/research', researchRoutes);
+app.use('/api/v1/voice', voiceRoutes);
 
 // Catch 404
 app.use(notFoundHandler);

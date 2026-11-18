@@ -1275,3 +1275,47 @@ export const generateCaseIntelligence = async ({
   }
 };
 
+/**
+ * Streams source-grounded legal chat tokens from Python FastAPI using Server-Sent Events.
+ */
+export const streamLegalChatAnswer = async ({
+  userId,
+  caseId = null,
+  userMessage,
+  history = [],
+  signal,
+}) => {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+  const secret = process.env.AI_SERVICE_SECRET?.trim();
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'text/event-stream, application/json',
+  };
+
+  if (secret) {
+    headers['X-AI-Service-Secret'] = secret;
+  }
+
+  const payload = {
+    userId: String(userId),
+    caseId: caseId ? String(caseId) : null,
+    userMessage,
+    history: history.map((h) => ({
+      sender: h.sender,
+      content: h.content,
+    })),
+  };
+
+  return axios.post(
+    `${aiServiceUrl.replace(/\/+$/, '')}/api/v1/internal/chat/stream`,
+    payload,
+    {
+      headers,
+      responseType: 'stream',
+      timeout: 60000,
+      signal,
+    }
+  );
+};
+

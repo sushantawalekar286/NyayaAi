@@ -45,6 +45,12 @@ const messageSchema = new mongoose.Schema(
       required: [true, 'Conversation reference is required'],
       index: true,
     },
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
     sender: {
       type: String,
       required: [true, 'Sender is required'],
@@ -52,6 +58,12 @@ const messageSchema = new mongoose.Schema(
         values: MESSAGE_SENDERS,
         message: '{VALUE} is not an authorized message sender',
       },
+    },
+    generationStatus: {
+      type: String,
+      enum: ['completed', 'streaming', 'stopped', 'failed'],
+      default: 'completed',
+      index: true,
     },
     content: {
       type: String,

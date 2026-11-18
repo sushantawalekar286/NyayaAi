@@ -457,5 +457,82 @@ class RAGService:
             res["error"] = str(e)
             return res
 
+    async def stream_legal_answer(
+        self,
+        query: str,
+        user_id: Optional[str] = None,
+        case_id: Optional[str] = None,
+        history: Optional[List[Dict[str, str]]] = None,
+        act_short_code: Optional[str] = None,
+        section_number: Optional[str] = None,
+        limit: int = 5,
+    ):
+        """
+        Streaming generator yielding Server-Sent Events (SSE) for incremental token output.
+        """
+        import json
+        import asyncio
+
+        # Step 1: Retrieval
+        retrieved_chunks = self.retrieval_service.retrieve(
+            query=query,
+            act_short_code=act_short_code,
+            section_number=section_number,
+            case_id=case_id,
+            user_id=user_id,
+            limit=limit,
+        )
+
+        yield f"event: status\ndata: {json.dumps({'status': 'retrieval_complete', 'chunksCount': len(retrieved_chunks)})}\n\n"
+
+        client = None if self.mock_mode else self._get_client()
+        accumulated_text = ""
+        used_gemini = False
+
+        if client is not None and self.is_live_ready:
+            try:
+                prompt = self._build_context_prompt(query, retrieved_chunks, history)
+                yield f"event: status\ndata: {json.dumps({'status': 'generating_tokens'})}\n\n"
+
+                response_stream = client.models.generate_content_stream(
+                    model=self.model_name,
+                    contents=prompt,
+                )
+
+                for chunk in response_stream:
+                    chunk_text = chunk.text or ""
+                    if chunk_text:
+                        accumulated_text += chunk_text
+                        yield f"event: token\ndata: {json.dumps({'token': chunk_text})}\n\n"
+                        await asyncio.sleep(0.01)
+
+                used_gemini = True
+            except Exception as e:
+                logger.warning(f"Live Gemini stream failed ({e}), falling back to deterministic stream.")
+                used_gemini = False
+
+        if not used_gemini or not accumulated_text.strip():
+            deterministic = self._generate_mock_legal_response(query, retrieved_chunks)
+            full_text = deterministic.get("content", "")
+            words = full_text.split(" ")
+            accumulated_text = full_text
+
+            yield f"event: status\ndata: {json.dumps({'status': 'streaming_fallback'})}\n\n"
+            for i, word in enumerate(words):
+                token = word if i == 0 else " " + word
+                yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
+                await asyncio.sleep(0.015)
+
+        # Step 3: Verification
+        verification = CitationVerifier.verify(accumulated_text, retrieved_chunks)
+        source_data = {
+            "sourcesUsed": verification["sourcesUsed"],
+            "relevantSections": verification["relevantSections"],
+            "keyPoints": verification["keyPoints"],
+            "disclaimer": LEGAL_DISCLAIMER,
+        }
+        yield f"event: source\ndata: {json.dumps(source_data)}\n\n"
+        yield f"event: message_complete\ndata: {json.dumps({'content': accumulated_text, **source_data})}\n\n"
+
 
 default_rag_service = RAGService()

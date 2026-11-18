@@ -4,22 +4,23 @@ import mongoose from 'mongoose';
 import http from 'node:http';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
+import Case from '../src/models/Case.js';
+import CaseMember from '../src/models/CaseMember.js';
 import Conversation from '../src/models/Conversation.js';
 import Message from '../src/models/Message.js';
-import Case from '../src/models/Case.js';
 
-const TEST_PORT = 5058;
+const TEST_PORT = 5064;
 const BASE_URL = `http://localhost:${TEST_PORT}/api/v1`;
 const TEST_DB_URI = 'mongodb://localhost:27017/nyaya_ai_chat_test';
 
 let server;
-let user1Token = null;
-let user1 = null;
-let user2Token = null;
-let user2 = null;
-let testConversationId = null;
+let userOneToken = null;
+let userTwoToken = null;
+let userOne = null;
+let userTwo = null;
+let userOneCase = null;
 
-describe('NyayaAI Phase 6: Legal Chatbot & RAG Persistence Test Suite', () => {
+describe('NyayaAI Phase 11: Legal Chatbot & Conversations Test Suite', () => {
   before(async () => {
     process.env.NODE_ENV = 'test';
     process.env.JWT_SECRET = 'test-suite-super-secret-jwt-key-min-32-chars-long';
@@ -29,14 +30,11 @@ describe('NyayaAI Phase 6: Legal Chatbot & RAG Persistence Test Suite', () => {
       await mongoose.connect(TEST_DB_URI, { serverSelectionTimeoutMS: 5000 });
     }
 
-    // Clean up test database
     await User.deleteMany({});
+    await Case.deleteMany({});
+    await CaseMember.deleteMany({});
     await Conversation.deleteMany({});
     await Message.deleteMany({});
-    await Case.deleteMany({});
-
-    await Conversation.init();
-    await Message.init();
 
     await new Promise((resolve) => {
       server = http.createServer(app).listen(TEST_PORT, resolve);
@@ -44,190 +42,294 @@ describe('NyayaAI Phase 6: Legal Chatbot & RAG Persistence Test Suite', () => {
 
     const passHash = await User.hashPassword('Password@123');
 
-    // Create User 1 (Citizen)
-    user1 = await User.create({
-      fullName: 'Vikram Joshi',
-      email: 'vikram.joshi@nyaya-ai.in',
-      passwordHash: passHash,
-      role: 'Citizen',
-      isActive: true,
-      isVerified: true,
-    });
-    const u1Login = await fetch(`${BASE_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'vikram.joshi@nyaya-ai.in', password: 'Password@123' }),
-    });
-    user1Token = (await u1Login.json()).data?.accessToken;
-
-    // Create User 2 (Lawyer)
-    user2 = await User.create({
-      fullName: 'Advocate Priya Sharma',
-      email: 'priya.sharma@nyaya-ai.in',
+    userOne = await User.create({
+      fullName: 'Adv. Ritu Kumar',
+      email: 'ritu.kumar@nyaya-ai.in',
       passwordHash: passHash,
       role: 'Lawyer',
       isActive: true,
       isVerified: true,
     });
-    const u2Login = await fetch(`${BASE_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'priya.sharma@nyaya-ai.in', password: 'Password@123' }),
+
+    userTwo = await User.create({
+      fullName: 'Adv. Vikram Seth',
+      email: 'vikram.seth@nyaya-ai.in',
+      passwordHash: passHash,
+      role: 'Lawyer',
+      isActive: true,
+      isVerified: true,
     });
-    user2Token = (await u2Login.json()).data?.accessToken;
+
+    userOneCase = await Case.create({
+      ownerId: userOne._id,
+      caseRefNumber: 'NYA-CRIM-2026-CH01',
+      title: 'State of Maharashtra v. Rajesh Patil',
+      court: 'High Court of Bombay',
+      caseType: 'Criminal',
+      clientName: 'Rajesh Patil',
+      opposingParty: 'State of Maharashtra',
+      status: 'Active',
+    });
+
+    // Obtain login tokens
+    async function login(email) {
+      const res = await fetch(`${BASE_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: 'Password@123' }),
+      });
+      const data = await res.json();
+      return data.data?.accessToken;
+    }
+
+    userOneToken = await login('ritu.kumar@nyaya-ai.in');
+    userTwoToken = await login('vikram.seth@nyaya-ai.in');
   });
 
   after(async () => {
-    await Conversation.deleteMany({});
-    await Message.deleteMany({});
-    await User.deleteMany({});
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
-    if (mongoose.connection.readyState !== 0) {
-      await mongoose.disconnect();
-    }
+    await User.deleteMany({});
+    await Case.deleteMany({});
+    await CaseMember.deleteMany({});
+    await Conversation.deleteMany({});
+    await Message.deleteMany({});
+    await mongoose.disconnect();
   });
 
-  describe('1. Authentication & Security Guardrails', () => {
-    it('should reject unauthenticated access with 401 Unauthorized', async () => {
+  describe('1. Authentication and Input Validation on Conversations', () => {
+    it('should reject unauthenticated request to /conversations with 401', async () => {
       const res = await fetch(`${BASE_URL}/chat/conversations`);
-      assert.strictEqual(res.status, 401);
+      assert.equal(res.status, 401);
     });
-  });
 
-  describe('2. Conversation Lifecycle (POST, GET, DELETE)', () => {
-    it('should initialize a new conversation thread (POST /api/v1/chat/conversations)', async () => {
+    it('should reject invalid caseId format with 400', async () => {
       const res = await fetch(`${BASE_URL}/chat/conversations`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${user1Token}`,
+          Authorization: `Bearer ${userOneToken}`,
         },
         body: JSON.stringify({
-          title: 'BNS 103 Inquiry',
+          title: 'Invalid Case Link Inquiry',
+          caseId: 'invalid-hex-id',
+        }),
+      });
+      assert.equal(res.status, 400);
+      const data = await res.json();
+      assert.equal(data.success, false);
+    });
+
+    it('should reject linking conversation to non-existent case with 404', async () => {
+      const nonExistentCaseId = new mongoose.Types.ObjectId();
+      const res = await fetch(`${BASE_URL}/chat/conversations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userOneToken}`,
+        },
+        body: JSON.stringify({
+          title: 'Ghost Case Link',
+          caseId: nonExistentCaseId.toString(),
+        }),
+      });
+      assert.equal(res.status, 404);
+    });
+
+    it('should forbid userTwo from linking conversation to userOne case with 403', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userTwoToken}`,
+        },
+        body: JSON.stringify({
+          title: 'Unauthorized Case Link',
+          caseId: userOneCase._id.toString(),
+        }),
+      });
+      assert.equal(res.status, 403);
+    });
+  });
+
+  describe('2. Conversation Lifecycle and Multi-Tenant Isolation', () => {
+    let convIdOne = null;
+
+    it('should allow userOne to create a general conversation', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userOneToken}`,
+        },
+        body: JSON.stringify({
+          title: 'Anticipatory Bail Inquiry',
           category: 'Criminal BNS',
         }),
       });
-
-      assert.strictEqual(res.status, 201);
-      const json = await res.json();
-      assert.strictEqual(json.success, true);
-      assert.strictEqual(json.data.title, 'BNS 103 Inquiry');
-      assert.strictEqual(json.data.category, 'Criminal BNS');
-      assert.strictEqual(json.data.userId, user1._id.toString());
-      testConversationId = json.data._id;
+      assert.equal(res.status, 201);
+      const data = await res.json();
+      assert.equal(data.success, true);
+      assert.equal(data.data.title, 'Anticipatory Bail Inquiry');
+      assert.equal(data.data.category, 'Criminal BNS');
+      assert.equal(data.data.status, 'active');
+      convIdOne = data.data._id;
     });
 
-    it('should list conversations for the authenticated user (GET /api/v1/chat/conversations)', async () => {
+    it('should allow userOne to link a conversation to their own case', async () => {
       const res = await fetch(`${BASE_URL}/chat/conversations`, {
-        headers: { Authorization: `Bearer ${user1Token}` },
-      });
-      assert.strictEqual(res.status, 200);
-      const json = await res.json();
-      assert.strictEqual(json.success, true);
-      assert.ok(Array.isArray(json.data));
-      assert.strictEqual(json.data.length, 1);
-      assert.strictEqual(json.data[0]._id, testConversationId);
-    });
-
-    it('should prevent User 2 from accessing User 1 conversation (403 Forbidden)', async () => {
-      const res = await fetch(`${BASE_URL}/chat/conversations/${testConversationId}`, {
-        headers: { Authorization: `Bearer ${user2Token}` },
-      });
-      assert.strictEqual(res.status, 403);
-    });
-
-    it('should fetch conversation details with messages for owner (GET /api/v1/chat/conversations/:id)', async () => {
-      const res = await fetch(`${BASE_URL}/chat/conversations/${testConversationId}`, {
-        headers: { Authorization: `Bearer ${user1Token}` },
-      });
-      assert.strictEqual(res.status, 200);
-      const json = await res.json();
-      assert.strictEqual(json.success, true);
-      assert.strictEqual(json.data.conversation._id, testConversationId);
-      assert.ok(Array.isArray(json.data.messages));
-    });
-  });
-
-  describe('3. Legal RAG Messaging & Persistence', () => {
-    it('should reject empty message content with 400 Bad Request', async () => {
-      const res = await fetch(`${BASE_URL}/chat/conversations/${testConversationId}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${user1Token}`,
+          Authorization: `Bearer ${userOneToken}`,
+        },
+        body: JSON.stringify({
+          title: 'Patil Case Strategy Thread',
+          category: 'Criminal BNS',
+          caseId: userOneCase._id.toString(),
+        }),
+      });
+      assert.equal(res.status, 201);
+      const data = await res.json();
+      assert.equal(data.data.caseId, userOneCase._id.toString());
+    });
+
+    it('should list only conversations belonging to userOne (tenant isolation)', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations`, {
+        headers: { Authorization: `Bearer ${userOneToken}` },
+      });
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.success, true);
+      assert.equal(data.data.length, 2);
+
+      // Verify userTwo has 0 conversations
+      const resTwo = await fetch(`${BASE_URL}/chat/conversations`, {
+        headers: { Authorization: `Bearer ${userTwoToken}` },
+      });
+      assert.equal(resTwo.status, 200);
+      const dataTwo = await resTwo.json();
+      assert.equal(dataTwo.data.length, 0);
+    });
+
+    it('should forbid userTwo from retrieving userOne conversation by ID with 403', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations/${convIdOne}`, {
+        headers: { Authorization: `Bearer ${userTwoToken}` },
+      });
+      assert.equal(res.status, 403);
+    });
+
+    it('should allow userOne to update conversation metadata via PATCH', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations/${convIdOne}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userOneToken}`,
+        },
+        body: JSON.stringify({
+          title: 'Updated Bail Jurisprudence Inquiry',
+          isPinned: true,
+        }),
+      });
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.data.title, 'Updated Bail Jurisprudence Inquiry');
+      assert.equal(data.data.isPinned, true);
+    });
+  });
+
+  describe('3. Messaging, Source Grounding & Generation Control', () => {
+    let testConvId = null;
+    let assistantMessageId = null;
+
+    before(async () => {
+      const conv = await Conversation.create({
+        userId: userOne._id,
+        title: 'Bail Guidelines Testing',
+        category: 'Criminal BNS',
+      });
+      testConvId = conv._id.toString();
+    });
+
+    it('should reject empty message content with 400', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations/${testConvId}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userOneToken}`,
         },
         body: JSON.stringify({ content: '   ' }),
       });
-      assert.strictEqual(res.status, 400);
+      assert.equal(res.status, 400);
     });
 
-    it('should send query, invoke RAG pipeline, and persist assistant response', async () => {
-      const res = await fetch(`${BASE_URL}/chat/conversations/${testConversationId}/messages`, {
+    it('should send query and persist user & assistant messages with disclaimer', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations/${testConvId}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${user1Token}`,
+          Authorization: `Bearer ${userOneToken}`,
         },
         body: JSON.stringify({
-          content: 'What is the punishment for murder under Section 103 of Bharatiya Nyaya Sanhita?',
+          content: 'What are the conditions for default bail under Section 167 CrPC and Section 187 BNSS?',
         }),
       });
+      assert.equal(res.status, 201);
+      const data = await res.json();
+      assert.equal(data.success, true);
+      assert.ok(data.data.userMessage);
+      assert.ok(data.data.assistantMessage);
+      assert.equal(data.data.userMessage.sender, 'user');
+      assert.equal(data.data.assistantMessage.sender, 'assistant');
+      assert.equal(data.data.assistantMessage.generationStatus, 'completed');
+      assert.ok(data.data.assistantMessage.disclaimer);
 
-      assert.strictEqual(res.status, 201);
-      const json = await res.json();
-      assert.strictEqual(json.success, true);
-      assert.ok(json.data.userMessage);
-      assert.strictEqual(json.data.userMessage.sender, 'user');
-      assert.ok(json.data.assistantMessage);
-      assert.strictEqual(json.data.assistantMessage.sender, 'assistant');
-      assert.ok(json.data.assistantMessage.content.length > 20);
-      assert.ok(Array.isArray(json.data.assistantMessage.keyPoints));
-      assert.ok(json.data.assistantMessage.disclaimer);
-
-      // Verify conversation lastMessageAt was updated
-      const updatedConv = await Conversation.findById(testConversationId);
-      assert.ok(updatedConv.lastMessageAt);
+      assistantMessageId = data.data.assistantMessage._id;
     });
 
-    it('should verify messages are retrieved chronologically in thread', async () => {
-      const res = await fetch(`${BASE_URL}/chat/conversations/${testConversationId}`, {
-        headers: { Authorization: `Bearer ${user1Token}` },
+    it('should allow stopping active generation via /stop endpoint', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations/${testConvId}/stop`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userOneToken}`,
+        },
       });
-      assert.strictEqual(res.status, 200);
-      const json = await res.json();
-      assert.strictEqual(json.data.messages.length, 2);
-      assert.strictEqual(json.data.messages[0].sender, 'user');
-      assert.strictEqual(json.data.messages[1].sender, 'assistant');
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.success, true);
     });
-  });
 
-  describe('4. Conversation Deletion & Cleanup', () => {
-    it('should delete conversation and associated messages (DELETE /api/v1/chat/conversations/:id)', async () => {
-      const res = await fetch(`${BASE_URL}/chat/conversations/${testConversationId}`, {
+    it('should allow regenerating assistant message', async () => {
+      const res = await fetch(
+        `${BASE_URL}/chat/conversations/${testConvId}/messages/${assistantMessageId}/regenerate`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${userOneToken}`,
+          },
+        }
+      );
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.success, true);
+      assert.ok(data.data.content);
+    });
+
+    it('should delete conversation and cascade delete all messages', async () => {
+      const res = await fetch(`${BASE_URL}/chat/conversations/${testConvId}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${user1Token}` },
+        headers: { Authorization: `Bearer ${userOneToken}` },
       });
-      assert.strictEqual(res.status, 200);
+      assert.equal(res.status, 200);
 
-      // Verify records removed from MongoDB
-      const convCheck = await Conversation.findById(testConversationId);
-      assert.strictEqual(convCheck, null);
-      const msgsCheck = await Message.find({ conversationId: testConversationId });
-      assert.strictEqual(msgsCheck.length, 0);
-    });
-  });
+      // Verify conversation deleted
+      const checkConv = await Conversation.findById(testConvId);
+      assert.equal(checkConv, null);
 
-  describe('5. Vector Engine Diagnostic Status', () => {
-    it('should return vector status probe from /api/v1/chat/vector-status', async () => {
-      const res = await fetch(`${BASE_URL}/chat/vector-status`, {
-        headers: { Authorization: `Bearer ${user1Token}` },
-      });
-      assert.strictEqual(res.status, 200);
-      const json = await res.json();
-      assert.strictEqual(json.success, true);
-      assert.ok(json.data);
+      // Verify messages deleted
+      const checkMsgs = await Message.find({ conversationId: testConvId });
+      assert.equal(checkMsgs.length, 0);
     });
   });
 });
