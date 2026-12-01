@@ -58,7 +58,11 @@ export const createEvidence = async (req, res) => {
     // Verify linked document belongs to this case if provided
     let linkedDocument = null;
     if (documentId) {
-      if (!mongoose.Types.ObjectId.isValid(documentId)) {
+      if (
+        typeof documentId !== 'string' ||
+        !/^[a-f\d]{24}$/i.test(documentId) ||
+        !mongoose.Types.ObjectId.isValid(documentId)
+      ) {
         return res.status(400).json({
           success: false,
           error: { code: 'INVALID_ID', message: 'Invalid linked documentId format' },
@@ -247,11 +251,31 @@ export const updateEvidence = async (req, res) => {
       item.custodyLocation = custodyLocation ? custodyLocation.trim() : null;
     }
     if (documentId !== undefined) {
-      if (documentId && mongoose.Types.ObjectId.isValid(documentId)) {
-        const docExists = await Document.findOne({ _id: documentId, caseId: caseDoc._id });
-        if (docExists) item.documentId = docExists._id;
-      } else {
+      if (documentId === null || documentId === '') {
         item.documentId = null;
+      } else {
+        if (
+          typeof documentId !== 'string' ||
+          !/^[a-f\d]{24}$/i.test(documentId) ||
+          !mongoose.Types.ObjectId.isValid(documentId)
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'INVALID_ID', message: 'Invalid linked documentId format' },
+          });
+        }
+
+        const docExists = await Document.findOne({ _id: documentId, caseId: caseDoc._id });
+        if (!docExists) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'CROSS_CASE_REFERENCE_FORBIDDEN',
+              message: 'Referenced document does not belong to this case',
+            },
+          });
+        }
+        item.documentId = docExists._id;
       }
     }
 

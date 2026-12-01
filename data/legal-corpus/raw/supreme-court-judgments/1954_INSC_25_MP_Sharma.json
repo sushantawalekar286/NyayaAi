@@ -1,0 +1,53 @@
+{
+  "sourceTitle": "Supreme Court Judgment - M.P. Sharma v. Satish Chandra",
+  "sourceType": "Supreme Court Judgment",
+  "issuingAuthority": "Supreme Court of India",
+  "publicationDate": "1954-03-15",
+  "caseName": "M.P. Sharma v. Satish Chandra, District Magistrate, Delhi",
+  "court": "Supreme Court of India",
+  "neutralCitation": "1954 INSC 25",
+  "officialCitation": "AIR 1954 SC 300",
+  "caseNumber": "Petitions Nos. 372 and 373 of 1953",
+  "judgmentDate": "1954-03-15",
+  "benchMembers": [
+    "M.C. Mahajan, CJI",
+    "B.K. Mukherjea, J.",
+    "S.R. Das, J.",
+    "Vivian Bose, J.",
+    "Ghulam Hasan, J.",
+    "N.H. Bhagwati, J.",
+    "B. Jagannadhadas, J.",
+    "T.L. Venkatarama Ayyar, J."
+  ],
+  "facts": "Following an investigation into allegations of fraud and falsification of records of Dalmia Jain Airways Ltd., the District Magistrate Delhi issued search warrants under Section 96 CrPC 1898 for simultaneous searches of various premises. The petitioners challenged the seizure of books and documents under Article 32 as violative of Article 19(1)(f) and Article 20(3) (protection against self-incrimination).",
+  "issues": [
+    "Whether search warrants issued under Section 96 CrPC compel a person accused of an offense to be a witness against himself contrary to Article 20(3)",
+    "Whether the Indian Constitution guarantees a fundamental right to privacy analogous to the Fourth Amendment of the US Constitution"
+  ],
+  "arguments": {
+    "petitioners": "A search of private premises and seizure of confidential papers violates privacy and constitutes compelled testimony under Article 20(3).",
+    "respondents": "A search warrant executed by an authorized officer is an overriding state power for investigation and cannot be equated with compelling an accused to give testimonial evidence against himself."
+  },
+  "courtReasoning": "A search is only a temporary interference with the right to hold property for limited investigative purposes. The framers did not incorporate a provision corresponding to the Fourth Amendment of the US Constitution. A compelled search and seizure does not amount to testimony.",
+  "decisionOutcome": "Petitions dismissed; Search warrants under Section 96 CrPC upheld as valid and not violative of Article 20(3)",
+  "ratioDecidendi": "A power of search and seizure is an overriding power of the State for the protection of social security and is regulated by law. The Indian Constitution does not recognize an autonomous fundamental right to privacy analogous to the American Fourth Amendment. A search warrant does not violate Article 20(3).",
+  "obiterDicta": "When the Constitution makers have not thought fit to subject search and seizure to constitutional limitations analogous to the Fourth Amendment, there is no justification for importing it by judicial construction.",
+  "statutoryProvisionsCited": [
+    "CrPC 1898: Section 96",
+    "Constitution of India: Article 19(1)(f)",
+    "Constitution of India: Article 20(3)"
+  ],
+  "precedentsCited": [],
+  "authoritativeParagraphs": [
+    {
+      "paraNumber": 17,
+      "text": "A search and seizure is, therefore, only a temporary interference with the right to hold the premises searched and the articles seized. Statutory regulation in this behalf cannot be challenged as an unreasonable restriction."
+    },
+    {
+      "paraNumber": 18,
+      "text": "When the Constitution makers have thought fit not to subject such regulation to constitutional limitations by recognition of a fundamental right to privacy, analogous to the Fourth Amendment of the American Constitution, we have no justification to import it, into a totally different fundamental right, by some process of strained construction."
+    }
+  ],
+  "precedentClassification": "overruled",
+  "verificationStatus": "VERIFIED"
+}

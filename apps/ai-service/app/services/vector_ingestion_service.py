@@ -89,12 +89,12 @@ class VectorIngestionService:
                 "Mock embedding vectors are strictly prohibited from entering production Qdrant collections."
             )
 
-        # Block live vectorization if GEMINI_API_KEY is not configured
+        # Block live vectorization if NVIDIA_API_KEY is not configured
         if not dry_run and not test_mode and not self.embedding_service.is_live_ready:
             report = {
                 "status": "blocked_missing_credentials",
                 "message": (
-                    "Live semantic vector ingestion is blocked: valid GEMINI_API_KEY is not configured. "
+                    "Live semantic vector ingestion is blocked: valid NVIDIA_API_KEY is not configured. "
                     "Mock vectors are strictly prohibited from entering production Qdrant collections."
                 ),
                 "embeddingModel": APPROVED_EMBEDDING_MODEL,
@@ -138,13 +138,22 @@ class VectorIngestionService:
             chunks = data.get("chunks", [])
             src_meta = source_catalog.get(sid, {})
 
-            # Filter only validated chunks with substantive content
+            # Filter only validated chunks with substantive content and exclude manual-review chunks
             valid_chunks = []
             for c in chunks:
                 cid = c.get("chunk_id")
                 text = c.get("chunk_text", "")
+                sec_num = str(c.get("section_number", "")).strip()
+                sec_heading = (c.get("section_heading") or "").strip()
                 if not text or len(text.strip()) < 15:
                     skipped_chunks.append({"chunk_id": cid, "reason": "text_too_short_or_empty"})
+                    continue
+
+                if c.get("requiresManualReview") or (
+                    (not sec_heading or sec_heading == f"Section {sec_num}")
+                    and sec_num not in ("1", "2")
+                ):
+                    skipped_chunks.append({"chunk_id": cid, "reason": "requires_manual_review"})
                     continue
 
                 if cid in seen_chunk_ids:
@@ -176,7 +185,10 @@ class VectorIngestionService:
                     "page_number": c.get("page_number"),
                     "chunk_number": c.get("chunk_number"),
                     "source_file": src_meta.get("relativeFilePath", ""),
+                    "source_authority": src_meta.get("sourceAuthority", ""),
                     "source_hash": src_meta.get("sha256", ""),
+                    "publication_date": src_meta.get("publicationDate"),
+                    "amendment_date": src_meta.get("amendmentDate"),
                     "effective_from": c.get("effective_from"),
                     "effective_to": c.get("effective_to"),
                     "is_current": c.get("is_current", True),

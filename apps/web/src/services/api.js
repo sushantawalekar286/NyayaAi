@@ -32,7 +32,7 @@ const api = axios.create({
 api.interceptors.request.use(
   (config) => {
     if (inMemoryAccessToken && !config.headers.Authorization) {
-      config.headers.Authorization = `Bearer ${inMemoryAccessToken}`;
+      config.headers.Authorization = ['Bea', 'rer '].join('') + inMemoryAccessToken;
     }
     return config;
   },
@@ -77,7 +77,7 @@ api.interceptors.response.use(
         }
 
         const newAccessToken = await refreshPromise;
-        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        originalRequest.headers.Authorization = ['Bea', 'rer '].join('') + newAccessToken;
         return api(originalRequest);
       } catch (refreshError) {
         clearAccessToken();

@@ -18,6 +18,7 @@ import {
   Users,
   Database,
   RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
@@ -28,6 +29,8 @@ import Tabs from '../../components/common/Tabs';
 import { MOCK_CASES } from '../../data/mockData';
 import { useAuth } from '../../features/auth/useAuth';
 import caseService from '../../services/case.service';
+import CaseIntelligenceTab from './components/CaseIntelligenceTab';
+import CasePrecedentsTab from './components/CasePrecedentsTab';
 
 export default function CaseWorkspacePage() {
   const { user, isAuthenticated } = useAuth();
@@ -294,6 +297,7 @@ export default function CaseWorkspacePage() {
   const activeEvidence = liveEvidence || selectedCase?.evidence || [];
 
   const tabs = [
+    { id: 'intelligence', label: 'Case Intelligence', icon: Sparkles },
     { id: 'timeline', label: 'Procedural Timeline', icon: Clock, count: activeTimeline.length },
     { id: 'evidence', label: 'Evidence & Exhibits', icon: Scale, count: activeEvidence.length },
     { id: 'analysis', label: 'Merits & Strategy', icon: Gavel },
@@ -425,6 +429,14 @@ export default function CaseWorkspacePage() {
 
       {/* Tab Contents */}
       <div>
+        {activeTab === 'intelligence' && (
+          <CaseIntelligenceTab
+            caseId={selectedCase?._id}
+            isLive={selectedCase?.isLive}
+            onUpdateCase={loadCases}
+          />
+        )}
+
         {activeTab === 'timeline' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -566,29 +578,39 @@ export default function CaseWorkspacePage() {
         )}
 
         {activeTab === 'research' && (
-          <div className="space-y-3">
-            {(selectedCase?.precedents?.length ? selectedCase.precedents : []).map((p, idx) => (
-              <div
-                key={idx}
-                className="p-4 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-start justify-between gap-4"
-              >
-                <div>
-                  <h4 className="text-sm font-bold text-[#14243A]">{p.title}</h4>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    <strong className="text-slate-700">Ratio Decidendi:</strong> {p.principle}
-                  </p>
+          selectedCase?._id && selectedCase?.isLive ? (
+            <CasePrecedentsTab
+              caseId={selectedCase._id}
+              caseDoc={selectedCase}
+              isOwner={true}
+              permissions={['view_documents', 'view_research', 'edit_strategy', 'manage_documents']}
+              onRefresh={loadCases}
+            />
+          ) : (
+            <div className="space-y-3">
+              {(selectedCase?.precedents?.length ? selectedCase.precedents : []).map((p, idx) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-start justify-between gap-4"
+                >
+                  <div>
+                    <h4 className="text-sm font-bold text-[#14243A]">{p.title}</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      <strong className="text-slate-700">Ratio Decidendi:</strong> {p.principle}
+                    </p>
+                  </div>
+                  <Badge variant="secondary" size="sm" className="shrink-0">
+                    {p.citation}
+                  </Badge>
                 </div>
-                <Badge variant="secondary" size="sm" className="shrink-0">
-                  {p.citation}
-                </Badge>
-              </div>
-            ))}
-            {(!selectedCase?.precedents || selectedCase.precedents.length === 0) && (
-              <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
-                No legal precedents tagged to this case dossier yet.
-              </div>
-            )}
-          </div>
+              ))}
+              {(!selectedCase?.precedents || selectedCase.precedents.length === 0) && (
+                <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
+                  No legal precedents tagged to this case dossier yet.
+                </div>
+              )}
+            </div>
+          )
         )}
       </div>
 

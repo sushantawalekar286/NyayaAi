@@ -1,0 +1,73 @@
+{
+  "sourceTitle": "Supreme Court Judgment - Maneka Gandhi v. Union of India",
+  "sourceType": "Supreme Court Judgment",
+  "issuingAuthority": "Supreme Court of India",
+  "publicationDate": "1978-01-25",
+  "caseName": "Maneka Gandhi v. Union of India",
+  "court": "Supreme Court of India",
+  "neutralCitation": "1978 INSC 12",
+  "officialCitation": "(1978) 1 SCC 248",
+  "caseNumber": "Writ Petition (Civil) No. 231 of 1977",
+  "judgmentDate": "1978-01-25",
+  "benchMembers": [
+    "M. Hameedullah Beg, CJI",
+    "Y.V. Chandrachud, J.",
+    "P.N. Bhagwati, J.",
+    "V.R. Krishna Iyer, J.",
+    "N.L. Untwalia, J.",
+    "S. Murtaza Fazal Ali, J.",
+    "P.S. Kailasam, J."
+  ],
+  "facts": "The petitioner, Maneka Gandhi, received an order impounding her passport under Section 10(3)(c) of the Passports Act 1967 in the interest of the general public. When asked to furnish reasons for the impoundment, the Regional Passport Officer declined stating it was not in the public interest to disclose reasons. The petitioner approached the Supreme Court under Article 32 challenging the impoundment.",
+  "issues": [
+    "Whether the right to travel abroad is part of personal liberty under Article 21",
+    "Whether the procedure depriving a person of personal liberty must be just, fair, and reasonable, incorporating natural justice",
+    "Whether fundamental rights under Articles 14, 19, and 21 are mutually exclusive or interconnected (golden triangle)"
+  ],
+  "arguments": {
+    "petitioners": "Section 10(3)(c) confers unguided and arbitrary discretion without providing an opportunity to be heard (audi alteram partem), violating Article 14 and Article 21. Personal liberty includes the right to go abroad.",
+    "respondents": "The right to travel abroad is not a fundamental right under Article 19. The procedure under the Passports Act satisfies Article 21 as 'procedure established by law' strictly enacted by Parliament."
+  },
+  "courtReasoning": "Fundamental rights are not separate islands. The expression 'personal liberty' in Article 21 is of the widest amplitude, covering a variety of rights which go to constitute personal liberties. The procedure contemplated by Article 21 must be right and just and fair, and not arbitrary, fanciful, or oppressive; otherwise, it would be no procedure at all.",
+  "decisionOutcome": "Passport impoundment order set aside; Right to travel abroad held protected under Article 21; Natural justice held an essential component of procedure established by law",
+  "ratioDecidendi": "The procedure established by law under Article 21 must satisfy the tests of reasonableness, fairness, and non-arbitrariness under Article 14 and Article 19. Fundamental rights form an integrated whole (golden triangle). Audi alteram partem is an indispensable requirement of valid procedural law.",
+  "obiterDicta": "Post-decisional hearing may, in exceptional emergencies, cure the lack of prior hearing, provided the prejudice caused is minimized and remedy is effective.",
+  "statutoryProvisionsCited": [
+    "Passports Act 1967: Section 10(3)(c)",
+    "Constitution of India: Article 14",
+    "Constitution of India: Article 19",
+    "Constitution of India: Article 21"
+  ],
+  "precedentsCited": [
+    {
+      "caseName": "A.K. Gopalan v. State of Madras",
+      "citation": "AIR 1950 SC 27",
+      "treatment": "overruled",
+      "relevanceNote": "Overruled to the extent it held fundamental rights under Articles 19 and 21 are mutually exclusive compartments."
+    },
+    {
+      "caseName": "Satwant Singh Sawhney v. D. Ramarathnam, APO New Delhi",
+      "citation": "(1967) 3 SCR 525",
+      "treatment": "followed",
+      "relevanceNote": "Followed for the principle that the right to travel abroad is part of personal liberty under Article 21."
+    },
+    {
+      "caseName": "E.P. Royappa v. State of Tamil Nadu",
+      "citation": "(1974) 4 SCC 3",
+      "treatment": "followed",
+      "relevanceNote": "Followed for the dynamic definition of equality and antithesis of arbitrariness under Article 14."
+    }
+  ],
+  "authoritativeParagraphs": [
+    {
+      "paraNumber": 56,
+      "text": "The principle of reasonableness, which legally as well as philosophically, is an essential element of equality or non-arbitrariness pervades Article 14 like a brooding omnipresence and the procedure contemplated by Article 21 must answer the test of reasonableness in order to be in conformity with Article 14."
+    },
+    {
+      "paraNumber": 58,
+      "text": "The law must now be taken to be well settled that Article 21 does not exclude Article 19 and that even if there is a law prescribing a procedure for depriving a person of 'personal liberty', and there is consequently no infringement of the fundamental right conferred by Article 21, such law, in so far as it abridges or takes away any fundamental right under Article 19, must meet the challenge of that Article also."
+    }
+  ],
+  "precedentClassification": "binding",
+  "verificationStatus": "VERIFIED"
+}

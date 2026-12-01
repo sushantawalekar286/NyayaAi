@@ -59,7 +59,7 @@ class TestRetrievalService(unittest.TestCase):
             points=[
                 {
                     "id": "mock-bns-103",
-                    "vector": self.embedding_service.embed_document("Whoever commits murder shall be punished with death"),
+                    "vector": self.embedding_service.embed_document("punishment for murder under Section 103"),
                     "payload": {
                         "chunk_id": "BNS_SEC_103_P0",
                         "act_name": "Bharatiya Nyaya Sanhita, 2023",
@@ -82,6 +82,107 @@ class TestRetrievalService(unittest.TestCase):
         )
         self.assertTrue(len(results) > 0)
         self.assertEqual(results[0]["section_number"], "103")
+        mock_results = [result for result in results if result["retrieval_type"] == "mock_vector_test_only"]
+        self.assertTrue(mock_results)
+        self.assertFalse(any(result["is_semantic_vector"] for result in mock_results))
+
+    def test_unavailable_qdrant_keeps_lexical_results_and_labels_semantic_status(self):
+        self.qdrant_service.mock_mode = False
+        self.qdrant_service.check_health = MagicMock(return_value={
+            "qdrantReachable": False,
+            "status": "service_unavailable",
+            "semanticSearchStatus": "service_unavailable",
+            "collections": {
+                "legal_statute_chunks": {
+                    "exists": None,
+                    "points_count": None,
+                    "status": "not_inspected",
+                },
+            },
+        })
+        self.embedding_service.embed_query = MagicMock(
+            side_effect=AssertionError("Qdrant outage must not request a semantic embedding")
+        )
+
+        results = self.retrieval_service.retrieve(
+            query="Explain Section 103 of Bharatiya Nyaya Sanhita",
+            limit=3,
+        )
+
+        self.assertTrue(results)
+        self.assertTrue(all(result["retrieval_type"].startswith("lexical_") for result in results))
+        self.assertTrue(all(not result["is_semantic_vector"] for result in results))
+        self.assertTrue(all(result["semantic_search_status"] == "service_unavailable" for result in results))
+        self.embedding_service.embed_query.assert_not_called()
+
+    def test_incompatible_qdrant_collection_is_not_searched(self):
+        self.qdrant_service.mock_mode = False
+        self.qdrant_service.check_health = MagicMock(return_value={
+            "qdrantReachable": True,
+            "status": "vector_dimension_mismatch",
+            "semanticSearchStatus": "vector_dimension_mismatch",
+            "collections": {
+                "legal_statute_chunks": {
+                    "exists": True,
+                    "points_count": 10,
+                    "compatible": False,
+                    "status": "vector_dimension_mismatch",
+                },
+            },
+        })
+        self.qdrant_service.search = MagicMock(
+            side_effect=AssertionError("An incompatible collection must not be searched")
+        )
+        self.embedding_service = MagicMock()
+        self.embedding_service.is_live_ready = True
+        self.retrieval_service.embedding_service = self.embedding_service
+
+        results = self.retrieval_service.retrieve(
+            query="Explain Section 103 of Bharatiya Nyaya Sanhita",
+            limit=3,
+        )
+
+        self.assertTrue(results)
+        self.assertTrue(all(result["retrieval_type"].startswith("lexical_") for result in results))
+        self.assertTrue(all(result["semantic_search_status"] == "vector_dimension_mismatch" for result in results))
+        self.embedding_service.embed_query.assert_not_called()
+
+    def test_unknown_model_provenance_prevents_live_vector_search(self):
+        self.qdrant_service.mock_mode = False
+        self.qdrant_service.check_health = MagicMock(return_value={
+            "qdrantReachable": True,
+            "status": "embedding_model_provenance_unverified",
+            "semanticSearchStatus": "embedding_model_provenance_unverified",
+            "modelProvenanceVerified": False,
+            "collections": {
+                "legal_statute_chunks": {
+                    "exists": True,
+                    "points_count": 10,
+                    "compatible": True,
+                    "status": "compatible",
+                },
+            },
+        })
+        self.qdrant_service.search = MagicMock(
+            side_effect=AssertionError("Unverified model provenance must not be searched")
+        )
+        self.embedding_service = MagicMock()
+        self.embedding_service.is_live_ready = True
+        self.retrieval_service.embedding_service = self.embedding_service
+
+        results = self.retrieval_service.retrieve(
+            query="Explain Section 103 of Bharatiya Nyaya Sanhita",
+            limit=3,
+        )
+
+        self.assertTrue(results)
+        self.assertTrue(all(result["retrieval_type"].startswith("lexical_") for result in results))
+        self.assertTrue(all(
+            result["semantic_search_status"] == "embedding_model_provenance_unverified"
+            for result in results
+        ))
+        self.embedding_service.embed_query.assert_not_called()
+        self.qdrant_service.search.assert_not_called()
 
     def test_retrieve_tenant_isolation(self):
         # Seed case document for user1

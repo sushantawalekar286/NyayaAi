@@ -1,14 +1,14 @@
 # NyayaAI – Legal Data Sources Inventory & Catalog
 
-> **Document Status: VERIFIED & LOCKED**  
+> **Document Status: Local File Inventory Verified; Database Sync NOT VERIFIED**  
 > **Corpus Root:** `data/legal-corpus/` &bull; **Metadata Master:** `data/legal-corpus/metadata/legal-sources.json`  
-> **Last Ingestion Run:** 2026-11-14T05:05:16Z  
+> **Last Ingestion Report:** 2026-11-14T16:57:11Z  
 
 ---
 
-## 1. Discovered and Ingested Legal Sources
+## 1. Discovered and Processed Statutory Sources
 
-The following 7 official legal PDF documents were identified in the repository root, verified against statutory enactments, moved to the canonical directory structure, extracted, parsed, chunked, and synced to MongoDB (`nyaya_ai`):
+Seven statutory PDF files are present in the canonical raw directories. The source catalog contains their source URLs and SHA-256 values; a read-only audit confirmed that each current PDF hash matches its catalog value. The local ingestion report records seven successful sources and 3,657 generated chunks. This does not independently verify legal correctness or prove that the outputs were synchronized to MongoDB (`nyaya_ai`); MongoDB synchronization was not checked in this audit.
 
 | Source ID | Document Title | Act Name | Short Code | Category | Path in Corpus | Pages | Sections Extracted | Chunks Generated | Enactment / Effective Date |
 |---|---|---|---|---|---|---|---|---|---|
@@ -22,9 +22,22 @@ The following 7 official legal PDF documents were identified in the repository r
 
 **Totals**:
 - **Total Physical Pages Processed**: 1,423 pages
-- **Total Statutory Sections Parsed & Synced**: 2,517 provisions
+- **Total Statutory Sections Parsed**: 2,517 provisions
 - **Total Text Chunks Generated**: 3,657 chunks
 - **Total Characters Processed**: 3,767,260 characters
+
+### Judgment files present (2026-11-24 audit)
+
+Six structured Supreme Court judgment JSON records are present:
+
+- `1954_INSC_25_MP_Sharma.json`
+- `1978_INSC_12_Maneka_Gandhi.json`
+- `1997_INSC_105_DK_Basu.json`
+- `2017_INSC_644_Puttaswamy.json`
+- `2018_INSC_793_Navtej_Johar.json`
+- `2022_INSC_707_Satender_Antil.json`
+
+The records contain case name, court, case number, decision date, citations, and 15 selected authoritative paragraphs in total. None of those paragraphs has a page reference. The records contain `sourceTitle` and `sourceType`, but no per-judgment source URL, source ID, source hash, or original source reference. The High Court judgment directory exists but contains no judgment files. These curated JSON records are not evidence that full-text source judgments are available.
 
 ---
 
@@ -42,8 +55,8 @@ The following major Indian statutes are **planned but not yet present** in the d
 | Specific Relief Act, 1963 | Act No. 47 of 1963 | `civil-laws` | **MISSING** | Injunctions, specific performance, and declarations. |
 | Limitation Act, 1963 | Act No. 36 of 1963 | `civil-laws` | **MISSING** | Statutory limitation schedules for appeals, writs, and petitions. |
 | Information Technology Act, 2000 | Act No. 21 of 2000 | `civil-laws` / `cyber` | **MISSING** | Digital evidence, cyber crimes, and intermediary liability. |
-| Supreme Court Judgments (Full-text) | SCR / SCC / Neutral Citations | `supreme-court-judgments` | **MISSING** | Landmark precedent paperbooks and ratio decidendi repository. |
-| High Court Judgments | Delhi, Bombay, Allahabad HC | `high-court-judgments` | **MISSING** | Appellate jurisprudence across state high courts. |
+| Supreme Court Judgments (full-text sources) | SCR / SCC / Neutral Citations | `supreme-court-judgments` | **PARTIALLY PRESENT** | Six curated structured JSON records exist, but source-page references and complete source judgments were not found. |
+| High Court Judgments | Delhi, Bombay, Allahabad HC | `high-court-judgments` | **NOT PRESENT** | Directory exists but no judgment files were found. |
 
 ---
 

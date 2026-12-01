@@ -1,5 +1,6 @@
 import os
 import re
+from pathlib import Path
 import json
 import logging
 from typing import Dict, Any, List, Optional
@@ -117,7 +118,11 @@ class RetrievalService:
     ):
         self.embedding_service = embedding_service or default_embedding_service
         self.qdrant_service = qdrant_service or default_qdrant_service
-        self.chunks_dir = chunks_dir
+        chunks_path = Path(chunks_dir)
+        if not chunks_path.is_absolute():
+            repository_root = Path(__file__).resolve().parents[4]
+            chunks_path = repository_root / chunks_path
+        self.chunks_dir = str(chunks_path)
         self._local_chunks_cache: Optional[List[Dict[str, Any]]] = None
 
     def _load_local_chunks(self) -> List[Dict[str, Any]]:
@@ -183,19 +188,50 @@ class RetrievalService:
         # Check Qdrant reachability and collection status
         qdrant_health = self.qdrant_service.check_health()
         qdrant_reachable = qdrant_health.get("qdrantReachable", False)
-        col_points = qdrant_health.get("collections", {}).get("legal_statute_chunks", {}).get("points_count", 0)
+        collection_status = qdrant_health.get("collections", {}).get("legal_statute_chunks", {})
+        col_points = collection_status.get("points_count") or 0
+        is_mock_qdrant = (
+            self.qdrant_service.mock_mode
+            or os.getenv("NYAYA_MOCK_QDRANT") == "1"
+        )
+        collection_compatible = collection_status.get("compatible") is True
+        if is_mock_qdrant:
+            collection_compatible = True
+
+        semantic_search_status = qdrant_health.get("semanticSearchStatus", "not_verified")
+        model_provenance_verified = qdrant_health.get("modelProvenanceVerified") is True
+        if not qdrant_reachable:
+            semantic_search_status = qdrant_health.get("semanticSearchStatus", "service_unavailable")
+        elif is_mock_qdrant:
+            semantic_search_status = "not_available_mock_vectors"
+        elif qdrant_health.get("status") == "authentication_failed":
+            semantic_search_status = "authentication_failed"
+        elif not collection_status.get("exists"):
+            semantic_search_status = collection_status.get("status", "collection_missing")
+        elif not collection_compatible:
+            semantic_search_status = collection_status.get("status", "collection_incompatible")
+        elif col_points == 0:
+            semantic_search_status = "collection_uninitialized"
+        elif not model_provenance_verified:
+            semantic_search_status = "embedding_model_provenance_unverified"
+        elif not self.embedding_service.is_live_ready:
+            semantic_search_status = "embedding_provider_unavailable"
+        else:
+            semantic_search_status = "not_verified_provider_probe_required"
 
         # Real semantic search is active only when credentials exist and Qdrant has points
         is_semantic_live = (
             self.embedding_service.is_live_ready and
             qdrant_reachable and
-            col_points > 0
+            collection_compatible and
+            col_points > 0 and
+            (is_mock_qdrant or model_provenance_verified)
         )
 
         candidates: List[Dict[str, Any]] = []
 
         # Branch A: Live Qdrant vector search or explicit mock test search
-        if qdrant_reachable and (is_semantic_live or self.qdrant_service.mock_mode):
+        if qdrant_reachable and (is_semantic_live or is_mock_qdrant):
             try:
                 query_vector = self.embedding_service.embed_query(query)
                 filter_dict = {}
@@ -214,6 +250,8 @@ class RetrievalService:
                         payload = hit.get("payload", {})
                         candidates.append({
                             "chunk_id": payload.get("chunk_id", hit["id"]),
+                            "source_id": payload.get("source_id"),
+                            "document_id": payload.get("document_id"),
                             "act_name": payload.get("act_name", ""),
                             "act_short_code": payload.get("act_short_code", ""),
                             "section_number": str(payload.get("section_number", "")),
@@ -221,9 +259,12 @@ class RetrievalService:
                             "chunk_text": payload.get("chunk_text", ""),
                             "page_number": payload.get("page_number"),
                             "source_file": payload.get("source_file", ""),
+                            "effective_from": payload.get("effective_from"),
+                            "effective_to": payload.get("effective_to"),
+                            "validation_status": payload.get("validation_status", "VALIDATED"),
                             "cross_mapped_provision": payload.get("cross_mapped_provision"),
                             "dense_score": hit.get("score", 0.5),
-                            "origin": "qdrant_vector",
+                            "origin": "mock_qdrant_vector" if is_mock_qdrant else "qdrant_vector",
                         })
 
                 # If tenant case documents search requested
@@ -239,6 +280,8 @@ class RetrievalService:
                         payload = hit.get("payload", {})
                         candidates.append({
                             "chunk_id": payload.get("chunk_id", hit["id"]),
+                            "source_id": payload.get("source_id"),
+                            "document_id": payload.get("document_id"),
                             "act_name": "Case Document",
                             "act_short_code": "CASE",
                             "section_number": "N/A",
@@ -248,10 +291,16 @@ class RetrievalService:
                             "source_file": payload.get("source_file", ""),
                             "cross_mapped_provision": None,
                             "dense_score": hit.get("score", 0.8),
-                            "origin": "qdrant_tenant_case",
+                            "origin": "mock_qdrant_vector" if is_mock_qdrant else "qdrant_tenant_case",
                         })
+                if not is_mock_qdrant:
+                    semantic_search_status = "operational"
             except Exception as e:
-                logger.warning(f"Vector search encountered issue ({e}), falling back to lexical search.")
+                semantic_search_status = "semantic_search_failed"
+                logger.warning(
+                    "Vector search failed",
+                    extra={"error_type": type(e).__name__, "status": qdrant_health.get("status")},
+                )
 
         # Branch B: Lexical fallback from verified local corpus
         local_chunks = self._load_local_chunks()
@@ -282,13 +331,16 @@ class RetrievalService:
 
         # Score candidates
         scored_results: List[Dict[str, Any]] = []
-        seen_ids = set()
+        seen_ids = {}
 
         for c in candidates:
-            cid = c["chunk_id"]
-            if cid in seen_ids:
-                continue
-            seen_ids.add(cid)
+            identity = (
+                c.get("source_id") or c.get("document_id") or c.get("source_file") or "",
+                c.get("act_short_code", ""),
+                str(c.get("section_number", "")),
+                c["chunk_id"],
+            )
+            duplicate_index = seen_ids.get(identity)
 
             chunk_text = (c.get("chunk_text") or "").lower()
             section_heading = (c.get("section_heading") or "").lower()
@@ -317,12 +369,19 @@ class RetrievalService:
             kw_ratio = (kw_hits / max(len(keywords), 1)) if keywords else 0.0
             sparse_score = kw_ratio
 
-            is_vector_origin = c.get("origin") in ("qdrant_vector", "qdrant_tenant_case")
+            is_mock_vector_origin = c.get("origin") == "mock_qdrant_vector"
+            is_vector_origin = c.get("origin") in (
+                "qdrant_vector",
+                "qdrant_tenant_case",
+                "mock_qdrant_vector",
+            )
             dense_score = c.get("dense_score", 0.0)
 
             if is_vector_origin:
                 hybrid_score = (dense_weight * dense_score) + ((1.0 - dense_weight) * sparse_score)
-                if exact_sec_match:
+                if is_mock_vector_origin:
+                    retrieval_type = "mock_vector_test_only"
+                elif exact_sec_match:
                     hybrid_score = min(1.0, hybrid_score + 0.35)
                     retrieval_type = "hybrid_exact_section"
                 elif dense_score > 0.4 and kw_hits > 0:
@@ -340,8 +399,9 @@ class RetrievalService:
                     retrieval_type = "lexical_keyword"
 
             if hybrid_score >= score_threshold:
-                scored_results.append({
+                result = {
                     "chunk_id": c["chunk_id"],
+                    "source_id": c.get("source_id"),
                     "act_name": c.get("act_name", ""),
                     "act_short_code": c.get("act_short_code", ""),
                     "section_number": c.get("section_number", ""),
@@ -349,11 +409,22 @@ class RetrievalService:
                     "chunk_text": c.get("chunk_text", ""),
                     "page_number": c.get("page_number"),
                     "source_file": c.get("source_file", ""),
+                    "effective_from": c.get("effective_from"),
+                    "effective_to": c.get("effective_to"),
+                    "validation_status": c.get("validation_status", "VALIDATED"),
                     "cross_mapped_provision": c.get("cross_mapped_provision"),
                     "score": round(float(hybrid_score), 4),
                     "retrieval_type": retrieval_type,
-                    "is_semantic_vector": is_vector_origin,
-                })
+                    "origin": c.get("origin"),
+                    "is_semantic_vector": is_vector_origin and not is_mock_vector_origin,
+                    "semantic_search_status": semantic_search_status,
+                }
+                if duplicate_index is not None:
+                    if hybrid_score > scored_results[duplicate_index]["score"]:
+                        scored_results[duplicate_index] = result
+                    continue
+                seen_ids[identity] = len(scored_results)
+                scored_results.append(result)
 
         scored_results.sort(key=lambda x: x["score"], reverse=True)
         return scored_results[:limit]

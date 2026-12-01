@@ -94,7 +94,10 @@
             "sourceFile": "data/legal-corpus/raw/bns.pdf",
             "pageNumber": 45,
             "relevanceScore": 0.95,
-            "isVerified": true
+            "isVerified": true,
+            "retrievalType": "lexical_exact_section",
+            "isSemanticVector": false,
+            "semanticSearchStatus": "service_unavailable"
           }
         ],
         "disclaimer": "NyayaAI provides legal intelligence and research assistance, not formal legal counsel.",
@@ -104,3 +107,9 @@
     }
   }
   ```
+
+  `retrievalType` distinguishes lexical, vector, hybrid, and test-only mock retrieval.
+  `semanticSearchStatus` reports the semantic capability status separately; an exact
+  local statutory match remains lexical when Qdrant is unavailable. `isVerified`
+  indicates local source-grounding checks, not independent verification against an
+  official gazette or court record.

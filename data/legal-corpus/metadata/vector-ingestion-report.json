@@ -1,0 +1,72 @@
+{
+  "status": "completed",
+  "executionMode": "live",
+  "collectionName": "legal_statute_chunks",
+  "embeddingModel": "nvidia/nemotron-3.5-embed-1b",
+  "embeddingVersion": "3.0-nvidia",
+  "vectorDimensions": 2048,
+  "totalChunksProcessed": 2808,
+  "pointsInserted": 0,
+  "pointsUpdated": 0,
+  "pointsSkippedUnchanged": 2808,
+  "duplicatesDetected": 0,
+  "failedChunks": [],
+  "skippedChunksCount": 849,
+  "collectionCounts": {
+    "legal_statute_chunks": 2808,
+    "legal_judgment_chunks": 27,
+    "case_document_chunks": 0
+  },
+  "idempotencyVerified": true,
+  "sources": [
+    {
+      "sourceId": "src_bns_2023",
+      "actName": "Bharatiya Nyaya Sanhita, 2023",
+      "chunksTotal": 468,
+      "chunksValidated": 468,
+      "pointsEmbeddedThisRun": 0
+    },
+    {
+      "sourceId": "src_bnss_2023",
+      "actName": "Bharatiya Nagarik Suraksha Sanhita, 2023",
+      "chunksTotal": 905,
+      "chunksValidated": 198,
+      "pointsEmbeddedThisRun": 0
+    },
+    {
+      "sourceId": "src_bsa_2023",
+      "actName": "Bharatiya Sakshya Adhiniyam, 2023",
+      "chunksTotal": 225,
+      "chunksValidated": 172,
+      "pointsEmbeddedThisRun": 0
+    },
+    {
+      "sourceId": "src_constitution_india",
+      "actName": "Constitution of India",
+      "chunksTotal": 526,
+      "chunksValidated": 526,
+      "pointsEmbeddedThisRun": 0
+    },
+    {
+      "sourceId": "src_cp_act_2019",
+      "actName": "Consumer Protection Act, 2019",
+      "chunksTotal": 154,
+      "chunksValidated": 66,
+      "pointsEmbeddedThisRun": 0
+    },
+    {
+      "sourceId": "src_crpc_1973",
+      "actName": "Code of Criminal Procedure, 1973",
+      "chunksTotal": 827,
+      "chunksValidated": 826,
+      "pointsEmbeddedThisRun": 0
+    },
+    {
+      "sourceId": "src_ipc_1860",
+      "actName": "Indian Penal Code, 1860",
+      "chunksTotal": 552,
+      "chunksValidated": 552,
+      "pointsEmbeddedThisRun": 0
+    }
+  ]
+}

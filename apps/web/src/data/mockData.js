@@ -405,6 +405,105 @@ export const MOCK_DOCUMENTS = [
         description: 'Specifies arbitration in New Delhi but grants exclusive jurisdiction to courts in Gautam Buddha Nagar (Noida), inviting jurisdictional conflict.',
       },
     ],
+    contractAnalysis: {
+      status: 'completed',
+      contractIdentification: {
+        title: 'Commercial Lease Agreement',
+        contractType: 'LEASE_AGREEMENT',
+        referenceNumber: 'CLA/2024/DEL/042',
+        executionDate: '01 October 2024',
+        effectiveDate: '01 November 2024',
+        duration: '9 years',
+        renewalConditions: 'Mutual consent with 15% escalation every 36 months',
+        governingLanguage: 'English',
+      },
+      parties: [
+        {
+          name: 'CyberEdge Real Estate LLP',
+          role: 'LESSOR',
+          address: 'Sector 62, Noida, Uttar Pradesh',
+          representative: 'Anil Singhania (Partner)',
+        },
+        {
+          name: 'Quantico Analytics India Pvt Ltd',
+          role: 'LESSEE',
+          address: 'Connaught Place, New Delhi',
+          representative: 'Priya Rao (Director)',
+        },
+      ],
+      clausesAndObligations: [
+        {
+          clauseNumber: 'Clause 3',
+          title: 'Rent and Security Deposit',
+          originalExcerpt: 'The Lessee shall pay monthly rent of Rs. 5,00,000/- (Rupees Five Lakhs only) along with applicable GST on or before the 7th day of each calendar month.',
+          responsibleParty: 'Quantico Analytics India Pvt Ltd',
+          obligationDescription: 'Pay monthly rent on or before the 7th day of each calendar month',
+        },
+        {
+          clauseNumber: 'Clause 8',
+          title: 'Confidentiality',
+          originalExcerpt: 'Each party shall maintain in strict confidence all proprietary and confidential business information disclosed by the other party.',
+          responsibleParty: 'Both Parties',
+          obligationDescription: 'Maintain confidentiality of proprietary information',
+        },
+      ],
+      financialAndPaymentTerms: [
+        {
+          termType: 'RENT',
+          amount: 500000,
+          formattedAmount: '₹5,00,000',
+          currency: 'INR',
+          frequency: 'MONTHLY',
+          is_established_debt: false,
+        },
+        {
+          termType: 'SECURITY_DEPOSIT',
+          amount: 3000000,
+          formattedAmount: '₹30,00,000',
+          currency: 'INR',
+          is_established_debt: false,
+        },
+      ],
+      importantProvisions: [
+        {
+          provisionType: 'CONFIDENTIALITY',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 8. Confidentiality',
+          summary: 'Mutual non-disclosure of proprietary business data.',
+        },
+        {
+          provisionType: 'INDEMNIFICATION',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 14.2. Indemnity',
+          summary: 'Lessee indemnifies Lessor for third-party claims.',
+        },
+        {
+          provisionType: 'DISPUTE_RESOLUTION_ARBITRATION',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 18. Arbitration',
+          summary: 'Arbitration at New Delhi under Arbitration and Conciliation Act, 1996.',
+        },
+        {
+          provisionType: 'GOVERNING_LAW',
+          status: 'EXPLICITLY_FOUND',
+          heading: 'Clause 18. Governing Law',
+          summary: 'Governed by the laws of India, including ICA 1872 and TPA 1882.',
+        },
+      ],
+      reviewFlags: [
+        {
+          flagType: 'JURISDICTION_CONFLICT',
+          severity: 'OBSERVATION',
+          observation: 'Arbitration seat is designated as New Delhi, while court jurisdiction is granted to Gautam Buddha Nagar (Noida).',
+        },
+        {
+          flagType: 'ASYMMETRIC_INDEMNITY',
+          severity: 'OBSERVATION',
+          observation: 'Clause 14.2 contains unilateral indemnity from Lessee without reciprocal protection for structural defects.',
+        },
+      ],
+      disclaimer: 'NyayaAI provides document-based legal information and analysis, not a legal opinion or advice. Contractual terms, obligations, and review observations reflect statements found in the uploaded text and are not judicial determinations of enforceability, validity, or liability. Absence of a provision from the uploaded file does not establish that the executed agreement lacks that provision. Consult a qualified legal professional for legal advice, drafting, and contract execution.',
+    },
   },
   {
     id: 'doc_002',
@@ -442,6 +541,92 @@ export const MOCK_DOCUMENTS = [
         description: 'Chargesheet filed without requisite Section 197 CrPC sanction; strengthens statutory default bail claim under Fakhruz Zaman doctrine.',
       },
     ],
+  },
+  {
+    id: 'doc_003',
+    name: 'Legal_Notice_Recovery_Of_Dues_NI_Act_138.pdf',
+    type: 'pdf',
+    size: '1.2 MB',
+    pages: 4,
+    uploadDate: '14 Nov 2024, 04:20 PM',
+    status: 'Analyzed',
+    category: 'LEGAL_NOTICE',
+    summary: 'Statutory demand notice under Section 138 of Negotiable Instruments Act, 1881 and Section 73 of Indian Contract Act, 1872 calling upon recipient to pay dishonoured cheque amount of ₹12,50,000/- with 18% p.a. interest within 15 days.',
+    parties: {
+      sender: 'M/s Apex Infotech Solutions Pvt Ltd (Claimant)',
+      recipient: 'BlueOrbit Logistics LLP & Designated Partners',
+      advocate: 'Adv. R. K. Sharma (D/1482/2016)',
+    },
+    keyDates: [
+      { event: 'Cheque Issuance', date: '15 September 2024' },
+      { event: 'Bank Return Memo (Insufficient Funds)', date: '20 October 2024' },
+      { event: 'Notice Issuance Date', date: '04 November 2024' },
+      { event: 'Response Deadline (15 Days)', date: '19 November 2024' },
+    ],
+    statutoryProvisions: [
+      'Negotiable Instruments Act, 1881: Section 138 (Dishonour of cheque for insufficiency of funds)',
+      'Negotiable Instruments Act, 1881: Section 141 (Offences by companies and partner liability)',
+      'Indian Contract Act, 1872: Section 73 (Compensation for loss or damage caused by breach)',
+      'Bharatiya Nyaya Sanhita, 2023: Section 318(4) (Cheating and dishonestly inducing delivery of property)',
+    ],
+    demands: [
+      {
+        description: 'Immediate payment of dishonoured cheque sum of ₹12,50,000/- with 18% p.a. interest',
+        amount: '₹12,50,000',
+        deadline: '15 days from notice delivery',
+        consequence: 'Criminal complaint under Section 138 NI Act and summary suit under Order 37 CPC',
+      },
+    ],
+    riskObservations: [
+      {
+        severity: 'High',
+        title: 'Statutory Notice Limitation Window (15 Days)',
+        description: 'Strict 15-day compliance window from date of receipt of notice under proviso (c) to Section 138 NI Act before cause of action arises.',
+      },
+      {
+        severity: 'Medium',
+        title: 'Joint and Several Liability of Partners',
+        description: 'Notice invokes vicarious liability against all designated partners under Section 141 NI Act without detailing individual operational roles.',
+      },
+    ],
+    legalNoticeAnalysis: {
+      noticeIdentification: {
+        title: 'STATUTORY DEMAND NOTICE UNDER SECTION 138 NEGOTIABLE INSTRUMENTS ACT',
+        noticeDate: '2024-11-04',
+        sender: 'Apex Infotech Solutions Pvt Ltd',
+        recipient: 'BlueOrbit Logistics LLP',
+        advocateName: 'Adv. R. K. Sharma',
+        advocateEnrollment: 'D/1482/2016',
+        referenceNumber: 'LN/APEX/2024/1104',
+        modeOfService: 'SPEED_POST',
+        noticeType: 'DEMAND_NOTICE',
+      },
+      financialClaims: [
+        {
+          category: 'CHEQUE_DISHONOUR',
+          amount: 1250000,
+          formattedAmount: '₹12,50,000',
+          interestRatePercent: 18,
+          calculationExplanation: 'Cheque No. 440219 returned unpaid with memo "Funds Insufficient" plus 18% p.a. interest',
+        },
+      ],
+      deadlines: [
+        {
+          originalWording: 'within 15 (fifteen) days from the receipt of this legal notice',
+          durationDays: 15,
+          startTriggerEvent: 'RECEIPT_OF_NOTICE',
+          actionRequired: 'Remit full payment of ₹12,50,000/- via RTGS/NEFT',
+        },
+      ],
+      threatenedConsequences: [
+        {
+          description: 'Filing of criminal complaint under Section 138 NI Act before Metropolitan Magistrate Court',
+          deadlineDays: 15,
+          forumOrRemedy: 'Metropolitan Magistrate Court, Patiala House, New Delhi',
+        },
+      ],
+      disclaimer: 'NyayaAI provides document-based legal information and analysis, not a legal opinion. Statements in a legal notice are claims made by the sender and are not independently established facts. Deadlines and legal consequences should be verified against the applicable law, service records, and the complete case context. Consult a qualified legal professional before taking action.',
+    },
   },
 ];
 

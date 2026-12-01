@@ -1,0 +1,59 @@
+{
+  "status": "completed",
+  "executionMode": "live",
+  "collectionName": "legal_judgment_chunks",
+  "embeddingModel": "nvidia/nemotron-3.5-embed-1b",
+  "embeddingVersion": "3.0-nvidia",
+  "vectorDimensions": 2048,
+  "totalChunksProcessed": 27,
+  "pointsInserted": 0,
+  "pointsSkippedUnchanged": 27,
+  "duplicatesDetected": 0,
+  "failedChunks": [],
+  "collectionPointCount": 27,
+  "idempotencyVerified": true,
+  "judgments": [
+    {
+      "file": "1954_INSC_25_MP_Sharma.json",
+      "caseName": "M.P. Sharma v. Satish Chandra, District Magistrate, Delhi",
+      "citation": "1954 INSC 25",
+      "chunksTotal": 4,
+      "pointsEmbedded": 0
+    },
+    {
+      "file": "1978_INSC_12_Maneka_Gandhi.json",
+      "caseName": "Maneka Gandhi v. Union of India",
+      "citation": "1978 INSC 12",
+      "chunksTotal": 4,
+      "pointsEmbedded": 0
+    },
+    {
+      "file": "1997_INSC_105_DK_Basu.json",
+      "caseName": "D.K. Basu v. State of West Bengal",
+      "citation": "1997 INSC 105",
+      "chunksTotal": 5,
+      "pointsEmbedded": 0
+    },
+    {
+      "file": "2017_INSC_644_Puttaswamy.json",
+      "caseName": "Justice K.S. Puttaswamy (Retd.) v. Union of India",
+      "citation": "2017 INSC 644",
+      "chunksTotal": 5,
+      "pointsEmbedded": 0
+    },
+    {
+      "file": "2018_INSC_793_Navtej_Johar.json",
+      "caseName": "Navtej Singh Johar & Ors. v. Union of India",
+      "citation": "2018 INSC 793",
+      "chunksTotal": 4,
+      "pointsEmbedded": 0
+    },
+    {
+      "file": "2022_INSC_707_Satender_Antil.json",
+      "caseName": "Satender Kumar Antil v. Central Bureau of Investigation",
+      "citation": "2022 INSC 707",
+      "chunksTotal": 5,
+      "pointsEmbedded": 0
+    }
+  ]
+}

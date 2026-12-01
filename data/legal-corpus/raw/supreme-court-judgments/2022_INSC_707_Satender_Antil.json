@@ -1,0 +1,75 @@
+{
+  "sourceTitle": "Supreme Court Judgment - Satender Kumar Antil v. Central Bureau of Investigation",
+  "sourceType": "Supreme Court Judgment",
+  "issuingAuthority": "Supreme Court of India",
+  "publicationDate": "2022-07-11",
+  "caseName": "Satender Kumar Antil v. Central Bureau of Investigation",
+  "court": "Supreme Court of India",
+  "neutralCitation": "2022 INSC 707",
+  "officialCitation": "(2022) 10 SCC 51",
+  "caseNumber": "Special Leave Petition (Crl.) No. 5191 of 2021",
+  "judgmentDate": "2022-07-11",
+  "benchMembers": [
+    "Sanjay Kishan Kaul, J.",
+    "M.M. Sundresh, J."
+  ],
+  "facts": "The Supreme Court considered recurring issues regarding routine and uncalled-for arrests by investigating agencies, overcrowded prisons filled with undertrial prisoners, and mechanical remand orders by subordinate judicial magistrates without verifying compliance with statutory arrest procedures under Section 41 and 41A CrPC.",
+  "issues": [
+    "Whether investigating agencies are mandatorily bound to comply with Sections 41 and 41A CrPC before effecting arrests for offenses punishable up to 7 years",
+    "Whether mechanical remand by magistrates without compliance with statutory arrest safeguards violates Article 21 and warrants grant of bail",
+    "Classification and guidelines for grant of bail across offense categories (A, B, C, D)"
+  ],
+  "arguments": {
+    "petitioners": "Indiscriminate arrests contrary to statutory mandate overburden jails and deprive citizens of personal liberty without justification. Investigating agencies must issue notices of appearance under Section 41A unless custodial interrogation is indispensable.",
+    "respondents": "Investigating officers possess wide statutory discretion under the Code of Criminal Procedure to effect arrest based on reasonable suspicion of a cognizable offense."
+  },
+  "courtReasoning": "Arrest is a draconian power that should be exercised sparingly. Liberty is a constitutional value protected under Article 21. Compliance with Section 41 and 41A of the Code is not a mere bureaucratic formality but a statutory condition precedent. Failure to follow these provisions gives the accused an indefeasible right to bail.",
+  "decisionOutcome": "Comprehensive bail guidelines issued across four offense categories; mandatory compliance with Section 41/41A CrPC directed for all police agencies and magistrates",
+  "ratioDecidendi": "Investigating agencies and their officers are duty-bound to comply with the mandate of Section 41 and 41A of the Code (now Section 35 and 35(3) BNSS 2023). Any non-compliance entitles the accused to the grant of bail, and subordinate magistrates must refuse authorization of mechanical detention without recorded reasons.",
+  "obiterDicta": "The Government of India may consider introducing a separate comprehensive Bail Act on the lines of the United Kingdom Bail Act 1976 to streamline bail jurisprudence.",
+  "statutoryProvisionsCited": [
+    "CrPC 1973: Section 41",
+    "CrPC 1973: Section 41A",
+    "CrPC 1973: Section 437",
+    "CrPC 1973: Section 439",
+    "BNSS 2023: Section 35",
+    "BNSS 2023: Section 35(3)",
+    "Constitution of India: Article 21"
+  ],
+  "precedentsCited": [
+    {
+      "caseName": "Arnesh Kumar v. State of Bihar",
+      "citation": "(2014) 8 SCC 273",
+      "treatment": "followed",
+      "relevanceNote": "Followed for mandatory check-lists under Section 41(1)(b)(ii) CrPC prior to arrest."
+    },
+    {
+      "caseName": "Joginder Kumar v. State of U.P.",
+      "citation": "(1994) 4 SCC 260",
+      "treatment": "followed",
+      "relevanceNote": "Followed for the distinction between the existence of the power to arrest and the justification for its exercise."
+    },
+    {
+      "caseName": "Siddharam Satlingappa Mhetre v. State of Maharashtra",
+      "citation": "(2011) 1 SCC 694",
+      "treatment": "followed",
+      "relevanceNote": "Followed regarding personal liberty and pre-arrest anticipatory bail protections."
+    }
+  ],
+  "authoritativeParagraphs": [
+    {
+      "paraNumber": 26,
+      "text": "The arrest of an accused person cannot be made routine or automatic merely because a cognizable offense is alleged. Investigating officers must record specific satisfaction in writing justifying why arrest is imperative, failing which notice under Section 41A must be issued."
+    },
+    {
+      "paraNumber": 73,
+      "text": "The courts will have to satisfy themselves on the compliance of Section 41 and 41A of the Code. Any non-compliance would entitle the accused for grant of bail."
+    },
+    {
+      "paraNumber": 89,
+      "text": "Category A offenses (punishable up to 7 years imprisonment): No arrest should be effected on filing of charge sheet/complaint cognizance taken where accused has cooperated during investigation; ordinary summons or bailable warrant to be issued."
+    }
+  ],
+  "precedentClassification": "binding",
+  "verificationStatus": "VERIFIED"
+}

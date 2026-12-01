@@ -42,6 +42,12 @@ const conversationSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    status: {
+      type: String,
+      enum: ['active', 'archived'],
+      default: 'active',
+      index: true,
+    },
     lastMessageAt: {
       type: Date,
       default: Date.now,

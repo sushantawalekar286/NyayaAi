@@ -33,6 +33,9 @@ const sourceUsedSchema = new mongoose.Schema(
     pageNumber: { type: Number, default: null },
     relevanceScore: { type: Number, default: 0 },
     isVerified: { type: Boolean, default: true },
+    retrievalType: { type: String, default: 'unknown' },
+    isSemanticVector: { type: Boolean, default: false },
+    semanticSearchStatus: { type: String, default: 'not_verified' },
   },
   { _id: false }
 );
@@ -45,6 +48,12 @@ const messageSchema = new mongoose.Schema(
       required: [true, 'Conversation reference is required'],
       index: true,
     },
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
     sender: {
       type: String,
       required: [true, 'Sender is required'],
@@ -53,9 +62,22 @@ const messageSchema = new mongoose.Schema(
         message: '{VALUE} is not an authorized message sender',
       },
     },
+    generationStatus: {
+      type: String,
+      enum: ['completed', 'streaming', 'stopped', 'failed'],
+      default: 'completed',
+      index: true,
+    },
     content: {
       type: String,
-      required: [true, 'Message content cannot be empty'],
+      default: '',
+      validate: {
+        validator: function (v) {
+          if (this.generationStatus === 'streaming') return true;
+          return typeof v === 'string' && v.trim().length > 0;
+        },
+        message: 'Message content cannot be empty',
+      },
     },
     keyPoints: {
       type: [String],

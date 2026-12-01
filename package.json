@@ -8,7 +8,7 @@
     "apps/server"
   ],
   "scripts": {
-    "dev": "concurrently -n \"WEB,SERVER\" -c \"cyan,green\" \"npm run dev:web\" \"npm run dev:server\"",
+    "dev": "npm run dev:all",
     "dev:all": "concurrently -n \"WEB,SERVER,AI\" -c \"cyan,green,magenta\" \"npm run dev:web\" \"npm run dev:server\" \"npm run dev:ai\"",
     "dev:web": "npm --prefix apps/web run dev",
     "dev:server": "npm --prefix apps/server run dev",

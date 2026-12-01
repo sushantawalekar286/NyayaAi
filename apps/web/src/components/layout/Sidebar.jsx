@@ -20,6 +20,10 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../../features/auth/useAuth';
+import {
+  canAccessFeature,
+  isPreviewFeature,
+} from '../../features/auth/featureAccess';
 
 export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) {
   const { user, logout } = useAuth();
@@ -32,27 +36,27 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
   };
 
   const mainNavigation = [
-    { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-    { name: 'Ask Legal AI', href: '/chat', icon: MessageSquare, badge: 'AI' },
-    { name: 'Case Research', href: '/research', icon: BookOpen },
-    { name: 'Document Analysis', href: '/documents', icon: FileText },
-    { name: 'Case Workspace', href: '/cases', icon: Briefcase },
-    { name: 'Voice Assistant', href: '/voice', icon: Mic, badge: 'Voice' },
-    { name: 'Citizen Help', href: '/citizen-help', icon: ShieldAlert },
-    { name: 'Virtual Courtroom', href: '/courtroom', icon: Gavel },
-    { name: 'Legal Drafting', href: '/drafting', icon: FileEdit },
-    { name: 'Law Academy', href: '/academy', icon: GraduationCap },
-  ];
+    { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, feature: 'dashboard' },
+    { name: 'Ask Legal AI', href: '/chat', icon: MessageSquare, badge: 'AI', feature: 'askLegalAI' },
+    { name: 'Case Research', href: '/research', icon: BookOpen, feature: 'caseResearch' },
+    { name: 'Document Analysis', href: '/documents', icon: FileText, feature: 'documentAnalysis' },
+    { name: 'Case Workspace', href: '/cases', icon: Briefcase, feature: 'caseWorkspace' },
+    { name: 'Voice Assistant', href: '/voice', icon: Mic, badge: 'Voice', feature: 'voiceToVoice' },
+    { name: 'Citizen Help', href: '/citizen-help', icon: ShieldAlert, feature: 'citizenHelp' },
+    { name: 'Virtual Courtroom', href: '/courtroom', icon: Gavel, feature: 'virtualCourtroom' },
+    { name: 'Legal Drafting', href: '/drafting', icon: FileEdit, feature: 'legalDrafting' },
+    { name: 'Law Academy', href: '/academy', icon: GraduationCap, feature: 'lawAcademy' },
+  ].filter((item) => canAccessFeature(user?.role, item.feature));
 
   const adminNavigation = [
-    { name: 'My Profile', href: '/profile', icon: UserCheck },
-    ...(user?.role === 'Admin'
-      ? [{ name: 'Admin & Users', href: '/admin', icon: Activity, badge: 'Admin' }]
+    { name: 'My Profile', href: '/profile', icon: UserCheck, feature: 'profile' },
+    ...(canAccessFeature(user?.role, 'adminDashboard')
+      ? [{ name: 'Admin & Users', href: '/admin', icon: Activity, badge: 'Admin', feature: 'adminDashboard' }]
       : []),
-  ];
+  ].filter((item) => canAccessFeature(user?.role, item.feature));
 
   const displayName = user?.fullName || 'Legal Scholar';
-  const displayRole = user?.role || 'Citizen';
+  const displayRole = user?.role || 'Unknown';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#14243A] text-slate-300 border-r border-[#1E3452] select-none">
@@ -119,9 +123,9 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
               >
                 <item.icon className="w-4 h-4 shrink-0" />
                 {!collapsed && <span className="flex-1 truncate">{item.name}</span>}
-                {!collapsed && item.badge && (
+                {!collapsed && (item.badge || isPreviewFeature(item.feature)) && (
                   <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded-md bg-[#C49A52]/20 text-[#E0C38C] border border-[#C49A52]/30">
-                    {item.badge}
+                    {item.badge || 'Preview'}
                   </span>
                 )}
               </NavLink>

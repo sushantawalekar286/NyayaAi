@@ -1,0 +1,77 @@
+{
+  "sourceTitle": "Supreme Court Judgment - Justice K.S. Puttaswamy (Retd.) v. Union of India",
+  "sourceType": "Supreme Court Judgment",
+  "issuingAuthority": "Supreme Court of India",
+  "publicationDate": "2017-08-24",
+  "caseName": "Justice K.S. Puttaswamy (Retd.) v. Union of India",
+  "court": "Supreme Court of India",
+  "neutralCitation": "2017 INSC 644",
+  "officialCitation": "(2017) 10 SCC 1",
+  "caseNumber": "Writ Petition (Civil) No. 494 of 2012",
+  "judgmentDate": "2017-08-24",
+  "benchMembers": [
+    "J.S. Khehar, CJI",
+    "J. Chelameswar",
+    "S.A. Bobde",
+    "R.K. Agrawal",
+    "R.F. Nariman",
+    "A.M. Sapre",
+    "D.Y. Chandrachud",
+    "S.K. Kaul",
+    "S.A. Nazeer"
+  ],
+  "facts": "A nine-judge Constitution Bench was constituted upon reference by a three-judge bench hearing constitutional challenges to the Aadhaar biometric identity framework. The reference arose from the Attorney General's argument that earlier eight-judge bench in M.P. Sharma (1954) and six-judge bench in Kharak Singh (1962) had ruled that the Indian Constitution does not grant an autonomous fundamental right to privacy.",
+  "issues": [
+    "Whether the Constitution of India recognizes and guarantees an autonomous fundamental right to privacy",
+    "Whether the decisions in M.P. Sharma (1954) and Kharak Singh (1962) correctly laid down the law regarding privacy under Part III"
+  ],
+  "arguments": {
+    "petitioners": "Privacy is an inalienable natural right essential to human dignity and personal autonomy. It flows from Articles 14, 19, and 21 of the Constitution. M.P. Sharma and Kharak Singh rested on the pre-Maneka Gandhi doctrine of water-tight fundamental rights compartments.",
+    "respondents": "The framers consciously deleted privacy from the draft constitution. The right cannot be read into Part III by judicial interpretation. At most, privacy is a common law or statutory right subject to legislative regulation."
+  },
+  "courtReasoning": "Privacy is the constitutional core of human dignity. Part III guarantees liberties that are interconnected and indivisible. Following Maneka Gandhi, any restriction on personal liberty under Article 21 must be just, fair, and reasonable. The decisions in M.P. Sharma and Kharak Singh to the extent they held privacy is not a fundamental right do not reflect the correct constitutional position.",
+  "decisionOutcome": "Reference answered unanimously in the affirmative: Right to Privacy is a protected fundamental right under Article 21 and Part III",
+  "ratioDecidendi": "The right to privacy is protected as an intrinsic part of the right to life and personal liberty under Article 21 and as a part of the freedoms guaranteed by Part III of the Constitution. An encroachment on privacy must satisfy a threefold requirement: (i) legality (a valid law), (ii) legitimate state aim, and (iii) proportionality.",
+  "obiterDicta": "Informational privacy and data autonomy require the Union government to put in place a robust legislative regime for data protection.",
+  "statutoryProvisionsCited": [
+    "Constitution of India: Article 21",
+    "Constitution of India: Article 14",
+    "Constitution of India: Article 19"
+  ],
+  "precedentsCited": [
+    {
+      "caseName": "M.P. Sharma v. Satish Chandra",
+      "citation": "AIR 1954 SC 300",
+      "treatment": "overruled",
+      "relevanceNote": "Overruled to the extent it held privacy is not guaranteed by the Indian Constitution."
+    },
+    {
+      "caseName": "Kharak Singh v. State of U.P.",
+      "citation": "AIR 1963 SC 1295",
+      "treatment": "overruled",
+      "relevanceNote": "Overruled regarding the non-existence of a fundamental right to privacy under Article 21."
+    },
+    {
+      "caseName": "Maneka Gandhi v. Union of India",
+      "citation": "(1978) 1 SCC 248",
+      "treatment": "followed",
+      "relevanceNote": "Followed for the interconnectedness of Part III rights and requirement of just, fair, and reasonable procedure."
+    }
+  ],
+  "authoritativeParagraphs": [
+    {
+      "paraNumber": 18,
+      "text": "Privacy postulates the reservation of a private space for the individual, described as the right to be let alone. The concept is founded on the autonomy of the individual. The ability of an individual to make choices lies at the core of the human personality."
+    },
+    {
+      "paraNumber": 42,
+      "text": "The right to privacy is not surrendered when an individual enters a public space. Privacy attaches to the person, not the place where the person is situated. Digital tracking in public spaces engages Article 21."
+    },
+    {
+      "paraNumber": 119,
+      "text": "Like other rights in Part III, the right to privacy is not an absolute right. A law encroaching upon privacy must satisfy the threefold test: (i) legality, (ii) legitimate state aim, and (iii) proportionality ensuring that the means adopted are proportional to the object sought."
+    }
+  ],
+  "precedentClassification": "binding",
+  "verificationStatus": "VERIFIED"
+}

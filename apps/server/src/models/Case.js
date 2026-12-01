@@ -18,6 +18,15 @@ const CASE_STATUSES = [
   'Draft',
 ];
 
+const CASE_INTELLIGENCE_STATUSES = [
+  'not_generated',
+  'pending',
+  'processing',
+  'completed',
+  'partial',
+  'failed',
+];
+
 const caseSchema = new mongoose.Schema(
   {
     ownerId: {
@@ -94,6 +103,24 @@ const caseSchema = new mongoose.Schema(
       required: true,
       default: false,
     },
+    intelligenceStatus: {
+      type: String,
+      enum: {
+        values: CASE_INTELLIGENCE_STATUSES,
+        message: '{VALUE} is not a valid case intelligence status',
+      },
+      default: 'not_generated',
+      index: true,
+    },
+    lastAnalyzedAt: {
+      type: Date,
+      default: null,
+    },
+    activeIntelligenceReportId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'CaseIntelligenceReport',
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -106,6 +133,6 @@ caseSchema.index({ ownerId: 1, isArchived: 1 });
 caseSchema.index({ status: 1 });
 caseSchema.index({ nextHearingDate: 1 });
 
-export { CASE_TYPES, CASE_STATUSES };
+export { CASE_TYPES, CASE_STATUSES, CASE_INTELLIGENCE_STATUSES };
 export const Case = mongoose.model('Case', caseSchema);
 export default Case;

@@ -201,7 +201,7 @@ From the root directory:
 ```powershell
 npm run dev
 ```
-*(Starts React Frontend on port 5173 and Express Backend on port 5000 concurrently).*
+*(Starts React Frontend on port 5173, Express Backend on port 5000, and FastAPI AI Service on port 8000 concurrently).*
 
 ---
 

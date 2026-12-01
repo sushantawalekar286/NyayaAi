@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+campus/
 .pnp
 .pnp.js
 
@@ -46,3 +47,4 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+c

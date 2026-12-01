@@ -87,15 +87,22 @@ class TestLegalPipeline(unittest.TestCase):
         self.assertIn("Test Provision Heading", c0["chunk_text"])
 
     def test_qdrant_boundary_guard(self):
-        status = check_qdrant_status()
-        self.assertEqual(status["vectorDimensions"], 768)
+        from app.services.qdrant_service import QdrantService
+
+        # Deterministic offline Qdrant simulation independent of whether real Docker Qdrant is running
+        offline_qdrant = QdrantService(url="http://127.0.0.1:59999", mock_mode=False)
+        status = offline_qdrant.check_health()
+        self.assertEqual(status["vectorDimensions"], 2048)
         self.assertEqual(status["distanceMetric"], "Cosine")
-        self.assertEqual(status["embeddingModel"], "gemini-embedding-2")
-        self.assertEqual(status["status"], "boundary_locked_awaiting_prerequisites")
-        # Ensure fake vectors cannot be generated
-        with self.assertRaises(RuntimeError) as ctx:
-            ensure_qdrant_collections()
-        self.assertIn("Vector ingestion blocked", str(ctx.exception))
+        self.assertEqual(status["embeddingModel"], "nvidia/nemotron-3.5-embed-1b")
+        self.assertFalse(status["qdrantReachable"])
+        self.assertEqual(status["status"], "service_unavailable")
+        # Ensure offline Qdrant fails safely on collection initialization without fabricating state
+        with self.assertRaises(Exception):
+            offline_qdrant.initialize_collections()
+        with self.assertRaises(ValueError) as ctx:
+            offline_qdrant.initialize_collections(force=True)
+        self.assertIn("Destructive collection recreation is disabled", str(ctx.exception))
 
     def test_cross_mapping_verification_status(self):
         from app.services.statute_parser import CROSS_MAPPINGS
