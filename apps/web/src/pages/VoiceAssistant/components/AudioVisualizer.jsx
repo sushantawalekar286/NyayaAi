@@ -46,12 +46,15 @@ export default function AudioVisualizer({
       let primaryColor = '#315E91'; // Navy/Blue
       let accentColor = '#C49A52'; // Nyaya Gold
 
-      if (state === 'user_speaking') {
+      if (state === 'user_speaking' || state === 'recording') {
         primaryColor = '#10B981'; // Emerald
         accentColor = '#34D399';
-      } else if (state === 'ai_speaking') {
+      } else if (state === 'ai_speaking' || state === 'speaking') {
         primaryColor = '#C49A52'; // Gold
         accentColor = '#F59E0B';
+      } else if (state === 'transcribing') {
+        primaryColor = '#9333EA'; // Purple
+        accentColor = '#C084FC';
       } else if (state === 'interrupted') {
         primaryColor = '#EF4444'; // Red
         accentColor = '#F87171';

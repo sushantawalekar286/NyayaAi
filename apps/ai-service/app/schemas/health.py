@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class RootResponse(BaseModel):
@@ -11,3 +11,4 @@ class HealthResponse(BaseModel):
     message: str = "AI service is healthy"
     service: str = "python-ai-service"
     status: str = "healthy"
+    dependencies: dict = Field(default_factory=dict)

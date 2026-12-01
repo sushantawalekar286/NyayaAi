@@ -26,7 +26,10 @@ export default function RoleProtectedRoute({ allowedRoles = [], children }) {
   }
 
   const userRole = user?.role;
-  const isAuthorized = allowedRoles.length === 0 || allowedRoles.includes(userRole);
+  const isAuthorized =
+    Array.isArray(allowedRoles) &&
+    allowedRoles.length > 0 &&
+    allowedRoles.includes(userRole);
 
   if (!isAuthorized) {
     return (
@@ -37,26 +40,30 @@ export default function RoleProtectedRoute({ allowedRoles = [], children }) {
               <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-6 h-6" />
               </div>
-              <CardTitle subtitle="Role Authorization Required">
+              <CardTitle subtitle="Feature Access Required">
                 Access Restricted
               </CardTitle>
             </div>
           </CardHeader>
           <CardBody className="space-y-4">
             <p className="text-xs text-slate-600 leading-relaxed">
-              Your active account role is <strong className="font-bold text-[#14243A]">{userRole}</strong>.
-              This administrative module requires one of the following roles:
+              Your active account role is <strong className="font-bold text-[#14243A]">{userRole || 'unknown'}</strong>.
+              {allowedRoles.length > 0
+                ? ' This feature is available to the following roles:'
+                : ' No access policy is configured for this feature.'}
             </p>
-            <div className="flex flex-wrap gap-2">
-              {allowedRoles.map((role) => (
-                <span
-                  key={role}
-                  className="px-2.5 py-1 text-xs font-semibold rounded-md bg-slate-100 text-slate-700 border border-slate-200"
-                >
-                  {role}
-                </span>
-              ))}
-            </div>
+            {allowedRoles.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {allowedRoles.map((role) => (
+                  <span
+                    key={role}
+                    className="px-2.5 py-1 text-xs font-semibold rounded-md bg-slate-100 text-slate-700 border border-slate-200"
+                  >
+                    {role}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="pt-2">
               <Link to="/dashboard">
                 <Button variant="primary" size="sm" icon={ArrowLeft}>

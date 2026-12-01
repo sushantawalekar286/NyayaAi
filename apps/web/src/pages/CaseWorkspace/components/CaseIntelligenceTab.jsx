@@ -294,7 +294,11 @@ export default function CaseIntelligenceTab({ caseId, isLive, onUpdateCase }) {
             <div className="flex items-center gap-1.5">
               <span className="text-slate-400 font-medium">Engine Mode:</span>
               <span className="font-mono text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
-                {report.generationMode === 'gemini' ? 'Google Gemini 1.5 Flash' : 'Deterministic Rule Engine'}
+                {report.generationMode === 'nvidia_nemotron'
+                  ? 'NVIDIA Nemotron 3.5'
+                  : report.generationMode === 'gemini'
+                    ? 'Legacy Gemini'
+                    : 'Deterministic Rule Engine'}
               </span>
             </div>
           )}

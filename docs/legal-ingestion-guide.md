@@ -7,7 +7,7 @@
 
 ## 1. Pipeline Overview
 
-The legal ingestion pipeline converts official legal PDFs into normalized, chunked, and validated statutory provisions ready for vector indexing.
+The legal ingestion pipeline converts registered legal PDFs into normalized, chunked statutory provisions for downstream persistence and proposed vector indexing. Semantic readiness is not implied by successful extraction or chunking.
 
 ```
 data/legal-corpus/raw/ (*.pdf)
@@ -48,22 +48,13 @@ data/legal-corpus/raw/ (*.pdf)
 
 ## 2. Ingestion Execution Commands
 
-### 2.1 Dry-Run Ingestion (Safe Validation Mode)
-Runs complete PDF extraction, cleaning, section parsing, and chunk generation in memory without modifying production metadata or writing to MongoDB:
-
-```bash
-# Set Python path to ai-service and run dry-run
-python -c "
-import os, sys
-sys.path.insert(0, 'apps/ai-service')
-from app.services.ingestion_manager import run_ingestion_pipeline
-report = run_ingestion_pipeline(dry_run=True)
-print('Dry-run complete. Duration:', report['durationSeconds'], 's')
-"
-```
+### 2.1 Dry-Run Ingestion (Not Currently Side-Effect Free)
+Do not run `run_ingestion_pipeline(dry_run=True)` as a read-only check. The current implementation creates output directories and calls `create_corpus_chunks`, which writes or overwrites `data/legal-corpus/processed/chunks/{source_id}_chunks.json` even in dry-run mode. It avoids writing the extracted/cleaned JSON files and ingestion report, but it does not keep chunk generation in memory. This audit did not execute the pipeline.
 
 ### 2.2 Live Pipeline Ingestion (Batch Mode)
 Processes all registered legal sources in `data/legal-corpus/metadata/legal-sources.json`, saving extracted texts and chunk files:
+
+> A live run writes extracted/cleaned/chunk outputs and updates ingestion metadata. Review and back up those generated artifacts before running; no live ingestion was performed during the current audit.
 
 ```bash
 python -c "
@@ -129,22 +120,10 @@ Available for authenticated users (Lawyer, Law Student, Citizen):
 
 ## 5. Qdrant & Embedding Vectorization Boundary
 
-### Current Status
-- Vectorization into Qdrant is **strictly paused** at the configuration boundary.
-- **Why**: Qdrant is currently not running on `localhost:6333` and no approved `GEMINI_API_KEY` is present.
-- **Rule Adherence**: No fake or random vectors are generated; no guessed collections are created.
-
-### Prerequisites to Enable Phase 6 Vector Ingestion:
-1. Start Qdrant vector database:
-   ```bash
-   docker run -p 6333:6333 -v qdrant_storage:/qdrant/storage qdrant/qdrant
-   ```
-2. Configure environment variables in `apps/ai-service/.env`:
-   ```env
-   QDRANT_URL=http://localhost:6333
-   GEMINI_API_KEY=<your-google-gemini-api-key>
-   ```
-3. Vector specifications locked in architecture:
-   - Collection 1: `legal_statute_chunks` (768 dimensions, Cosine distance)
-   - Collection 2: `legal_judgment_chunks` (768 dimensions, Cosine distance)
-   - Dense Embedding Model: Google Gemini `gemini-embedding-2` (768d MRL, replacing retired `text-embedding-004`)
+### Current Status (Verified 2026-11-24)
+- Docker Desktop runs Qdrant 1.20.2 in `nyayaai-qdrant`; named volume `nyayaai-qdrant-data` is mounted at `/qdrant/storage`.
+- The local API and health endpoints respond. After approval, the container was recreated with HTTP and gRPC bound only to `127.0.0.1`; Qdrant API-key authentication is still not configured.
+- `/collections` is empty. `legal_statute_chunks`, `legal_judgment_chunks`, and `case_document_chunks` do not exist; no legal vectors or live legal ingestion were performed in this audit.
+- Runtime targets are `gemini-embedding-2`, 768 dimensions, and Cosine distance. These are configuration expectations, not evidence that any historical vectors are compatible.
+- Semantic retrieval is not ready: collections are missing and embedding-model provenance is unverified. Local lexical retrieval remains available and must not be described as semantic retrieval.
+- Do not start a second Qdrant container or initialize collections. See [Qdrant and RAG Verification](./ai-stabilization/QDRANT_AND_RAG_VERIFICATION.md) for the read-only findings and the pending loopback-only proposal.

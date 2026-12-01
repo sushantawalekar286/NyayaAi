@@ -306,14 +306,14 @@ describe('Phase 8 Step 5: Document Classification & Metadata Extraction Engine',
       fullName: 'Vikram Mehta Intel',
       email: 'vikram.mehta.intel@nyaya-ai.in',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
     });
 
     citizenB = await User.create({
       fullName: 'Ananya Deshmukh Intel',
       email: 'ananya.deshmukh.intel@nyaya-ai.in',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
     });
 
     const loginResA = await fetch(`${BASE_URL}/auth/login`, {

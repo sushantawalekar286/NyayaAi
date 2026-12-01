@@ -1,7 +1,5 @@
 import api from './api';
 
-const AI_WS_URL = import.meta.env.VITE_AI_WS_URL || 'ws://localhost:8000';
-
 export const voiceService = {
   /**
    * Initialize a new voice session
@@ -51,13 +49,32 @@ export const voiceService = {
     return response.data?.data || response.data;
   },
 
+  async submitVoiceTurn(sessionId, transcript, { signal } = {}) {
+    const response = await api.post(
+      `/voice/sessions/${sessionId}/turns`,
+      { transcript },
+      { signal }
+    );
+    return response.data?.data || response.data;
+  },
+
   /**
-   * Establish real-time WebSocket connection to Python AI Voice Session Manager
+   * Transcribe an audio Blob using the local Whisper STT engine via Node gateway.
+   * Sends multipart/form-data with an `audio` field.
+   * Returns { transcript, language, empty, provider }.
    */
-  createWebSocketConnection(sessionId) {
-    const cleanBase = AI_WS_URL.replace(/\/+$/, '');
-    const wsUrl = `${cleanBase}/ws/internal/voice/${sessionId}`;
-    return new WebSocket(wsUrl);
+  async transcribeAudio(sessionId, audioBlob, { signal } = {}) {
+    const form = new FormData();
+    form.append('audio', audioBlob);
+    const response = await api.post(
+      `/voice/sessions/${sessionId}/transcribe`,
+      form,
+      {
+        signal,
+        timeout: 70000,
+      }
+    );
+    return response.data?.data || response.data;
   },
 };
 

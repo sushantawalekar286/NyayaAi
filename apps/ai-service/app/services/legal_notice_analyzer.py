@@ -54,10 +54,10 @@ class LegalNoticeAnalyzer:
         api_key: Optional[str] = None,
         mock_mode: bool = False,
     ):
-        self.model_name = model_name or settings.GEMINI_GENERATION_MODEL
-        self.api_key = api_key or settings.GEMINI_API_KEY
+        self.model_name = model_name or settings.NVIDIA_CHAT_MODEL
+        self.api_key = api_key if api_key is not None else settings.NVIDIA_API_KEY
         self.mock_mode = mock_mode
-        self._genai_client = None
+        self._nvidia_service = None
         self.validator = default_notice_validator
         self.demand_extractor = default_notice_demand_extractor
         self.timeline_extractor = default_notice_timeline_extractor
@@ -67,20 +67,18 @@ class LegalNoticeAnalyzer:
 
     @property
     def is_live_ready(self) -> bool:
-        return bool(self.api_key and len(self.api_key) > 10 and not self.mock_mode)
+        from app.services.nvidia import NvidiaClient
+        return not self.mock_mode and NvidiaClient(api_key=self.api_key).is_configured
 
     def _get_client(self):
-        if self._genai_client is not None:
-            return self._genai_client
-        if not self.api_key or len(self.api_key) < 10:
+        if self._nvidia_service is not None:
+            return self._nvidia_service
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
+        client = NvidiaClient(api_key=self.api_key)
+        if not client.is_configured:
             return None
-        try:
-            from google import genai
-            self._genai_client = genai.Client(api_key=self.api_key)
-            return self._genai_client
-        except Exception as e:
-            logger.warning(f"Could not initialize Google GenAI Client: {e}")
-            return None
+        self._nvidia_service = NvidiaGenerationService(client)
+        return self._nvidia_service
 
     def analyze_legal_notice(self, request: LegalNoticeAnalysisRequest) -> LegalNoticeAnalysisResponse:
         doc_id = request.document_id
@@ -175,24 +173,15 @@ class LegalNoticeAnalyzer:
                     is_reply=is_reply,
                     orig_doc=orig_doc,
                 )
-                generation_mode = "GEMINI"
+                generation_mode = "NVIDIA_NEMOTRON"
                 is_live = True
-                gemini_ok = True
+                gemini_ok = False
             except Exception as e:
-                err_str = str(e).lower()
-                if "403" in err_str or "policy" in err_str or "forbidden" in err_str:
-                    fallback_reason = "GEMINI_ACCESS_RESTRICTED"
-                elif "401" in err_str or "unauthorized" in err_str or "invalid" in err_str or "key" in err_str:
-                    fallback_reason = "GEMINI_AUTH_FAILED"
-                elif "503" in err_str or "unavailable" in err_str:
-                    fallback_reason = "GEMINI_SERVICE_UNAVAILABLE"
-                elif "timeout" in err_str or "timed out" in err_str:
-                    fallback_reason = "GEMINI_TIMEOUT"
-                else:
-                    fallback_reason = "GEMINI_CLIENT_NOT_CONFIGURED"
-                logger.warning("Gemini Legal Notice live invocation failed: %s. Falling back to deterministic synthesis.", fallback_reason)
+                from app.services.nvidia import classify_nvidia_exception
+                fallback_reason = classify_nvidia_exception(e)
+                logger.warning("NVIDIA Nemotron Legal Notice live invocation failed: %s. Falling back to deterministic synthesis.", fallback_reason)
         else:
-            fallback_reason = "SANDBOXED_TEST_MODE" if use_mock else "GEMINI_CLIENT_NOT_CONFIGURED"
+            fallback_reason = "SANDBOXED_TEST_MODE" if use_mock else "NVIDIA_NOT_CONFIGURED"
 
         # Deterministic synthesis if Gemini failed or mock mode
         if not analysis_dict:
@@ -283,10 +272,8 @@ class LegalNoticeAnalyzer:
         is_reply: bool,
         orig_doc: Optional[Dict[str, Any]],
     ) -> Tuple[Dict[str, Any], str]:
-        """Calls Gemini API with structured prompt and parses JSON response."""
-        from google.genai import types
-
-        model_name = self.model_name or "gemini-3.8-flash"
+        """Calls NVIDIA Nemotron API with structured prompt and parses JSON response."""
+        model_name = self.model_name or settings.NVIDIA_CHAT_MODEL
 
         orig_text = None
         if orig_doc:
@@ -305,20 +292,13 @@ class LegalNoticeAnalyzer:
             original_notice_text=orig_text,
         )
 
-        response = client.models.generate_content(
+        res = client.generate_json(
+            prompt=user_prompt,
+            system_prompt=LEGAL_NOTICE_SYSTEM_PROMPT,
             model=model_name,
-            contents=[user_prompt],
-            config=types.GenerateContentConfig(
-                system_instruction=LEGAL_NOTICE_SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                temperature=0.1,
-            ),
+            temperature=0.1,
         )
-
-        raw_text = response.text or "{}"
-        clean_json_str = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.MULTILINE)
-        parsed = json.loads(clean_json_str)
-        return parsed, model_name
+        return res["data"], res.get("model") or model_name
 
     def _synthesize_grounded_legal_notice_analysis(
         self,

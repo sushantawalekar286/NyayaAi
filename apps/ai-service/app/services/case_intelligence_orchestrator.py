@@ -159,12 +159,16 @@ class CaseIntelligenceOrchestrator:
         contradictions: list,
     ) -> Tuple[CaseIntelligenceSummaryOverview, GenerationMode, Optional[str]]:
         """
-        Attempts Gemini LLM generation with prompt injection isolation and strict JSON output.
-        Falls back to rule-based deterministic brief if Gemini is unavailable or fails.
+        Attempts NVIDIA Nemotron LLM generation with prompt injection isolation and strict JSON output.
+        Falls back to rule-based deterministic brief if provider is unavailable or fails.
         """
-        api_key = settings.GEMINI_API_KEY
-        if not api_key or len(api_key.strip()) < 5:
-            logger.info("GEMINI_API_KEY is not set; using deterministic brief synthesis.")
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
+
+        gen_service = NvidiaGenerationService(
+            NvidiaClient(api_key=settings.NVIDIA_API_KEY)
+        )
+        if not gen_service.is_live_ready:
+            logger.info("NVIDIA_API_KEY is not set; using deterministic brief synthesis.")
             overview = self._synthesize_deterministic_summary_overview(
                 request, timeline_events, parties, issues, contradictions
             )
@@ -173,32 +177,18 @@ class CaseIntelligenceOrchestrator:
         prompt = self._build_gemini_prompt(request, timeline_events, parties, issues, contradictions)
 
         try:
-            from google import genai
-            client = genai.Client(api_key=api_key)
-            model_name = settings.GEMINI_GENERATION_MODEL
-
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
+            res = gen_service.generate_json(prompt=prompt, temperature=0.1)
+            data = res["data"]
+            overview = CaseIntelligenceSummaryOverview(
+                background=data.get("background") or f"Case background for {request.title}.",
+                caseTheory=data.get("caseTheory") or "Legal theory based on submitted pleadings and documents.",
+                keyStrengths=data.get("keyStrengths") or [],
+                keyVulnerabilities=data.get("keyVulnerabilities") or [],
+                recommendedNextSteps=data.get("recommendedNextSteps") or [],
             )
-            raw_text = (response.text or "").strip()
-
-            # Parse JSON from response
-            cleaned_json = self._extract_json(raw_text)
-            if cleaned_json:
-                data = json.loads(cleaned_json)
-                overview = CaseIntelligenceSummaryOverview(
-                    background=data.get("background") or f"Case background for {request.title}.",
-                    caseTheory=data.get("caseTheory") or "Legal theory based on submitted pleadings and documents.",
-                    keyStrengths=data.get("keyStrengths") or [],
-                    keyVulnerabilities=data.get("keyVulnerabilities") or [],
-                    recommendedNextSteps=data.get("recommendedNextSteps") or [],
-                )
-                return overview, GenerationMode.GEMINI, model_name
-            else:
-                logger.warning("Gemini returned non-JSON response for case intelligence brief; falling back.")
+            return overview, GenerationMode.NVIDIA_NEMOTRON, res.get("model") or settings.NVIDIA_CHAT_MODEL
         except Exception as ex:
-            logger.warning(f"Gemini generation failed: {ex}; falling back to deterministic synthesis.")
+            logger.warning(f"NVIDIA Nemotron generation failed: {ex}; falling back to deterministic synthesis.")
 
         # Fallback
         overview = self._synthesize_deterministic_summary_overview(

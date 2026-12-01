@@ -25,6 +25,11 @@ STOP_WORDS = {
 }
 
 
+# Calibrated cosine similarity threshold for NVIDIA nemotron-3.5-embed-1b (2048d)
+# on legal_judgment_chunks. Documented rollback value: 0.50 (QdrantService.search default).
+DEFAULT_JUDGMENT_SCORE_THRESHOLD = 0.28
+
+
 class JudgmentRetrievalService:
     """
     Retrieval engine for Indian court judgments and precedents.
@@ -167,13 +172,37 @@ class JudgmentRetrievalService:
         court: Optional[str] = None,
         classification: Optional[str] = None,
         limit: int = 10,
+        score_threshold: float = DEFAULT_JUDGMENT_SCORE_THRESHOLD,
     ) -> Dict[str, Any]:
         """
         Searches judgments using real semantic embeddings when available,
         or truthful lexical fallback if credentials or vector index is unavailable.
         """
-        # Case A: Live Gemini API key configured and ready
-        if self.embedding_service.is_live_ready and not self.embedding_service.mock_mode:
+        is_mock_mode = (
+            self.embedding_service.mock_mode
+            or self.qdrant_service.mock_mode
+            or os.getenv("NYAYA_MOCK_QDRANT") == "1"
+        )
+        fallback_reason = "Test/Mock Mode" if is_mock_mode else None
+
+        if not is_mock_mode and not self.embedding_service.is_live_ready:
+            fallback_reason = "Live embedding provider unavailable"
+
+        if not is_mock_mode and self.embedding_service.is_live_ready:
+            health = self.qdrant_service.check_health()
+            collection = health.get("collections", {}).get("legal_judgment_chunks", {})
+            if not health.get("qdrantReachable"):
+                fallback_reason = "Qdrant service unavailable"
+            elif collection.get("exists") is not True:
+                fallback_reason = "Qdrant judgment collection missing"
+            elif collection.get("compatible") is not True:
+                fallback_reason = collection.get("status", "Qdrant judgment collection incompatible")
+            elif not collection.get("points_count"):
+                fallback_reason = "Qdrant judgment collection uninitialized"
+            elif health.get("modelProvenanceVerified") is not True:
+                fallback_reason = "Embedding model provenance unverified"
+
+        if fallback_reason is None:
             try:
                 query_vector = self.embedding_service.generate_embedding(
                     query, task_type="RETRIEVAL_QUERY"
@@ -188,29 +217,51 @@ class JudgmentRetrievalService:
                 qdrant_results = self.qdrant_service.search(
                     collection_name="legal_judgment_chunks",
                     query_vector=query_vector,
-                    limit=limit,
-                    filter_conditions=filter_conditions if filter_conditions else None,
+                    limit=max(limit * 2, 10),
+                    filter_dict=filter_conditions if filter_conditions else None,
+                    score_threshold=score_threshold,
                 )
 
-                formatted = [
-                    {
-                        "chunkId": r.get("chunk_id"),
-                        "caseName": r.get("case_name"),
-                        "court": r.get("court"),
-                        "neutralCitation": r.get("neutral_citation"),
-                        "officialCitation": r.get("official_citation") or r.get("officialCitation"),
-                        "judgmentDate": r.get("judgment_date") or r.get("judgmentDate"),
-                        "benchMembers": r.get("bench_members") or r.get("benchMembers", []),
-                        "paraNumber": r.get("para_number") if r.get("para_number") is not None else r.get("paraNumber"),
-                        "chunkText": r.get("chunk_text"),
-                        "statutoryProvisions": r.get("statutory_provisions", []),
-                        "precedentClassification": r.get("precedent_classification", "binding"),
-                        "score": round(r.get("score", 0.0), 4),
-                        "retrievalMethod": "dense_semantic_gemini_embedding_2",
-                        "verificationStatus": "VERIFIED",
-                    }
-                    for r in qdrant_results
-                ]
+                q_norm = re.sub(r"[^a-z0-9\s]", "", query.lower())
+                formatted = []
+                for result in qdrant_results:
+                    payload = result.get("payload") or {}
+                    case_name = payload.get("case_name") or payload.get("caseName") or ""
+                    neutral_cit = payload.get("neutral_citation") or payload.get("neutralCitation") or ""
+                    official_cit = payload.get("official_citation") or payload.get("officialCitation") or ""
+                    base_score = float(result.get("score", 0.0))
+
+                    # Deterministic re-rank boost when query explicitly names the case or citation
+                    stem = re.sub(r"[^a-z0-9\s]", "", case_name.split(" v.")[0].split(" vs.")[0].lower()).strip()
+                    stem_tokens = [t for t in stem.split() if len(t) > 2]
+                    explicit_case_match = (
+                        (stem_tokens and all(tok in q_norm for tok in stem_tokens))
+                        or (neutral_cit and neutral_cit.lower() in query.lower())
+                        or (official_cit and official_cit.lower() in query.lower())
+                    )
+                    adjusted_score = min(1.0, base_score + 0.15) if explicit_case_match else base_score
+
+                    formatted.append({
+                        "chunkId": payload.get("chunk_id", result.get("id")),
+                        "sourceId": payload.get("source_id") or payload.get("sourceId") or "",
+                        "caseName": case_name,
+                        "court": payload.get("court"),
+                        "neutralCitation": neutral_cit,
+                        "officialCitation": official_cit,
+                        "judgmentDate": payload.get("judgment_date") or payload.get("judgmentDate"),
+                        "benchMembers": payload.get("bench_members") or payload.get("benchMembers", []),
+                        "paraNumber": payload.get("para_number") if payload.get("para_number") is not None else payload.get("paraNumber"),
+                        "chunkText": payload.get("chunk_text") or payload.get("chunkText"),
+                        "statutoryProvisions": payload.get("statutory_provisions") or payload.get("statutoryProvisionsCited", []),
+                        "precedentClassification": payload.get("precedent_classification") or payload.get("precedentClassification", "binding"),
+                        "score": round(adjusted_score, 4),
+                        "rawDenseScore": round(base_score, 4),
+                        "retrievalMethod": "dense_semantic_nvidia_nemotron_embed_1b",
+                        "verificationStatus": payload.get("verification_status", "PENDING_VERIFICATION"),
+                    })
+
+                formatted.sort(key=lambda item: item["score"], reverse=True)
+                formatted = formatted[:limit]
 
                 return {
                     "success": True,
@@ -220,7 +271,11 @@ class JudgmentRetrievalService:
                     "count": len(formatted),
                 }
             except Exception as e:
-                logger.warning(f"Dense semantic retrieval failed, falling back to lexical: {e}")
+                fallback_reason = f"Semantic search failed ({type(e).__name__})"
+                logger.warning(
+                    "Dense semantic retrieval failed; falling back to lexical",
+                    extra={"error_type": type(e).__name__},
+                )
 
         # Case B: Lexical fallback (when live embeddings are unavailable or mock mode active)
         lexical_results = self._lexical_search_local(
@@ -230,16 +285,10 @@ class JudgmentRetrievalService:
             limit=limit,
         )
 
-        status_msg = (
-            "LEXICAL_FALLBACK (Live Gemini API key unconfigured; real embeddings unavailable)"
-            if not self.embedding_service.is_live_ready
-            else "LEXICAL_FALLBACK (Test/Mock Mode)"
-        )
-
         return {
             "success": True,
             "retrievalMode": "LEXICAL_FALLBACK",
-            "statusMessage": status_msg,
+            "statusMessage": f"LEXICAL_FALLBACK ({fallback_reason or 'Semantic retrieval unavailable'})",
             "results": lexical_results,
             "count": len(lexical_results),
         }

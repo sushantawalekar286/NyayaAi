@@ -36,11 +36,14 @@ export const getAiServiceHealth = async (req, res) => {
   const aiResult = await checkAiServiceHealth();
 
   if (aiResult.available) {
-    return res.status(200).json({
-      success: true,
+    const aiStatus = aiResult.data?.status;
+    const isDegraded = aiStatus && aiStatus !== 'healthy';
+
+    return res.status(isDegraded ? 503 : 200).json({
+      success: !isDegraded,
       service: 'node-server',
       aiService: {
-        status: 'healthy',
+        status: isDegraded ? aiStatus : 'healthy',
         message: aiResult.data.message || 'AI service is healthy',
         serviceUrl: aiResult.serviceUrl,
         details: aiResult.data,

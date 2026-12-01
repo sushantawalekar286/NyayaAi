@@ -10,7 +10,7 @@ import VoiceSession from '../src/models/VoiceSession.js';
 
 const TEST_PORT = 5065;
 const BASE_URL = `http://localhost:${TEST_PORT}/api/v1`;
-const TEST_DB_URI = 'mongodb://localhost:27017/nyaya_ai_voice_test';
+const TEST_DB_URI = `mongodb://127.0.0.1:27017/nyaya_ai_voice_test_${process.pid}_${Date.now()}`;
 
 let server;
 let advocateToken = null;
@@ -92,6 +92,7 @@ describe('NyayaAI Phase 11: Real-Time Voice-to-Voice Sessions Test Suite', () =>
     await Case.deleteMany({});
     await CaseMember.deleteMany({});
     await VoiceSession.deleteMany({});
+    await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   });
 
@@ -149,10 +150,52 @@ describe('NyayaAI Phase 11: Real-Time Voice-to-Voice Sessions Test Suite', () =>
       const data = await res.json();
       assert.equal(data.success, true);
       assert.ok(data.data.sessionId);
+      assert.ok(data.data.sessionToken);
       assert.equal(data.data.status, 'active');
       assert.equal(data.data.language, 'English');
 
+      const [tokenPayload, tokenSignature] = data.data.sessionToken.split('.');
+      const [tokenSessionId, tokenUserId, expiresAt, tokenCaseId] = tokenPayload.split(':');
+      assert.equal(tokenSessionId, data.data.sessionId);
+      assert.equal(tokenUserId, advocateUser._id.toString());
+      assert.ok(Number(expiresAt) > Math.floor(Date.now() / 1000));
+      assert.equal(tokenCaseId, advocateCase._id.toString());
+      assert.match(tokenSignature, /^[a-f0-9]{64}$/);
+
       testSessionId = data.data.sessionId;
+    });
+
+    it('should reject unauthenticated voice-turn submission with 401', async () => {
+      const res = await fetch(`${BASE_URL}/voice/sessions/${testSessionId}/turns`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: 'Explain the legal issue.' }),
+      });
+      assert.equal(res.status, 401);
+    });
+
+    it('should reject empty transcript before invoking the AI service', async () => {
+      const res = await fetch(`${BASE_URL}/voice/sessions/${testSessionId}/turns`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${advocateToken}`,
+        },
+        body: JSON.stringify({ transcript: '   ' }),
+      });
+      assert.equal(res.status, 400);
+    });
+
+    it('should forbid another user from submitting a turn to this session', async () => {
+      const res = await fetch(`${BASE_URL}/voice/sessions/${testSessionId}/turns`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${strangerToken}`,
+        },
+        body: JSON.stringify({ transcript: 'Explain the legal issue.' }),
+      });
+      assert.equal(res.status, 403);
     });
   });
 

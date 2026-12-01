@@ -204,14 +204,14 @@ describe('Phase 8 Step 6: AI-Powered Legal Document Summarization & Understandin
       fullName: 'Aarav Sharma Summary',
       email: 'aarav.summary@nyaya-ai.in',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
     });
 
     citizenB = await User.create({
       fullName: 'Meera Sen Summary',
       email: 'meera.summary@nyaya-ai.in',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
     });
 
     const loginResA = await fetch(`${BASE_URL}/auth/login`, {

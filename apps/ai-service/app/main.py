@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.routes import health, ingestion, chat, judgments, document_processing, document_intelligence, document_summary, fir_analysis, legal_notice_analysis, contract_analysis, document_rag, document_comparison, case_intelligence, voice
+from app.api.routes import health, ingestion, chat, judgments, situation_research, document_processing, document_intelligence, document_summary, fir_analysis, legal_notice_analysis, contract_analysis, document_rag, document_comparison, case_intelligence, voice
 from app.core.config import settings
 from app.schemas.health import RootResponse
 
@@ -56,6 +56,7 @@ app.include_router(chat.router, prefix="/api/v1")
 app.include_router(chat.router)
 app.include_router(judgments.router, prefix="/api/v1")
 app.include_router(judgments.router)
+app.include_router(situation_research.router, prefix="/api/v1")
 app.include_router(document_processing.router, prefix="/api/v1")
 app.include_router(document_processing.router)
 app.include_router(document_intelligence.router, prefix="/api/v1")

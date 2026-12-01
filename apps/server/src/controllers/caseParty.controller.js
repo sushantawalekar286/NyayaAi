@@ -3,6 +3,11 @@ import CaseParty, { CASE_PARTY_ROLES, CASE_PARTY_ENTITY_TYPES } from '../models/
 import Document from '../models/Document.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
+const isValidObjectIdString = (value) =>
+  typeof value === 'string' &&
+  /^[a-f\d]{24}$/i.test(value) &&
+  mongoose.Types.ObjectId.isValid(value);
+
 /**
  * GET /api/v1/cases/:caseId/parties
  * List all parties associated with a case with optional filtering.
@@ -70,6 +75,28 @@ export const createParty = async (req, res) => {
     notes,
   } = req.body;
 
+  if (associatedClaims !== undefined && !Array.isArray(associatedClaims)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'associatedClaims must be an array' },
+    });
+  }
+
+  const claimsInput = Array.isArray(associatedClaims) ? associatedClaims : [];
+  if (
+    claimsInput.some(
+      (claim) =>
+        !claim ||
+        typeof claim !== 'object' ||
+        (claim.documentId && !isValidObjectIdString(claim.documentId))
+    )
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_ID', message: 'Invalid claim document identifier format' },
+    });
+  }
+
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({
       success: false,
@@ -89,9 +116,9 @@ export const createParty = async (req, res) => {
 
   try {
     // Tenancy guard: verify any referenced documents in claims belong to this case
-    const claimDocIds = (associatedClaims || [])
+    const claimDocIds = claimsInput
       .map((c) => c.documentId)
-      .filter((id) => id && mongoose.Types.ObjectId.isValid(id));
+      .filter((id) => id && isValidObjectIdString(id));
     if (claimDocIds.length > 0) {
       const matchingDocs = await Document.find({ _id: { $in: claimDocIds }, caseId: caseDoc._id });
       if (matchingDocs.length !== claimDocIds.length) {
@@ -105,16 +132,14 @@ export const createParty = async (req, res) => {
       }
     }
 
-    const claims = Array.isArray(associatedClaims)
-      ? associatedClaims.map((c) => ({
+    const claims = claimsInput.map((c) => ({
           summary: String(c.summary || '').trim(),
-          documentId: c.documentId && mongoose.Types.ObjectId.isValid(c.documentId)
+          documentId: c.documentId && isValidObjectIdString(c.documentId)
             ? new mongoose.Types.ObjectId(c.documentId)
             : null,
           pageNumber: c.pageNumber || null,
           isProvenFact: false, // Strict legal rule
-        }))
-      : [];
+        }));
 
     const party = await CaseParty.create({
       caseId: caseDoc._id,
@@ -230,6 +255,17 @@ export const updateParty = async (req, res) => {
       notes,
     } = req.body;
 
+    if (
+      associatedClaims !== undefined &&
+      associatedClaims !== null &&
+      !Array.isArray(associatedClaims)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'associatedClaims must be an array' },
+      });
+    }
+
     if (name && name.trim()) party.name = name.trim();
     if (role && CASE_PARTY_ROLES.includes(role)) party.role = role;
     if (entityType && CASE_PARTY_ENTITY_TYPES.includes(entityType)) party.entityType = entityType;
@@ -239,9 +275,23 @@ export const updateParty = async (req, res) => {
     if (notes !== undefined) party.notes = notes ? notes.trim() : null;
 
     if (associatedClaims && Array.isArray(associatedClaims)) {
+      if (
+        associatedClaims.some(
+          (claim) =>
+            !claim ||
+            typeof claim !== 'object' ||
+            (claim.documentId && !isValidObjectIdString(claim.documentId))
+        )
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ID', message: 'Invalid claim document identifier format' },
+        });
+      }
+
       const claimDocIds = associatedClaims
         .map((c) => c.documentId)
-        .filter((id) => id && mongoose.Types.ObjectId.isValid(id));
+        .filter((id) => id && isValidObjectIdString(id));
       if (claimDocIds.length > 0) {
         const matchingDocs = await Document.find({ _id: { $in: claimDocIds }, caseId: caseDoc._id });
         if (matchingDocs.length !== claimDocIds.length) {
@@ -256,7 +306,7 @@ export const updateParty = async (req, res) => {
       }
       party.associatedClaims = associatedClaims.map((c) => ({
         summary: String(c.summary || '').trim(),
-        documentId: c.documentId && mongoose.Types.ObjectId.isValid(c.documentId)
+        documentId: c.documentId && isValidObjectIdString(c.documentId)
           ? new mongoose.Types.ObjectId(c.documentId)
           : null,
         pageNumber: c.pageNumber || null,

@@ -67,11 +67,18 @@ export default function LegalResearchAssistantTab({
     }
   };
 
+  const updateQuery = (value) => {
+    setQuery(value);
+    setResult(null);
+    setError(null);
+  };
+
   const handleSynthesize = async (e) => {
     if (e) e.preventDefault();
     if (!query.trim()) return;
 
     setLoading(true);
+    setResult(null);
     setError(null);
     try {
       const payload = {
@@ -83,9 +90,10 @@ export default function LegalResearchAssistantTab({
       const data = await synthesizeResearchAssistant(payload);
       setResult(data);
     } catch (err) {
-      console.error('Legal research assistant synthesis failed:', err);
+      setResult(null);
       setError(
-        err?.response?.data?.message ||
+        err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
           'Failed to synthesize research authorities. Please verify AI microservice connection.'
       );
     } finally {
@@ -130,7 +138,8 @@ export default function LegalResearchAssistantTab({
           <div>
             <textarea
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => updateQuery(e.target.value)}
+              disabled={loading}
               placeholder="State the legal proposition, dispute, or question of law to be researched (e.g. Failure to issue Section 41A CrPC notice and its consequence on default bail)..."
               rows={3}
               className="w-full text-xs rounded-xl border border-slate-300 p-3.5 text-slate-800 focus:outline-none focus:border-[#315E91] resize-none"
@@ -146,7 +155,8 @@ export default function LegalResearchAssistantTab({
               <button
                 key={idx}
                 type="button"
-                onClick={() => setQuery(item.text)}
+                onClick={() => updateQuery(item.text)}
+                disabled={loading}
                 className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
               >
                 {item.title}
@@ -163,7 +173,12 @@ export default function LegalResearchAssistantTab({
               </label>
               <select
                 value={selectedCaseId}
-                onChange={(e) => setSelectedCaseId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedCaseId(e.target.value);
+                  setResult(null);
+                  setError(null);
+                }}
+                disabled={loading}
                 className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2 text-slate-800 focus:outline-none focus:border-[#315E91]"
               >
                 <option value="">-- No specific case (General Research) --</option>
@@ -184,7 +199,12 @@ export default function LegalResearchAssistantTab({
                 </label>
                 <select
                   value={selectedIssueId}
-                  onChange={(e) => setSelectedIssueId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedIssueId(e.target.value);
+                    setResult(null);
+                    setError(null);
+                  }}
+                  disabled={loading}
                   className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2 text-slate-800 focus:outline-none focus:border-[#315E91]"
                 >
                   <option value="">-- General Case Authority --</option>
@@ -248,8 +268,8 @@ export default function LegalResearchAssistantTab({
               </div>
 
               <div className="flex items-center gap-2">
-                <Badge variant={result.isAiGenerated ? 'primary' : 'secondary'} size="sm">
-                  {result.isAiGenerated ? 'Gemini 2.5 Flash Synthesis' : 'Deterministic RAG Fallback'}
+                <Badge variant={result.isLiveGenerated ? 'primary' : 'secondary'} size="sm">
+                  {result.isLiveGenerated ? 'NVIDIA Nemotron Synthesis' : 'Deterministic RAG Fallback'}
                 </Badge>
                 <span className="text-[11px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
                   {result.totalAuthoritiesFound || result.precedents?.length || 0} Authorities Located

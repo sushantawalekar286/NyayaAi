@@ -200,7 +200,7 @@ export const generateCaseIntelligenceHandler = async (req, res) => {
       ownerId: caseDoc.ownerId,
       version: nextVersion,
       status: aiResult.status || 'completed',
-      generationMode: aiResult.generationMode || 'gemini',
+      generationMode: aiResult.generationMode || 'nvidia_nemotron',
       model: aiResult.model,
       storageKey,
       sourceDocumentIds: documents.map((d) => d._id),
@@ -463,7 +463,10 @@ export const getActiveIntelligenceReportHandler = async (req, res) => {
   try {
     let report = null;
     if (caseDoc.activeIntelligenceReportId) {
-      report = await CaseIntelligenceReport.findById(caseDoc.activeIntelligenceReportId);
+      report = await CaseIntelligenceReport.findOne({
+        _id: caseDoc.activeIntelligenceReportId,
+        caseId: caseDoc._id,
+      });
     }
 
     if (!report) {
@@ -598,8 +601,17 @@ export const getReportVersionHandler = async (req, res) => {
 
   try {
     let report = null;
-    if (mongoose.Types.ObjectId.isValid(identifier)) {
-      report = await CaseIntelligenceReport.findById(identifier);
+    if (req.params.reportId) {
+      if (!/^[a-f\d]{24}$/i.test(identifier) || !mongoose.Types.ObjectId.isValid(identifier)) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ID', message: 'Invalid report identifier format' },
+        });
+      }
+      report = await CaseIntelligenceReport.findOne({
+        _id: identifier,
+        caseId: caseDoc._id,
+      });
     } else if (/^\d+$/.test(identifier)) {
       report = await CaseIntelligenceReport.findOne({
         caseId: caseDoc._id,

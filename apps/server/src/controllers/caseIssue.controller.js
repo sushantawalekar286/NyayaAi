@@ -8,6 +8,11 @@ import Document from '../models/Document.js';
 import CaseParty from '../models/CaseParty.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
+const isValidObjectIdString = (value) =>
+  typeof value === 'string' &&
+  /^[a-f\d]{24}$/i.test(value) &&
+  mongoose.Types.ObjectId.isValid(value);
+
 /**
  * GET /api/v1/cases/:caseId/issues
  * List all framed legal issues for a case with filtering.
@@ -110,9 +115,31 @@ export const createIssue = async (req, res) => {
     });
   }
 
+  const partyIdsInput = relatedPartyIds == null ? [] : relatedPartyIds;
+  const documentIdsInput = relatedDocumentIds == null ? [] : relatedDocumentIds;
+  if (!Array.isArray(partyIdsInput) || !Array.isArray(documentIdsInput)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Related party and document IDs must be arrays' },
+    });
+  }
+  if (
+    partyIdsInput.some((id) => !isValidObjectIdString(id)) ||
+    documentIdsInput.some((id) => !isValidObjectIdString(id)) ||
+    (Array.isArray(supportingFacts) &&
+      supportingFacts.some(
+        (fact) => fact?.documentId && !isValidObjectIdString(fact.documentId)
+      ))
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_ID', message: 'Invalid case issue reference identifier format' },
+    });
+  }
+
   try {
-    const validPartyIds = (relatedPartyIds || []).filter((id) => mongoose.Types.ObjectId.isValid(id));
-    const validDocIds = (relatedDocumentIds || []).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const validPartyIds = partyIdsInput;
+    const validDocIds = documentIdsInput;
 
     // Tenancy guard: verify referenced parties and documents belong to this case
     if (validPartyIds.length > 0) {
@@ -145,7 +172,7 @@ export const createIssue = async (req, res) => {
       ? supportingFacts.map((f) => ({
           fact: String(f.fact || '').trim(),
           sourceType: f.sourceType || 'pleading',
-          documentId: f.documentId && mongoose.Types.ObjectId.isValid(f.documentId)
+          documentId: f.documentId && isValidObjectIdString(f.documentId)
             ? new mongoose.Types.ObjectId(f.documentId)
             : null,
           pageNumber: f.pageNumber || null,
@@ -280,8 +307,18 @@ export const updateIssue = async (req, res) => {
       uncertaintyNotes,
     } = req.body;
 
-    if (relatedPartyIds && Array.isArray(relatedPartyIds)) {
-      const validPartyIds = relatedPartyIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (relatedPartyIds !== undefined && relatedPartyIds !== null) {
+      if (
+        !Array.isArray(relatedPartyIds) ||
+        relatedPartyIds.some((id) => !isValidObjectIdString(id))
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ID', message: 'Invalid related party identifier format' },
+        });
+      }
+
+      const validPartyIds = relatedPartyIds;
       if (validPartyIds.length > 0) {
         const matchingParties = await CaseParty.find({ _id: { $in: validPartyIds }, caseId: caseDoc._id });
         if (matchingParties.length !== validPartyIds.length) {
@@ -297,8 +334,18 @@ export const updateIssue = async (req, res) => {
       issue.relatedPartyIds = validPartyIds;
     }
 
-    if (relatedDocumentIds && Array.isArray(relatedDocumentIds)) {
-      const validDocIds = relatedDocumentIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (relatedDocumentIds !== undefined && relatedDocumentIds !== null) {
+      if (
+        !Array.isArray(relatedDocumentIds) ||
+        relatedDocumentIds.some((id) => !isValidObjectIdString(id))
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ID', message: 'Invalid related document identifier format' },
+        });
+      }
+
+      const validDocIds = relatedDocumentIds;
       if (validDocIds.length > 0) {
         const matchingDocs = await Document.find({ _id: { $in: validDocIds }, caseId: caseDoc._id });
         if (matchingDocs.length !== validDocIds.length) {

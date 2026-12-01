@@ -1,8 +1,6 @@
 import mongoose from 'mongoose';
 import Case from '../models/Case.js';
 import CaseMember from '../models/CaseMember.js';
-import Judgment from '../models/Judgment.js';
-import LegalProvision from '../models/LegalProvision.js';
 import { synthesizeLegalResearch } from '../services/ai.service.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
@@ -36,7 +34,11 @@ export const synthesizeResearch = async (req, res, next) => {
 
     // Tenancy & Authorization Verification when caseId is supplied
     if (caseId) {
-      if (!mongoose.Types.ObjectId.isValid(caseId)) {
+      if (
+        typeof caseId !== 'string' ||
+        !/^[a-f\d]{24}$/i.test(caseId) ||
+        !mongoose.Types.ObjectId.isValid(caseId)
+      ) {
         return res.status(400).json({
           success: false,
           error: {
@@ -70,8 +72,7 @@ export const synthesizeResearch = async (req, res, next) => {
         const hasPermission =
           membership &&
           Array.isArray(membership.permissions) &&
-          (membership.permissions.includes('view_research') ||
-            membership.permissions.includes('view_documents'));
+          membership.permissions.includes('view_research');
 
         if (!hasPermission) {
           await recordAuditLog({
@@ -114,107 +115,22 @@ export const synthesizeResearch = async (req, res, next) => {
         limit: Math.min(20, Math.max(1, parseInt(limit, 10) || 5)),
       });
     } catch (aiError) {
-      console.warn('[Research Assistant AI Service Offline]', aiError.message);
-
-      // Deterministic MongoDB Fallback
-      const terms = cleanQuery
-        .split(/\s+/)
-        .map((w) => w.replace(/[^a-zA-Z0-9]/g, ''))
-        .filter((w) => w.length >= 3 && !['what', 'about', 'under', 'with', 'from', 'explain'].includes(w.toLowerCase()));
-
-      const orConditions = [
-        { caseName: { $regex: cleanQuery, $options: 'i' } },
-        { ratioDecidendi: { $regex: cleanQuery, $options: 'i' } },
-      ];
-
-      for (const t of terms) {
-        orConditions.push({ caseName: { $regex: t, $options: 'i' } });
-        orConditions.push({ ratioDecidendi: { $regex: t, $options: 'i' } });
-        orConditions.push({ statutoryProvisionsCited: { $regex: t, $options: 'i' } });
-      }
-
-      const judgmentFilter = { $or: orConditions };
-      if (courtFilter) judgmentFilter.court = courtFilter;
-
-      const fallbackJudgments = await Judgment.find(judgmentFilter)
-        .sort({ judgmentDate: -1 })
-        .limit(4)
-        .lean();
-
-      // Statutory fallback
-      const provConditions = terms.map((t) => ({
-        $or: [
-          { sectionHeading: { $regex: t, $options: 'i' } },
-          { sectionText: { $regex: t, $options: 'i' } },
-        ],
-      }));
-      const fallbackProvisions = await LegalProvision.find(
-        provConditions.length > 0 ? { $or: provConditions } : {}
-      )
-        .limit(3)
-        .lean();
-
-      const authorities = fallbackJudgments.map((j) => ({
-        caseName: j.caseName,
-        court: j.court,
-        citation: j.neutralCitation || j.officialCitation,
-        classification: j.precedentClassification,
-        ratioDecidendi: j.ratioDecidendi,
-        bindingAuthorityRationale:
-          j.court === 'Supreme Court of India'
-            ? 'Under Article 141 of the Constitution of India, declaration of law by the Supreme Court binds all courts.'
-            : 'Binding on subordinate courts within territorial jurisdiction; persuasive elsewhere.',
-        supportingParagraphs: (j.authoritativeParagraphs || []).slice(0, 2),
-        statutoryProvisions: j.statutoryProvisionsCited,
-        relevanceScore: 0.82,
-      }));
-
-      const statutes = fallbackProvisions.map((p) => ({
-        actCode: p.actCode || 'INDIAN STATUTE',
-        actName: p.actName || 'Central Enactment',
-        section: String(p.sectionNumber),
-        heading: p.sectionHeading,
-        crossMapping: p.crossMappedProvision || null,
-      }));
-
-      result = {
-        success: true,
-        query: cleanQuery,
-        caseId: caseId || null,
-        synthesis:
-          `# Legal Research Memorandum: ${cleanQuery}\n\n` +
-          `## Executive Summary\n` +
-          `Research grounded in verified statutory codes and authoritative judicial rulings.\n\n` +
-          (authorities.length > 0
-            ? `## Authoritative Case Precedents\n` +
-              authorities
-                .map(
-                  (a) =>
-                    `### ${a.caseName} [${a.citation}]\n- **Court**: ${a.court}\n- **Ratio**: ${a.ratioDecidendi}\n`
-                )
-                .join('\n')
-            : 'No direct precedent matches in local database.\n') +
-          `\n*NyayaAI provides legal intelligence and research assistance, not formal legal counsel.*`,
-        authorities,
-        statutes,
-        keyTakeaways: [
-          authorities.length > 0
-            ? `Controlling authority: ${authorities[0].caseName}`
-            : 'Review relevant statutory enactments',
-          'Article 141 Supreme Court binding precedent applies to declared law',
-        ],
-        verification: {
-          sourcesUsed: statutes,
-          relevantSections: statutes.map((s) => ({ act: s.actCode, section: `Section ${s.section}` })),
-          verifiedPrecedents: authorities.map((a) => ({ caseName: a.caseName, status: 'VERIFIED_IN_CONTEXT' })),
-          unsupportedClaims: [],
-          isFullyGrounded: authorities.length > 0 || statutes.length > 0,
+      console.warn('[Research Assistant AI Service Unavailable]', {
+        errorType: aiError.name,
+        errorCode: aiError.code || 'AI_RESEARCH_ERROR',
+        upstreamStatus: aiError.upstreamStatus || aiError.statusCode || null,
+      });
+      const statusCode =
+        Number.isInteger(aiError.statusCode) && aiError.statusCode >= 500
+          ? aiError.statusCode
+          : 503;
+      return res.status(statusCode).json({
+        success: false,
+        error: {
+          code: statusCode === 503 ? 'AI_SERVICE_UNAVAILABLE' : 'AI_RESEARCH_FAILED',
+          message: aiError.message || 'Legal research failed; no research analysis was generated.',
         },
-        confidenceScore: 0.85,
-        retrievalMode: 'PRIMARY_DB_DETERMINISTIC_FALLBACK',
-        isLiveGenerated: false,
-        corpusLimitationDisclosed: false,
-      };
+      });
     }
 
     // Record immutable audit log

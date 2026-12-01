@@ -343,15 +343,15 @@ class TestDocumentSummary(unittest.TestCase):
         self.assertEqual(res_partial_segments.summary.status, "partial")
         self.assertEqual(res_partial_segments.summary.coverage.coverage_percentage, 50.0)
 
-    def test_gemini_generation_mode_success(self):
-        # Test successful Gemini AI generation
-        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="valid-test-key-12345")
+    def test_nvidia_generation_mode_success(self):
+        # Test successful NVIDIA Nemotron AI generation
+        summarizer = DocumentSummarizer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-valid-test-key-12345")
         mock_client = MockGeminiClient()
-        summarizer._genai_client = mock_client
+        summarizer._nvidia_service = mock_client
 
         req = DocumentSummaryRequest(
-            documentId="doc-gemini-test",
-            fileName="gemini_doc.pdf",
+            documentId="doc-nvidia-test",
+            fileName="nvidia_doc.pdf",
             format="PDF",
             paragraphs=[
                 {"pageNumber": 1, "paragraphIndex": 0, "text": "FIRST INFORMATION REPORT"},
@@ -364,19 +364,18 @@ class TestDocumentSummary(unittest.TestCase):
         res = summarizer.summarize_document(req)
         self.assertTrue(res.success)
         sum_result = res.summary
-        self.assertEqual(sum_result.generation_mode, "GEMINI")
-        self.assertEqual(sum_result.model_used, "gemini-3.8-flash")
+        self.assertEqual(sum_result.generation_mode, "NVIDIA_NEMOTRON")
+        self.assertEqual(sum_result.model_used, "nvidia/nemotron-3.5-bolt-e4b")
         self.assertTrue(sum_result.is_live_generated)
-        self.assertTrue(sum_result.gemini_success)
         self.assertIsNone(sum_result.fallback_reason)
         self.assertEqual(sum_result.status, "completed")
         self.assertIn("verified live-mode executive summary", sum_result.executive_summary)
 
-    def test_gemini_auth_failure_fallback_and_credential_protection(self):
-        # Test Gemini 401 Unauthorized / Invalid API Key
-        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="secret-gemini-key-xyz")
+    def test_nvidia_auth_failure_fallback_and_credential_protection(self):
+        # Test 401 Unauthorized / Invalid API Key
+        summarizer = DocumentSummarizer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-secret-key-xyz-12345")
         mock_client = MockGeminiClient(should_fail=True, fail_type="auth")
-        summarizer._genai_client = mock_client
+        summarizer._nvidia_service = mock_client
 
         req = DocumentSummaryRequest(
             documentId="doc-auth-fail-test",
@@ -397,16 +396,15 @@ class TestDocumentSummary(unittest.TestCase):
         self.assertIsNone(sum_result.model_used)
         self.assertFalse(sum_result.is_live_generated)
         self.assertFalse(sum_result.gemini_success)
-        self.assertEqual(sum_result.fallback_reason, "GEMINI_AUTH_FAILED")
-        # Ensure credentials/secrets are NEVER exposed in response or fallbackReason
+        self.assertEqual(sum_result.fallback_reason, "NVIDIA_AUTH_FAILED")
         self.assertNotIn("secret_key", str(sum_result.model_dump()))
-        self.assertNotIn("secret-gemini-key", str(sum_result.model_dump()))
+        self.assertNotIn("nvapi-secret-key", str(sum_result.model_dump()))
 
-    def test_gemini_service_unavailable_fallback(self):
-        # Test Gemini 503 / 429 Service Unavailable
-        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="valid-test-key-12345")
+    def test_nvidia_service_unavailable_fallback(self):
+        # Test 503 / 429 Service Unavailable
+        summarizer = DocumentSummarizer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-valid-test-key-12345")
         mock_client = MockGeminiClient(should_fail=True, fail_type="unavailable")
-        summarizer._genai_client = mock_client
+        summarizer._nvidia_service = mock_client
 
         req = DocumentSummaryRequest(
             documentId="doc-unavail-test",
@@ -425,14 +423,13 @@ class TestDocumentSummary(unittest.TestCase):
         sum_result = res.summary
         self.assertEqual(sum_result.generation_mode, "DETERMINISTIC_FALLBACK")
         self.assertIsNone(sum_result.model_used)
-        self.assertEqual(sum_result.fallback_reason, "GEMINI_SERVICE_UNAVAILABLE")
+        self.assertEqual(sum_result.fallback_reason, "NVIDIA_SERVICE_UNAVAILABLE")
 
     def test_incomplete_chunk_processing_in_map_reduce(self):
         # Test map-reduce when one chunk fails
-        summarizer = DocumentSummarizer(model_name="gemini-3.8-flash", api_key="valid-test-key-12345")
-        # Fail chunk 1 in map stage
+        summarizer = DocumentSummarizer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-valid-test-key-12345")
         mock_client = MockGeminiClient(fail_chunk_index=1)
-        summarizer._genai_client = mock_client
+        summarizer._nvidia_service = mock_client
 
         paragraphs = [
             {"pageNumber": (i // 10) + 1, "paragraphIndex": i, "text": f"Paragraph {i}: " + ("Agreement clause and statutory obligation. " * 30)}
@@ -501,6 +498,11 @@ class MockGeminiModel:
 class MockGeminiClient:
     def __init__(self, **kwargs):
         self.models = MockGeminiModel(**kwargs)
+
+    def generate_json(self, prompt: str, model=None, temperature: float = 0.1, **kwargs):
+        import json as _json
+        res = self.models.generate_content(model=model, contents=prompt)
+        return {"data": _json.loads(res.text), "model": model or "nvidia/nemotron-3.5-bolt-e4b"}
 
 
 if __name__ == "__main__":

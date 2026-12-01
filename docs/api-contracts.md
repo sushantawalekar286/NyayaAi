@@ -172,6 +172,11 @@
 | `GET` | `/api/v1/research/saved` | Authenticated | List bookmarked precedents and sections. |
 | `POST` | `/api/v1/research/saved` | Authenticated | Bookmark a statutory section or judgment citation. |
 | `DELETE` | `/api/v1/research/saved/:id` | Authenticated | Remove bookmark. |
+| `POST` | `/api/v1/research/situation` | Authenticated | Analyze a natural-language legal situation using source-backed statutory and judgment retrieval. |
+
+`POST /api/v1/research/situation` accepts `situation` (10–12,000 characters) and optional `incidentDate`, `location`, `peopleInvolved`, `actionsTaken`, and `evidenceAvailable` text fields. It returns the structured situation report in the standard Node success envelope. The corresponding internal FastAPI endpoint is `POST /api/v1/internal/research/situation` and requires `X-AI-Service-Secret`; it is not public.
+
+Research synthesis endpoints return an explicit service error when the internal AI service is unavailable; they do not return success-shaped database/sample fallback memoranda.
 
 ---
 

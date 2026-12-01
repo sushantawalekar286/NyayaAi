@@ -96,6 +96,7 @@ class IssuePriority(str, Enum):
 
 
 class GenerationMode(str, Enum):
+    NVIDIA_NEMOTRON = "nvidia_nemotron"
     GEMINI = "gemini"
     DETERMINISTIC_FALLBACK = "deterministic_fallback"
     HYBRID = "hybrid"

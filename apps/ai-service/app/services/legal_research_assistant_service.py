@@ -152,27 +152,25 @@ class LegalResearchAssistantService:
         self.statute_retrieval_service = statute_retrieval_service or default_retrieval_service
         self.judgment_retrieval_service = judgment_retrieval_service or default_judgment_retrieval_service
         self.precedent_finder_service = precedent_finder_service or default_precedent_finder_service
-        self.model_name = model_name or settings.GEMINI_GENERATION_MODEL
-        self.api_key = api_key or settings.GEMINI_API_KEY
+        self.model_name = model_name or settings.NVIDIA_CHAT_MODEL
+        self.api_key = api_key if api_key is not None else settings.NVIDIA_API_KEY
         self.mock_mode = mock_mode
-        self._genai_client = None
+        self._nvidia_service = None
 
     @property
     def is_live_ready(self) -> bool:
-        return bool(self.api_key and len(self.api_key) > 10 and not self.mock_mode)
+        from app.services.nvidia import NvidiaClient
+        return not self.mock_mode and NvidiaClient(api_key=self.api_key).is_configured
 
     def _get_client(self):
-        if self._genai_client is not None:
-            return self._genai_client
-        if not self.api_key or len(self.api_key) < 10:
+        if self._nvidia_service is not None:
+            return self._nvidia_service
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
+        client = NvidiaClient(api_key=self.api_key)
+        if not client.is_configured:
             return None
-        try:
-            from google import genai
-            self._genai_client = genai.Client(api_key=self.api_key)
-            return self._genai_client
-        except Exception as e:
-            logger.warning(f"Could not initialize Google GenAI Client: {e}")
-            return None
+        self._nvidia_service = NvidiaGenerationService(client)
+        return self._nvidia_service
 
     def _build_research_prompt(
         self,
@@ -475,7 +473,7 @@ class LegalResearchAssistantService:
                 "corpusLimitationDisclosed": True,
             }
 
-        # Step 2: Attempt Live Gemini Generation if available
+        # Step 2: Attempt Live NVIDIA Nemotron Generation if available
         client = None if self.mock_mode else self._get_client()
         synthesis_result = None
 
@@ -488,24 +486,8 @@ class LegalResearchAssistantService:
                     case_context=case_context,
                 )
 
-                max_retries = 3
-                response = None
-                for attempt in range(max_retries):
-                    try:
-                        response = client.models.generate_content(
-                            model=self.model_name,
-                            contents=prompt,
-                        )
-                        break
-                    except Exception as ex:
-                        ex_msg = str(ex)
-                        if ("503" in ex_msg or "429" in ex_msg or "UNAVAILABLE" in ex_msg) and attempt < max_retries - 1:
-                            import time
-                            time.sleep(2 * (attempt + 1))
-                            continue
-                        raise
-
-                raw_text = response.text if hasattr(response, "text") and response.text else ""
+                res = client.generate_text(prompt=prompt, model=self.model_name, temperature=0.15)
+                raw_text = res.get("text", "")
                 if raw_text.strip():
                     if LEGAL_DISCLAIMER not in raw_text:
                         raw_text += f"\n\n*{LEGAL_DISCLAIMER}*"
@@ -536,7 +518,7 @@ class LegalResearchAssistantService:
                         "corpusLimitationDisclosed": False,
                     }
             except Exception as e:
-                logger.warning(f"Live Gemini legal research generation failed ({e}), falling back to deterministic synthesis.")
+                logger.warning(f"Live NVIDIA Nemotron legal research generation failed ({e}), falling back to deterministic synthesis.")
 
         # Fallback to deterministic verified synthesis if live generation was skipped or failed
         if not synthesis_result:

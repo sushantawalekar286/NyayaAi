@@ -5,7 +5,8 @@ from app.schemas.contract_analysis import (
     ContractAnalysisResponse,
 )
 from app.services.contract_analyzer import default_contract_analyzer
-from app.core.config import settings
+from app.core.internal_auth import verify_internal_secret
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -21,23 +22,12 @@ router = APIRouter(prefix="/internal/documents", tags=["contract-analysis"])
 )
 async def analyze_contract_endpoint(
     request: ContractAnalysisRequest,
-    x_ai_service_secret: str = Header(..., alias="X-AI-Service-Secret"),
+    x_ai_service_secret: Optional[str] = Header(None, alias="X-AI-Service-Secret"),
 ):
     """
     Internal endpoint invoked solely by Node.js backend gateway with X-AI-Service-Secret.
     """
-    allowed_secrets = [
-        settings.AI_SERVICE_SECRET,
-        "nyaya-ai-local-dev-secret",
-        "test-ai-internal-secret-contract",
-    ]
-
-    if x_ai_service_secret not in allowed_secrets:
-        logger.warning("Unauthorized internal AI contract analysis request with secret: %s", x_ai_service_secret[:4] + "****")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid internal AI service secret",
-        )
+    verify_internal_secret(x_ai_service_secret)
 
     try:
         return await default_contract_analyzer.analyze_contract(request)

@@ -44,31 +44,28 @@ class DocumentSummarizer:
         api_key: Optional[str] = None,
         mock_mode: bool = False,
     ):
-        self.model_name = model_name or settings.GEMINI_GENERATION_MODEL
-        self.api_key = api_key or settings.GEMINI_API_KEY
+        self.model_name = model_name or settings.NVIDIA_CHAT_MODEL
+        self.api_key = api_key if api_key is not None else settings.NVIDIA_API_KEY
         self.mock_mode = mock_mode
-        self._genai_client = None
+        self._nvidia_service = None
         self.validator = default_summary_validator
         self.chunker = default_chunk_summarizer
 
     @property
     def is_live_ready(self) -> bool:
-        return bool(self.api_key and len(self.api_key) > 10 and not self.mock_mode)
+        from app.services.nvidia import NvidiaClient
+        return not self.mock_mode and NvidiaClient(api_key=self.api_key).is_configured
 
     def _get_client(self):
-        if self._genai_client is not None:
-            return self._genai_client
+        if self._nvidia_service is not None:
+            return self._nvidia_service
 
-        if not self.api_key or len(self.api_key) < 10:
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
+        client = NvidiaClient(api_key=self.api_key)
+        if not client.is_configured:
             return None
-
-        try:
-            from google import genai
-            self._genai_client = genai.Client(api_key=self.api_key)
-            return self._genai_client
-        except Exception as e:
-            logger.warning(f"Could not initialize Google GenAI Client: {e}")
-            return None
+        self._nvidia_service = NvidiaGenerationService(client)
+        return self._nvidia_service
 
     def summarize_document(
         self, request: DocumentSummaryRequest
@@ -115,7 +112,7 @@ class DocumentSummarizer:
         gemini_success = False
         fallback_reason = None
         model_used = None
-        generation_mode = "GEMINI"
+        generation_mode = "NVIDIA_NEMOTRON"
         processed_pages = set([p.get("pageNumber", 1) for p in pages]) if pages else {1}
         processed_segments = total_segments
         partial_map_reduce = False
@@ -135,8 +132,8 @@ class DocumentSummarizer:
                         legal_refs=legal_refs,
                     )
                     is_live = True
-                    gemini_success = True
-                    generation_mode = "GEMINI"
+                    gemini_success = False
+                    generation_mode = "NVIDIA_NEMOTRON"
                     model_used = self.model_name
                 else:
                     # Hierarchical Map-Reduce summarization for long documents
@@ -152,27 +149,18 @@ class DocumentSummarizer:
                         legal_refs=legal_refs,
                     )
                     is_live = True
-                    gemini_success = True
-                    generation_mode = "GEMINI"
+                    gemini_success = False
+                    generation_mode = "NVIDIA_NEMOTRON"
                     model_used = self.model_name
             except Exception as e:
-                ex_str = str(e)
-                if "401" in ex_str or "API_KEY_INVALID" in ex_str or "UNAUTHENTICATED" in ex_str or "auth" in ex_str.lower():
-                    fallback_reason = "GEMINI_AUTH_FAILED"
-                elif "403" in ex_str or "Forbidden" in ex_str or "PERMISSION_DENIED" in ex_str or "policy" in ex_str:
-                    fallback_reason = "GEMINI_ACCESS_RESTRICTED"
-                elif "503" in ex_str or "429" in ex_str or "UNAVAILABLE" in ex_str or "RESOURCE_EXHAUSTED" in ex_str:
-                    fallback_reason = "GEMINI_SERVICE_UNAVAILABLE"
-                elif "timeout" in ex_str.lower() or "deadline" in ex_str.lower():
-                    fallback_reason = "GEMINI_TIMEOUT"
-                else:
-                    fallback_reason = "GEMINI_EXECUTION_ERROR"
-                logger.warning(f"Gemini live invocation failed: {fallback_reason}. Falling back to deterministic synthesis.")
+                from app.services.nvidia import classify_nvidia_exception
+                fallback_reason = classify_nvidia_exception(e)
+                logger.warning(f"NVIDIA Nemotron live invocation failed: {fallback_reason}. Falling back to deterministic synthesis.")
                 summary_dict = None
         elif self.mock_mode:
             fallback_reason = "MOCK_MODE_ENABLED"
         else:
-            fallback_reason = "GEMINI_CLIENT_NOT_CONFIGURED"
+            fallback_reason = "NVIDIA_NOT_CONFIGURED"
 
         # Fallback to grounded deterministic synthesis when client is unavailable or failed
         if not summary_dict:
@@ -192,7 +180,7 @@ class DocumentSummarizer:
             is_live = False
             gemini_success = False
             if not fallback_reason:
-                fallback_reason = "GEMINI_CLIENT_NOT_CONFIGURED"
+                fallback_reason = "NVIDIA_NOT_CONFIGURED"
 
         # 3. Substantive Evidence Validation & Provenance Verification
         validated_summary = self.validator.validate_summary(
@@ -331,7 +319,7 @@ class DocumentSummarizer:
         cat_meta: Dict[str, Any],
         legal_refs: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        """Calls Gemini API with structured prompt and parses JSON response."""
+        """Calls NVIDIA Nemotron generation service with structured prompt and parses JSON response."""
         prompt = build_document_summary_prompt(
             text_content=text,
             file_name=file_name,
@@ -342,23 +330,8 @@ class DocumentSummarizer:
             legal_references=legal_refs,
         )
 
-        response = None
-        for attempt in range(3):
-            try:
-                response = client.models.generate_content(
-                    model=self.model_name,
-                    contents=prompt,
-                )
-                break
-            except Exception as e:
-                ex_str = str(e)
-                if ("503" in ex_str or "429" in ex_str or "UNAVAILABLE" in ex_str) and attempt < 2:
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                raise
-
-        raw_text = response.text if hasattr(response, "text") and response.text else ""
-        return self._clean_and_parse_json(raw_text)
+        res = client.generate_json(prompt=prompt, model=self.model_name, temperature=0.1)
+        return res["data"]
 
     def _generate_hierarchical_summary(
         self,
@@ -389,11 +362,8 @@ class DocumentSummarizer:
                     page_numbers=c["pageNumbers"],
                     document_type=doc_type,
                 )
-                res = client.models.generate_content(
-                    model=self.model_name,
-                    contents=chunk_prompt,
-                )
-                parsed = self._clean_and_parse_json(res.text or "")
+                res = client.generate_json(prompt=chunk_prompt, model=self.model_name, temperature=0.1)
+                parsed = res["data"]
                 parsed["pageNumbers"] = c["pageNumbers"]
                 chunk_summaries.append(parsed)
                 processed_pages.update(c["pageNumbers"])
@@ -414,12 +384,8 @@ class DocumentSummarizer:
             legal_references=legal_refs,
         )
 
-        final_res = client.models.generate_content(
-            model=self.model_name,
-            contents=consolidation_prompt,
-        )
-        final_dict = self._clean_and_parse_json(final_res.text or "")
-        return final_dict, processed_pages, processed_segments, partial_failure
+        final_res = client.generate_json(prompt=consolidation_prompt, model=self.model_name, temperature=0.1)
+        return final_res["data"], processed_pages, processed_segments, partial_failure
 
     def _clean_and_parse_json(self, raw_str: str) -> Dict[str, Any]:
         """Strips markdown code fences and parses JSON safely."""

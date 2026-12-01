@@ -376,7 +376,7 @@ describe('Phase 8 Step 8: Legal Notice Deep Analysis Engine', () => {
       fullName: 'Citizen Alice',
       email: 'alice.notice@nyaya.ai',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -384,7 +384,7 @@ describe('Phase 8 Step 8: Legal Notice Deep Analysis Engine', () => {
       fullName: 'Citizen Bob',
       email: 'bob.notice@nyaya.ai',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -668,7 +668,7 @@ describe('Phase 8 Step 8: Legal Notice Deep Analysis Engine', () => {
       ],
     });
 
-    // citizenB attempts to pass docA (owned by citizenA) as originalNoticeDocumentId
+    // User B attempts to pass docA (owned by user A) as originalNoticeDocumentId
     const res = await fetch(`${BASE_URL}/documents/${replyDoc._id}/legal-notice-analysis`, {
       method: 'POST',
       headers: {

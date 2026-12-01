@@ -227,9 +227,9 @@ export default function DocumentsPage() {
               retrievalMode: 'SEMANTIC',
               chunksRetrieved: 2,
             },
-            generationMode: 'GEMINI',
+            generationMode: 'NVIDIA_NEMOTRON',
             groundingStatus: 'SUPPORTED',
-            model: 'gemini-3.8-flash',
+            model: 'nvidia/nemotron-3.5-bolt-e4b',
           };
           setChatMessages((prev) => [...prev, mockAssistantMsg]);
           setIsSendingMessage(false);
@@ -340,8 +340,8 @@ export default function DocumentsPage() {
             title: comparisonTitle.trim() || `Comparison: ${docA?.name || 'Document 1'} vs ${docB?.name || 'Document 2'}`,
             comparisonType: comparisonType === 'AUTOMATIC' ? 'CONTRACT_VERSIONS' : comparisonType,
             status: 'completed',
-            generationMode: 'GEMINI',
-            model: 'gemini-3.8-flash',
+            generationMode: 'NVIDIA_NEMOTRON',
+            model: 'nvidia/nemotron-3.5-bolt-e4b',
             comparisonVersion: 1,
             completedAt: new Date().toISOString(),
             coverage: {
@@ -1532,10 +1532,19 @@ export default function DocumentsPage() {
                             {activeComparison.status === 'completed' ? 'Fully Compared' : 'Partial Comparison'}
                           </Badge>
                           <Badge
-                            variant={activeComparison.generationMode === 'GEMINI' ? 'primary' : 'default'}
+                            variant={
+                              activeComparison.generationMode === 'NVIDIA_NEMOTRON' ||
+                              activeComparison.generationMode === 'GEMINI'
+                                ? 'primary'
+                                : 'default'
+                            }
                             size="sm"
                           >
-                            {activeComparison.generationMode === 'GEMINI' ? 'Gemini 3.8' : 'Deterministic Engine'}
+                            {activeComparison.generationMode === 'NVIDIA_NEMOTRON'
+                              ? 'NVIDIA Nemotron 3.5'
+                              : activeComparison.generationMode === 'GEMINI'
+                                ? 'Legacy Gemini'
+                                : 'Deterministic Engine'}
                           </Badge>
                           <Button
                             variant="outline"

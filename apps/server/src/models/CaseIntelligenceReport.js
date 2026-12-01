@@ -9,6 +9,7 @@ const CASE_INTELLIGENCE_REPORT_STATUSES = [
 ];
 
 const CASE_INTELLIGENCE_GENERATION_MODES = [
+  'nvidia_nemotron',
   'gemini',
   'deterministic_fallback',
   'hybrid',

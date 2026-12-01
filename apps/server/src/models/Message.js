@@ -33,6 +33,9 @@ const sourceUsedSchema = new mongoose.Schema(
     pageNumber: { type: Number, default: null },
     relevanceScore: { type: Number, default: 0 },
     isVerified: { type: Boolean, default: true },
+    retrievalType: { type: String, default: 'unknown' },
+    isSemanticVector: { type: Boolean, default: false },
+    semanticSearchStatus: { type: String, default: 'not_verified' },
   },
   { _id: false }
 );
@@ -67,7 +70,14 @@ const messageSchema = new mongoose.Schema(
     },
     content: {
       type: String,
-      required: [true, 'Message content cannot be empty'],
+      default: '',
+      validate: {
+        validator: function (v) {
+          if (this.generationStatus === 'streaming') return true;
+          return typeof v === 'string' && v.trim().length > 0;
+        },
+        message: 'Message content cannot be empty',
+      },
     },
     keyPoints: {
       type: [String],

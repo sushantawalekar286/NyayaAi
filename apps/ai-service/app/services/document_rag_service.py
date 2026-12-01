@@ -208,32 +208,22 @@ Grounded Answer with Source Citations:"""
         chunks: List[Dict[str, Any]],
     ) -> tuple[str, str, Optional[str]]:
         """
-        Attempts live Gemini generation; falls back to deterministic grounded synthesis if restricted or offline.
+        Attempts live NVIDIA Nemotron generation; falls back to deterministic grounded synthesis if restricted or offline.
         """
         try:
-            return self._invoke_gemini(prompt)
+            return self._invoke_nvidia(prompt)
         except Exception as e:
-            logger.info(f"Gemini generation fallback triggered: {e}")
+            logger.info(f"NVIDIA Nemotron generation fallback triggered: {e}")
             fallback_answer = self._synthesize_deterministic_answer(query, chunks)
             return fallback_answer, "DETERMINISTIC_FALLBACK", "deterministic-rag-v1"
 
-    def _invoke_gemini(self, prompt: str) -> tuple[str, str, Optional[str]]:
-        """Invokes Google Gemini SDK directly."""
-        api_key = settings.GEMINI_API_KEY
-        if not api_key or len(api_key.strip()) < 5:
-            raise RuntimeError("GEMINI_API_KEY not configured")
+    def _invoke_nvidia(self, prompt: str) -> tuple[str, str, Optional[str]]:
+        """Invokes centralized NVIDIA Nemotron generation service."""
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
 
-        from google import genai
-        client = genai.Client(api_key=api_key)
-        model = settings.GEMINI_GENERATION_MODEL
-
-        response = client.models.generate_content(
-            model=model,
-            contents=prompt,
-        )
-
-        text = response.text or ""
-        return text.strip(), "GEMINI", model
+        gen_service = NvidiaGenerationService(NvidiaClient(api_key=settings.NVIDIA_API_KEY))
+        res = gen_service.generate_text(prompt=prompt, temperature=0.15)
+        return res["text"], "NVIDIA_NEMOTRON", res["model"]
 
     def _synthesize_deterministic_answer(
         self,

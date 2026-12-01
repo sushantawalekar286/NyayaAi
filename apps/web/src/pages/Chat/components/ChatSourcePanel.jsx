@@ -3,7 +3,6 @@ import {
   X,
   BookOpen,
   Scale,
-  CheckCircle2,
   AlertTriangle,
   FileText,
   ExternalLink,
@@ -12,6 +11,29 @@ import {
 } from 'lucide-react';
 import Badge from '../../../components/common/Badge';
 import Button from '../../../components/common/Button';
+
+const RETRIEVAL_LABELS = {
+  lexical_exact_section: 'Lexical — exact section',
+  lexical_keyword: 'Lexical — keyword match',
+  dense_semantic: 'Semantic vector',
+  hybrid_exact_section: 'Hybrid — vector and exact section',
+  hybrid_vector_lexical: 'Hybrid — vector and keywords',
+  mock_vector_test_only: 'Mock vector — tests only',
+};
+
+const SEMANTIC_STATUS_LABELS = {
+  service_unavailable: 'Qdrant is unavailable',
+  authentication_failed: 'Qdrant authentication failed',
+  collection_missing: 'Qdrant collection is missing',
+  collection_uninitialized: 'Qdrant collection has no vectors',
+  vector_dimension_mismatch: 'Qdrant vector dimensions do not match',
+  distance_metric_mismatch: 'Qdrant distance metric does not match',
+  collection_incompatible: 'Qdrant collection is incompatible',
+  embedding_provider_unavailable: 'NVIDIA Nemotron embeddings are unavailable',
+  semantic_search_failed: 'Semantic search failed',
+  not_available_mock_vectors: 'Mock vectors are not semantic retrieval',
+  not_verified_provider_probe_required: 'Semantic retrieval has not been verified',
+};
 
 export default function ChatSourcePanel({
   isOpen,
@@ -46,13 +68,13 @@ export default function ChatSourcePanel({
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
-        {/* Verification Status Banner */}
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-start gap-2.5">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+        {/* Corpus provenance notice */}
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <span className="font-bold text-[11px] block">Substantive Grounding Verified</span>
-            <p className="text-[11px] text-emerald-800 leading-relaxed">
-              Every provision and ratio below was verified against authoritative statutory gazettes and Supreme Court records.
+            <span className="font-bold text-[11px] block">Local Corpus Sources</span>
+            <p className="text-[11px] text-amber-800 leading-relaxed">
+              Source grounding uses the configured local corpus. It is not external verification against an official gazette or court record.
             </p>
           </div>
         </div>
@@ -86,14 +108,37 @@ export default function ChatSourcePanel({
                       variant={src.isVerified ? 'success' : 'secondary'}
                       size="sm"
                     >
-                      {src.isVerified ? 'VERIFIED' : 'PENDING'}
+                      {src.isVerified ? 'GROUNDED' : 'PENDING'}
                     </Badge>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between text-[10px] text-slate-500 font-mono">
-                    <span>Source: {src.sourceFile || 'Official Gazette'}</span>
+                  <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500 font-mono">
+                    <span>Source: {src.sourceFile || src.sourceId || 'Source not recorded'}</span>
                     {src.pageNumber && <span>Page {src.pageNumber}</span>}
                   </div>
+                  {(src.effectiveFrom || src.effectiveTo || src.validationStatus) && (
+                    <div className="text-[10px] text-slate-500 flex flex-wrap gap-2">
+                      {src.effectiveFrom && <span>Effective: {src.effectiveFrom}</span>}
+                      {src.effectiveTo && <span>To: {src.effectiveTo}</span>}
+                      {src.validationStatus && <span>Status: {src.validationStatus}</span>}
+                    </div>
+                  )}
+
+                  <div className="text-[10px] text-slate-600">
+                    Retrieval: {RETRIEVAL_LABELS[src.retrievalType] || 'Retrieval method not recorded'}
+                  </div>
+
+                  {!src.isSemanticVector && (
+                    <div className="p-2 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px]">
+                      {src.semanticSearchStatus === 'operational'
+                        ? 'This source was retrieved lexically; semantic retrieval was available.'
+                        : `Semantic retrieval unavailable: ${
+                            SEMANTIC_STATUS_LABELS[src.semanticSearchStatus] ||
+                            src.semanticSearchStatus ||
+                            'status not verified'
+                          }.`}
+                    </div>
+                  )}
 
                   {src.mappingNote && (
                     <div className="p-2 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px]">
@@ -122,11 +167,29 @@ export default function ChatSourcePanel({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-bold text-[#14243A]">{c.title}</span>
-                    <Badge variant="primary" size="sm">
-                      {c.court || 'SC'}
-                    </Badge>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Badge variant="primary" size="sm">
+                        {c.court || 'SC'}
+                      </Badge>
+                      <Badge
+                        variant={c.verificationStatus === 'VERIFIED' ? 'success' : 'warning'}
+                        size="sm"
+                      >
+                        {c.verificationStatus || 'PENDING_VERIFICATION'}
+                      </Badge>
+                    </div>
                   </div>
-                  <p className="text-[11px] font-mono text-slate-500">{c.citation}</p>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    {c.citation}
+                    {c.judgmentDate ? ` · ${String(c.judgmentDate).slice(0, 10)}` : ''}
+                    {c.paraNumber !== undefined && c.paraNumber !== null
+                      ? c.paraNumber > 0
+                        ? ` · Para ${c.paraNumber}`
+                        : c.paraNumber === 0
+                          ? ' · Ratio Decidendi'
+                          : ' · Court Reasoning'
+                      : ''}
+                  </p>
                   {c.summary && <p className="text-slate-700 text-[11px] leading-relaxed">{c.summary}</p>}
                 </div>
               ))}

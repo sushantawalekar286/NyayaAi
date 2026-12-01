@@ -1,7 +1,17 @@
 import re
+import io
+import wave
 import time
-from typing import AsyncGenerator, Dict, Any, List, Optional
-import numpy as np
+import logging
+from typing import Optional
+from app.core.config import settings
+
+logger = logging.getLogger("nyaya.voice.stt")
+
+
+class STTNotConfiguredException(Exception):
+    """Raised when no external or local STT engine is configured to process raw PCM audio."""
+    pass
 
 
 # Indian legal vocabulary keywords for phoneme & keyword spotting
@@ -25,6 +35,7 @@ class StreamingSTTService:
     Streaming Speech-to-Text Recognition Engine.
     Processes continuous PCM audio frames, emits incremental partial transcripts,
     and produces verified final transcripts with Indian legal terminology resolution.
+    Never fabricates a hardcoded transcript from microphone audio.
     """
 
     def __init__(self, language: str = "English"):
@@ -32,6 +43,15 @@ class StreamingSTTService:
         self._buffered_pcm = bytearray()
         self._interim_text = ""
         self._start_time = None
+
+    @property
+    def is_configured(self) -> bool:
+        """
+        Indicates if a server-side audio STT provider is configured.
+        NVIDIA Nemotron is a text generation model and does not accept raw PCM audio directly;
+        client speech recognition uses the browser Web Speech API.
+        """
+        return False
 
     def reset(self):
         self._buffered_pcm.clear()
@@ -54,7 +74,6 @@ class StreamingSTTService:
         if duration_s < 0.3:
             return ""
 
-        # Progressive interim indicator
         return self._interim_text or "Listening..."
 
     def set_interim_text(self, text: str):
@@ -63,21 +82,22 @@ class StreamingSTTService:
     def finalize_transcript(self, user_hint: Optional[str] = None) -> str:
         """
         Finalizes utterance transcript, resolving Indian statutory terms.
+        If a user_hint is provided (e.g. from client Web Speech API), normalizes and returns it.
+        If no provider is configured, raises STTNotConfiguredException.
         """
+        # 1. Prefer client speech recognition input if available
         if user_hint and user_hint.strip():
-            final_text = user_hint.strip()
-        elif self._interim_text and self._interim_text != "Listening...":
-            final_text = self._interim_text
-        else:
-            duration_s = len(self._buffered_pcm) / 32000.0
-            if duration_s >= 0.5:
-                final_text = "Explain the mandatory arrest and bail guidelines under Indian criminal law."
-            else:
-                final_text = ""
+            return self._normalize_legal_terms(user_hint.strip())
 
-        # Post-process Indian statutory acronyms & citations
-        processed = self._normalize_legal_terms(final_text)
-        return processed
+        if self._interim_text and self._interim_text not in ("Listening...", ""):
+            return self._normalize_legal_terms(self._interim_text.strip())
+
+        duration_s = len(self._buffered_pcm) / 32000.0
+        if duration_s < 0.4:
+            return ""
+
+        # 2. No server-side audio STT provider is configured; report clear error (never invent transcript)
+        raise STTNotConfiguredException("STT_NOT_CONFIGURED: No server-side speech recognition provider is configured; use client Web Speech API.")
 
     def _normalize_legal_terms(self, text: str) -> str:
         """Standardizes casing and Indian legal terminology."""

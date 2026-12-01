@@ -4,6 +4,11 @@ import Judgment from '../models/Judgment.js';
 import CaseIssue from '../models/CaseIssue.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
+const isValidObjectIdString = (value) =>
+  typeof value === 'string' &&
+  /^[a-f\d]{24}$/i.test(value) &&
+  mongoose.Types.ObjectId.isValid(value);
+
 /**
  * Attach a judicial precedent to a case dossier
  * POST /api/v1/cases/:caseId/precedents
@@ -21,7 +26,7 @@ export const attachCasePrecedent = async (req, res, next) => {
     } = req.body;
 
     // 1. Validate judgmentId format
-    if (!judgmentId || !mongoose.Types.ObjectId.isValid(judgmentId)) {
+    if (!isValidObjectIdString(judgmentId)) {
       return res.status(400).json({
         success: false,
         error: {
@@ -46,7 +51,7 @@ export const attachCasePrecedent = async (req, res, next) => {
     // 3. Verify relatedIssueId if provided
     let issueDoc = null;
     if (relatedIssueId) {
-      if (!mongoose.Types.ObjectId.isValid(relatedIssueId)) {
+      if (!isValidObjectIdString(relatedIssueId)) {
         return res.status(400).json({
           success: false,
           error: {
@@ -228,9 +233,16 @@ export const getCasePrecedents = async (req, res, next) => {
     }
 
     if (relatedIssueId) {
-      if (mongoose.Types.ObjectId.isValid(relatedIssueId)) {
-        query.relatedIssueId = relatedIssueId;
+      if (!isValidObjectIdString(relatedIssueId)) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'INVALID_ID',
+            message: 'Invalid relatedIssueId identifier format',
+          },
+        });
       }
+      query.relatedIssueId = relatedIssueId;
     }
 
     const [precedents, total] = await Promise.all([
@@ -271,7 +283,7 @@ export const getCasePrecedentById = async (req, res, next) => {
   try {
     const { caseId, precedentId } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(precedentId)) {
+    if (!isValidObjectIdString(precedentId)) {
       return res.status(400).json({
         success: false,
         error: {
@@ -319,7 +331,7 @@ export const updateCasePrecedent = async (req, res, next) => {
     const { caseId, precedentId } = req.params;
     const userId = req.user._id;
 
-    if (!mongoose.Types.ObjectId.isValid(precedentId)) {
+    if (!isValidObjectIdString(precedentId)) {
       return res.status(400).json({
         success: false,
         error: {
@@ -374,7 +386,7 @@ export const updateCasePrecedent = async (req, res, next) => {
       if (relatedIssueId === null || relatedIssueId === '') {
         precedent.relatedIssueId = null;
       } else {
-        if (!mongoose.Types.ObjectId.isValid(relatedIssueId)) {
+        if (!isValidObjectIdString(relatedIssueId)) {
           return res.status(400).json({
             success: false,
             error: {
@@ -501,7 +513,7 @@ export const deleteCasePrecedent = async (req, res, next) => {
     const userId = req.user._id;
     const action = (req.query.action || req.body?.action || 'archive').toLowerCase();
 
-    if (!mongoose.Types.ObjectId.isValid(precedentId)) {
+    if (!isValidObjectIdString(precedentId)) {
       return res.status(400).json({
         success: false,
         error: {

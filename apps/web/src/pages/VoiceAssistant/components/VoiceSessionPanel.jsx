@@ -1,28 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Radio,
   Clock,
   Zap,
-  ShieldAlert,
-  Sparkles,
-  Scale,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
 import AudioVisualizer from './AudioVisualizer';
 import MicrophoneControl from './MicrophoneControl';
-import Badge from '../../../components/common/Badge';
 
 const STATE_CONFIG = {
   idle: { label: 'Ready to Converse', badge: 'secondary', ring: 'border-slate-200' },
-  connecting: { label: 'Establishing WebRTC Transport...', badge: 'warning', ring: 'border-amber-300 animate-pulse' },
-  listening: { label: 'Listening for Speech...', badge: 'primary', ring: 'border-blue-400' },
-  user_speaking: { label: 'User Speaking', badge: 'success', ring: 'border-emerald-500 ring-2 ring-emerald-200' },
-  processing: { label: 'Evaluating Legal Authorities...', badge: 'warning', ring: 'border-amber-400 animate-pulse' },
-  ai_generating: { label: 'Synthesizing Response...', badge: 'info', ring: 'border-sky-400 animate-pulse' },
-  ai_speaking: { label: 'AI Spoken Response Streaming', badge: 'gold', ring: 'border-[#C49A52] ring-2 ring-amber-200' },
-  interrupted: { label: 'Interrupted by User Barge-In', badge: 'danger', ring: 'border-rose-400 ring-2 ring-rose-200' },
-  error: { label: 'Connection Error', badge: 'danger', ring: 'border-rose-500' },
+  connecting: { label: 'Connecting to Node Gateway...', badge: 'warning', ring: 'border-amber-300 animate-pulse' },
+  listening: { label: 'Ready — Tap Mic to Record', badge: 'primary', ring: 'border-blue-400' },
+  recording: { label: 'Recording Your Question...', badge: 'success', ring: 'border-emerald-500 ring-2 ring-emerald-200 animate-pulse' },
+  user_speaking: { label: 'Recording Your Question...', badge: 'success', ring: 'border-emerald-500 ring-2 ring-emerald-200' },
+  transcribing: { label: 'Transcribing via Local Whisper...', badge: 'warning', ring: 'border-purple-400 animate-pulse' },
+  processing: { label: 'Sending Speech to AI Gateway...', badge: 'warning', ring: 'border-amber-400 animate-pulse' },
+  generating: { label: 'Nemotron Generating Response...', badge: 'info', ring: 'border-sky-400 animate-pulse' },
+  ai_generating: { label: 'Nemotron Generating Response...', badge: 'info', ring: 'border-sky-400 animate-pulse' },
+  speaking: { label: 'Speaking Response via Browser...', badge: 'gold', ring: 'border-[#C49A52] ring-2 ring-amber-200' },
+  ai_speaking: { label: 'Speaking Response via Browser...', badge: 'gold', ring: 'border-[#C49A52] ring-2 ring-amber-200' },
+  interrupted: { label: 'Interrupted by User', badge: 'danger', ring: 'border-rose-400 ring-2 ring-rose-200' },
+  completed: { label: 'Response Completed', badge: 'success', ring: 'border-emerald-300' },
+  muted: { label: 'Microphone Muted', badge: 'secondary', ring: 'border-slate-300' },
+  error: { label: 'Voice Assistant Error', badge: 'danger', ring: 'border-rose-500' },
 };
 
 export default function VoiceSessionPanel({
@@ -31,9 +30,15 @@ export default function VoiceSessionPanel({
   latencyMetrics = {},
   analyserNode = null,
   isMuted = false,
+  isSpeaking = false,
+  canReplay = false,
   onToggleSession,
   onToggleMute,
   onInterrupt,
+  onReplay,
+  onStopSpeaking,
+  onManualRecord,
+  isRecording = false,
 }) {
   const [duration, setDuration] = useState(0);
 
@@ -67,10 +72,12 @@ export default function VoiceSessionPanel({
           <span
             className={`w-2.5 h-2.5 rounded-full ${
               sessionActive
-                ? state === 'user_speaking'
+                ? state === 'recording' || state === 'user_speaking'
                   ? 'bg-emerald-500 animate-ping'
-                  : state === 'ai_speaking'
+                  : state === 'speaking' || state === 'ai_speaking'
                   ? 'bg-[#C49A52] animate-pulse'
+                  : state === 'transcribing'
+                  ? 'bg-purple-500 animate-pulse'
                   : 'bg-[#315E91] animate-pulse'
                 : 'bg-slate-300'
             }`}
@@ -108,26 +115,46 @@ export default function VoiceSessionPanel({
       <MicrophoneControl
         isSessionActive={sessionActive}
         isMuted={isMuted}
+        isSpeaking={isSpeaking}
+        canReplay={canReplay}
         state={state}
         onToggleSession={onToggleSession}
         onToggleMute={onToggleMute}
         onInterrupt={onInterrupt}
+        onReplay={onReplay}
+        onStopSpeaking={onStopSpeaking}
+        onManualRecord={onManualRecord}
+        isRecording={isRecording}
       />
 
       {/* Conversational Prompt Hint */}
       <div className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed pt-2">
         {!sessionActive ? (
-          <p>Tap the microphone to begin conversational legal inquiry with real-time barge-in capability.</p>
-        ) : state === 'ai_speaking' ? (
+          <p>Start a voice session to ask a legal question and hear the response.</p>
+        ) : state === 'speaking' || state === 'ai_speaking' ? (
           <p className="text-[#C49A52] font-medium">
-            AI is speaking. Simply talk over to interrupt naturally, or tap Interrupt.
+            AI response is being spoken. Tap the button or Stop Speaking to interrupt.
           </p>
-        ) : state === 'user_speaking' ? (
+        ) : state === 'recording' || state === 'user_speaking' ? (
           <p className="text-emerald-700 font-medium">
-            Listening to your legal inquiry...
+            Recording your voice... Tap the square button when finished speaking.
           </p>
+        ) : state === 'transcribing' ? (
+          <p className="text-purple-700 font-medium">
+            Local Whisper (CPU) is transcribing your speech privately...
+          </p>
+        ) : state === 'processing' ? (
+          <p>Submitting the recognized question to the legal reasoning engine...</p>
+        ) : state === 'generating' || state === 'ai_generating' ? (
+          <p>Nemotron is generating a grounded legal response. You can interrupt this request.</p>
+        ) : state === 'completed' ? (
+          <p>Response complete. Tap the microphone to ask another question or replay the audio.</p>
+        ) : state === 'muted' ? (
+          <p>The microphone is muted. Unmute it when you are ready to record.</p>
+        ) : state === 'error' ? (
+          <p>Resolve the error displayed above, then tap the mic to try again.</p>
         ) : (
-          <p>Speak naturally. Background noise suppression and Silero VAD are active.</p>
+          <p>Tap the microphone to begin speaking your question.</p>
         )}
       </div>
     </div>

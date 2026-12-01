@@ -66,7 +66,11 @@ export const uploadDocument = async (req, res) => {
     const requestedCaseId = req.body.caseId || req.query.caseId;
 
     if (requestedCaseId) {
-      if (!mongoose.Types.ObjectId.isValid(requestedCaseId)) {
+      if (
+        typeof requestedCaseId !== 'string' ||
+        !/^[a-f\d]{24}$/i.test(requestedCaseId) ||
+        !mongoose.Types.ObjectId.isValid(requestedCaseId)
+      ) {
         return res.status(400).json({
           success: false,
           error: { code: 'INVALID_CASE_ID', message: 'Provided caseId has invalid ObjectId format' },
@@ -81,7 +85,7 @@ export const uploadDocument = async (req, res) => {
         });
       }
 
-      // Check authorization: must be case owner or accepted member with document permission
+      // Uploading into a case requires management permission, not read-only access.
       const isOwner = caseDoc.ownerId.equals(userId);
       let hasMemberAccess = false;
 
@@ -91,12 +95,7 @@ export const uploadDocument = async (req, res) => {
           userId,
           status: 'Accepted',
         });
-        if (
-          membership &&
-          (membership.permissions?.includes('manage_documents') ||
-            membership.permissions?.includes('view_documents') ||
-            membership.role === 'Lead Attorney')
-        ) {
+        if (membership?.permissions?.includes('manage_documents')) {
           hasMemberAccess = true;
         }
       }
@@ -106,7 +105,7 @@ export const uploadDocument = async (req, res) => {
           success: false,
           error: {
             code: 'UNAUTHORIZED_CASE_ACCESS',
-            message: 'You do not have permission to attach documents to this case matter',
+            message: 'You do not have permission to upload documents to this case matter',
           },
         });
       }
@@ -289,9 +288,17 @@ export const listUserDocuments = async (req, res) => {
       filter.status = String(status).toLowerCase();
     }
     if (caseId) {
-      if (mongoose.Types.ObjectId.isValid(caseId)) {
-        filter.caseId = caseId;
+      if (
+        typeof caseId !== 'string' ||
+        !/^[a-f\d]{24}$/i.test(caseId) ||
+        !mongoose.Types.ObjectId.isValid(caseId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ID', message: 'Invalid case identifier format' },
+        });
       }
+      filter.caseId = caseId;
     }
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
@@ -505,7 +512,11 @@ export const verifyDocAccess = async (req, doc) => {
       status: 'Accepted',
     });
 
-    if (membership) {
+    if (
+      membership &&
+      Array.isArray(membership.permissions) &&
+      membership.permissions.includes('view_documents')
+    ) {
       return { caseDoc, role: membership.role, permissions: membership.permissions, isOwner: false };
     }
   }
@@ -3346,8 +3357,8 @@ export const indexDocument = async (req, res) => {
         status: indexResult.status || (indexResult.success ? 'completed' : 'failed'),
         indexedAt: new Date(),
         chunkCount: indexResult.indexedChunks || 0,
-        embeddingModel: indexResult.embeddingModel || 'gemini-embedding-2',
-        embeddingDimension: indexResult.embeddingDimension || 768,
+        embeddingModel: indexResult.embeddingModel || 'nvidia/nemotron-3.5-embed-1b',
+        embeddingDimension: indexResult.embeddingDimension || 2048,
         collectionName: indexResult.collectionName || 'case_document_chunks',
         errorCode: indexResult.error || null,
         lastError: indexResult.error ? indexResult.message : null,

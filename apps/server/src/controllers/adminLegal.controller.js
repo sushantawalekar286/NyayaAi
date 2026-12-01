@@ -8,6 +8,7 @@ import {
   syncProvisionsFromChunks,
   getCorpusStats,
 } from '../services/legalSync.service.js';
+import { recordAuditLog } from '../utils/audit.util.js';
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 const AI_SERVICE_SECRET = process.env.AI_SERVICE_SECRET || 'nyaya-ai-local-dev-secret';
@@ -126,6 +127,17 @@ export const triggerCorpusIngestion = async (req, res, next) => {
       }
     }
 
+    await recordAuditLog({
+      req,
+      action: 'ADMIN_LEGAL_CORPUS_INGESTION',
+      resourceType: 'legal_corpus',
+      metadata: {
+        dryRun: Boolean(dryRun),
+        sourceCount: Array.isArray(sourceIds) ? sourceIds.length : null,
+        syncDatabase: Boolean(syncDatabase),
+      },
+    });
+
     res.status(200).json({
       success: true,
       message: dryRun
@@ -207,6 +219,13 @@ export const retryCorpusIngestion = async (req, res, next) => {
       }
     );
 
+    await recordAuditLog({
+      req,
+      action: 'ADMIN_LEGAL_CORPUS_INGESTION_RETRY',
+      resourceType: 'legal_corpus',
+      metadata: { sourceCount: failedSourceIds.length },
+    });
+
     res.status(200).json({
       success: true,
       message: `Retried ingestion for ${failedSourceIds.length} sources`,
@@ -267,6 +286,16 @@ export const syncCorpusToDatabase = async (req, res, next) => {
         }
       }
     }
+
+    await recordAuditLog({
+      req,
+      action: 'ADMIN_LEGAL_CORPUS_DATABASE_SYNC',
+      resourceType: 'legal_corpus',
+      metadata: {
+        sourcesCount: syncedSources.length,
+        provisionsSyncCount: provisionSyncSummary.length,
+      },
+    });
 
     res.status(200).json({
       success: true,

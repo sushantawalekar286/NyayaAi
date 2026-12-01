@@ -3,6 +3,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, status
 from pydantic import BaseModel
 from app.core.config import settings
 from app.services.ingestion_manager import run_ingestion_pipeline
+from app.core.internal_auth import verify_internal_secret
 import os
 import json
 
@@ -23,11 +24,7 @@ def trigger_ingestion(
     Internal endpoint invoked by Node.js Gateway to process legal PDFs.
     Requires server-to-server X-AI-Service-Secret header.
     """
-    if settings.AI_SERVICE_SECRET and x_ai_service_secret != settings.AI_SERVICE_SECRET:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unauthorized: Invalid internal AI service secret",
-        )
+    verify_internal_secret(x_ai_service_secret)
 
     report = run_ingestion_pipeline(
         source_ids=payload.source_ids,
@@ -46,11 +43,7 @@ def get_ingestion_status(
     """
     Internal endpoint invoked by Node.js Gateway to fetch corpus processing statistics.
     """
-    if settings.AI_SERVICE_SECRET and x_ai_service_secret != settings.AI_SERVICE_SECRET:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unauthorized: Invalid internal AI service secret",
-        )
+    verify_internal_secret(x_ai_service_secret)
 
     report_path = "data/legal-corpus/metadata/ingestion-report.json"
     if os.path.exists(report_path):

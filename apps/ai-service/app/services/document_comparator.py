@@ -769,16 +769,16 @@ class DocumentComparator:
         financial: List[FinancialTermComparisonItem],
     ) -> Tuple[str, str, Optional[str]]:
         """
-        Attempts Gemini Live Generation with bounded prompt and untrusted content boundaries.
+        Attempts NVIDIA Nemotron Live Generation with bounded prompt and untrusted content boundaries.
         Falls back gracefully to deterministic synthesis if API is offline or restricted.
         """
         prompt = self._build_gemini_comparison_prompt(request, docs, similarities, differences)
 
         try:
-            summary, model = self._invoke_gemini(prompt)
-            return summary, "GEMINI", model
+            summary, model = self._invoke_nvidia(prompt)
+            return summary, "NVIDIA_NEMOTRON", model
         except Exception as e:
-            logger.info(f"Gemini comparison fallback triggered: {e}. Generating deterministic summary.")
+            logger.info(f"NVIDIA Nemotron comparison fallback triggered: {e}. Generating deterministic summary.")
             fallback_summary = self._synthesize_deterministic_summary(docs, request.comparisonType, similarities, differences, financial)
             return fallback_summary, "DETERMINISTIC_FALLBACK", "deterministic-comparator-v1"
 
@@ -808,21 +808,12 @@ COMPARISON TYPE: {request.comparisonType.value}
         prompt += "\nSynthesize a structured, neutral comparison summary in 3-4 paragraphs highlighting key differences, shared provisions, and verification caveats:"
         return prompt
 
-    def _invoke_gemini(self, prompt: str) -> Tuple[str, str]:
-        api_key = settings.GEMINI_API_KEY
-        if not api_key or len(api_key.strip()) < 5:
-            raise RuntimeError("GEMINI_API_KEY is not configured")
+    def _invoke_nvidia(self, prompt: str) -> Tuple[str, str]:
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
 
-        from google import genai
-        client = genai.Client(api_key=api_key)
-        model = settings.GEMINI_GENERATION_MODEL
-
-        response = client.models.generate_content(
-            model=model,
-            contents=prompt,
-        )
-        text = response.text or ""
-        return text.strip(), model
+        gen_service = NvidiaGenerationService(NvidiaClient(api_key=settings.NVIDIA_API_KEY))
+        res = gen_service.generate_text(prompt=prompt, temperature=0.15)
+        return res["text"], res["model"]
 
     def _synthesize_deterministic_summary(
         self,

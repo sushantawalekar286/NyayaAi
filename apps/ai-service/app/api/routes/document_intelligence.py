@@ -17,13 +17,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Internal Legal Document Intelligence"])
 
 
-def _verify_internal_secret(x_ai_service_secret: Optional[str] = Header(None, alias="X-AI-Service-Secret")):
-    """Validates server-to-server internal secret."""
-    if settings.AI_SERVICE_SECRET and x_ai_service_secret != settings.AI_SERVICE_SECRET:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unauthorized: Invalid internal AI service secret",
-        )
+from app.core.internal_auth import verify_internal_secret as _verify_internal_secret
 
 
 @router.post("/internal/documents/classify", response_model=ClassificationResult)

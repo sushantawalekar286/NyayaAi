@@ -559,18 +559,18 @@ class TestLegalNoticeAnalysis(unittest.TestCase):
             "potentialInconsistencies": [],
         }
 
-        mock_response = MagicMock()
-        mock_response.text = f"```json\n{json.dumps(mock_gemini_json)}\n```"
-
         mock_client = MagicMock()
-        mock_client.models.generate_content.return_value = mock_response
+        mock_client.generate_json.return_value = {
+            "data": mock_gemini_json,
+            "model": "nvidia/nemotron-3.5-bolt-e4b",
+        }
 
         from app.services.legal_notice_analyzer import LegalNoticeAnalyzer
-        analyzer = LegalNoticeAnalyzer(model_name="gemini-3.8-flash", api_key="valid-test-key-12345")
-        analyzer._genai_client = mock_client
+        analyzer = LegalNoticeAnalyzer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-valid-test-key-12345")
+        analyzer._nvidia_service = mock_client
 
         req = LegalNoticeAnalysisRequest(
-            documentId="doc-gemini-notice",
+            documentId="doc-nvidia-notice",
             fileName="notice.pdf",
             format="PDF",
             paragraphs=self.sample_paragraphs,
@@ -580,15 +580,14 @@ class TestLegalNoticeAnalysis(unittest.TestCase):
         )
         res = analyzer.analyze_legal_notice(req)
         self.assertTrue(res.success)
-        self.assertEqual(res.analysis.generation_mode, "GEMINI")
+        self.assertEqual(res.analysis.generation_mode, "NVIDIA_NEMOTRON")
         self.assertTrue(res.analysis.is_live_generated)
-        self.assertTrue(res.analysis.gemini_success)
         self.assertEqual(res.analysis.notice_identification.notice_type, "CHEQUE_DISHONOUR")
 
-    def test_gemini_auth_failure_fallback(self):
-        """Test fallback with GEMINI_AUTH_FAILED when Gemini returns 401 unauthorized."""
+    def test_nvidia_auth_failure_fallback(self):
+        """Test fallback with NVIDIA_AUTH_FAILED when provider returns 401 unauthorized."""
         with patch.object(default_legal_notice_analyzer, "_invoke_gemini_legal_notice_analysis", side_effect=Exception("401 Unauthorized: Invalid API Key")), \
-             patch.object(settings, "GEMINI_API_KEY", "invalid-key"), \
+             patch.object(settings, "NVIDIA_API_KEY", "nvapi-invalid-key-123456"), \
              patch.object(settings, "APP_ENV", "production"):
             req = LegalNoticeAnalysisRequest(
                 documentId="doc-auth-fail",
@@ -601,12 +600,12 @@ class TestLegalNoticeAnalysis(unittest.TestCase):
             res = default_legal_notice_analyzer.analyze_legal_notice(req)
             self.assertTrue(res.success)
             self.assertEqual(res.analysis.generation_mode, "DETERMINISTIC_FALLBACK")
-            self.assertEqual(res.analysis.fallback_reason, "GEMINI_AUTH_FAILED")
+            self.assertEqual(res.analysis.fallback_reason, "NVIDIA_AUTH_FAILED")
 
-    def test_gemini_timeout_fallback(self):
-        """Test fallback with GEMINI_TIMEOUT when Gemini call times out."""
+    def test_nvidia_timeout_fallback(self):
+        """Test fallback with NVIDIA_TIMEOUT when provider call times out."""
         with patch.object(default_legal_notice_analyzer, "_invoke_gemini_legal_notice_analysis", side_effect=Exception("Request timed out")), \
-             patch.object(settings, "GEMINI_API_KEY", "test-key"), \
+             patch.object(settings, "NVIDIA_API_KEY", "nvapi-test-key-123456"), \
              patch.object(settings, "APP_ENV", "production"):
             req = LegalNoticeAnalysisRequest(
                 documentId="doc-timeout",
@@ -619,7 +618,7 @@ class TestLegalNoticeAnalysis(unittest.TestCase):
             res = default_legal_notice_analyzer.analyze_legal_notice(req)
             self.assertTrue(res.success)
             self.assertEqual(res.analysis.generation_mode, "DETERMINISTIC_FALLBACK")
-            self.assertEqual(res.analysis.fallback_reason, "GEMINI_TIMEOUT")
+            self.assertEqual(res.analysis.fallback_reason, "NVIDIA_TIMEOUT")
 
     def test_anti_prompt_injection(self):
         """Test that prompt injection inside document content is neutralized by boundary tags."""

@@ -16,16 +16,7 @@ logger = logging.getLogger("nyaya.api.document_rag")
 router = APIRouter(tags=["Internal Document RAG & Chat"])
 
 
-def _verify_internal_secret(
-    x_ai_service_secret: Optional[str] = Header(None, alias="X-AI-Service-Secret")
-):
-    """Validates server-to-server internal secret."""
-    expected = settings.AI_SERVICE_SECRET or "nyaya-ai-local-dev-secret"
-    if x_ai_service_secret != expected:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unauthorized internal AI service request.",
-        )
+from app.core.internal_auth import verify_internal_secret as _verify_internal_secret
 
 
 @router.post("/internal/documents/index", response_model=DocumentIndexResponse)

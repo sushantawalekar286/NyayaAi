@@ -111,11 +111,22 @@ class DocumentRetriever:
         """Queries Qdrant case_document_chunks with owner and document filters."""
         # Check Qdrant reachability
         health = self.qdrant_service.check_health()
-        if not health.get("qdrantReachable") and not (
+        is_mock_qdrant = (
             self.qdrant_service.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1"
-        ):
+        )
+        if not health.get("qdrantReachable") and not is_mock_qdrant:
             logger.info("Qdrant unreachable, skipping semantic retrieval.")
             return None
+        if not is_mock_qdrant:
+            collection_status = health.get("collections", {}).get("case_document_chunks", {})
+            if (
+                collection_status.get("exists") is not True
+                or collection_status.get("compatible") is not True
+                or not collection_status.get("points_count")
+                or health.get("modelProvenanceVerified") is not True
+            ):
+                logger.info("Case-document collection is not verified for semantic retrieval.")
+                return None
 
         # Check embedding generation
         try:
@@ -205,9 +216,9 @@ class DocumentRetriever:
                     )
                 )
 
-            search_results = client.search(
+            search_results = client.query_points(
                 collection_name="case_document_chunks",
-                query_vector=query_vector,
+                query=query_vector,
                 query_filter=qmodels.Filter(must=must_conditions),
                 limit=top_k,
                 score_threshold=score_threshold,
@@ -219,7 +230,7 @@ class DocumentRetriever:
                     "score": round(float(hit.score), 4),
                     "payload": hit.payload,
                 }
-                for hit in search_results
+                for hit in search_results.points
             ]
             return self._format_hits(hits)
         except Exception as e:

@@ -112,12 +112,12 @@ describe('NyayaAI Phase 10: Case-Linked Precedent Persistence Test Suite', () =>
     });
     viewerToken = (await viewerRes.json()).data?.accessToken;
 
-    // 4. Stranger User (No case membership)
+    // 4. Stranger Lawyer (Case Workshop access, but no case membership)
     strangerUser = await User.create({
       fullName: 'Third Party Stranger',
       email: 'stranger.precedent@nyaya-ai.in',
       passwordHash: passHash,
-      role: 'Citizen',
+      role: 'Lawyer',
       isActive: true,
       isVerified: true,
     });

@@ -28,6 +28,7 @@ describe('NyayaAI Phase 10: Legal Research Assistant & Precedent Intelligence Te
     process.env.NODE_ENV = 'test';
     process.env.JWT_SECRET = 'test-suite-super-secret-jwt-key-min-32-chars-long';
     process.env.COOKIE_SECRET = 'test-suite-cookie-secret-min-32-chars-long';
+    process.env.AI_SERVICE_URL = 'http://127.0.0.1:0';
 
     if (mongoose.connection.readyState === 0) {
       await mongoose.connect(TEST_DB_URI, { serverSelectionTimeoutMS: 5000 });
@@ -219,7 +220,7 @@ describe('NyayaAI Phase 10: Legal Research Assistant & Precedent Intelligence Te
       assert.equal(data.error.code, 'FORBIDDEN');
     });
 
-    it('should permit case member with view_research permission to research case', async () => {
+    it('should authorize a case member and report AI unavailability without fallback content', async () => {
       const res = await fetch(`${BASE_URL}/research/assistant`, {
         method: 'POST',
         headers: {
@@ -231,13 +232,15 @@ describe('NyayaAI Phase 10: Legal Research Assistant & Precedent Intelligence Te
           caseId: testCaseId,
         }),
       });
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 503);
       const body = await res.json();
-      assert.equal(body.success, true);
-      assert.equal(body.data.caseId, testCaseId);
+      assert.equal(body.success, false);
+      assert.equal(body.error.code, 'AI_SERVICE_UNAVAILABLE');
+      assert.equal(body.error.message, 'AI Intelligence legal research service is temporarily unreachable.');
+      assert.equal(body.data, undefined);
     });
 
-    it('should permit case owner to conduct case-linked research', async () => {
+    it('should authorize a case owner and report AI unavailability without fallback content', async () => {
       const res = await fetch(`${BASE_URL}/research/assistant`, {
         method: 'POST',
         headers: {
@@ -249,15 +252,17 @@ describe('NyayaAI Phase 10: Legal Research Assistant & Precedent Intelligence Te
           caseId: testCaseId,
         }),
       });
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 503);
       const body = await res.json();
-      assert.equal(body.success, true);
-      assert.ok(body.data.synthesis);
+      assert.equal(body.success, false);
+      assert.equal(body.error.code, 'AI_SERVICE_UNAVAILABLE');
+      assert.equal(body.error.message, 'AI Intelligence legal research service is temporarily unreachable.');
+      assert.equal(body.data, undefined);
     });
   });
 
   describe('3. Global Legal Research Synthesis', () => {
-    it('should successfully return structured research memorandum for global query', async () => {
+    it('should surface AI service unavailability instead of returning synthesized fallback content', async () => {
       const res = await fetch(`${BASE_URL}/research/assistant`, {
         method: 'POST',
         headers: {
@@ -269,18 +274,15 @@ describe('NyayaAI Phase 10: Legal Research Assistant & Precedent Intelligence Te
           limit: 3,
         }),
       });
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 503);
       const body = await res.json();
-      assert.equal(body.success, true);
-      assert.ok(body.data.synthesis);
-      assert.ok(Array.isArray(body.data.authorities));
-      assert.ok(Array.isArray(body.data.statutes));
-      assert.ok(Array.isArray(body.data.keyTakeaways));
-      assert.ok(body.data.verification);
-      assert.ok(body.data.retrievalMode);
+      assert.equal(body.success, false);
+      assert.equal(body.error.code, 'AI_SERVICE_UNAVAILABLE');
+      assert.equal(body.error.message, 'AI Intelligence legal research service is temporarily unreachable.');
+      assert.equal(body.data, undefined);
     });
 
-    it('should work via the /synthesize endpoint alias', async () => {
+    it('should surface AI service unavailability on the /synthesize alias', async () => {
       const res = await fetch(`${BASE_URL}/research/synthesize`, {
         method: 'POST',
         headers: {
@@ -292,10 +294,48 @@ describe('NyayaAI Phase 10: Legal Research Assistant & Precedent Intelligence Te
           limit: 2,
         }),
       });
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 503);
       const body = await res.json();
-      assert.equal(body.success, true);
-      assert.ok(body.data.synthesis);
+      assert.equal(body.success, false);
+      assert.equal(body.error.code, 'AI_SERVICE_UNAVAILABLE');
+      assert.equal(body.error.message, 'AI Intelligence legal research service is temporarily unreachable.');
+      assert.equal(body.data, undefined);
+    });
+
+    it('should preserve the safe upstream analysis error message', async () => {
+      const upstreamMessage = 'NVIDIA Nemotron returned an invalid structured analysis; no legal findings were accepted.';
+      const mockAiServer = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ detail: upstreamMessage }));
+        });
+      });
+      await new Promise((resolve) => mockAiServer.listen(0, '127.0.0.1', resolve));
+      const { port } = mockAiServer.address();
+      const previousAiServiceUrl = process.env.AI_SERVICE_URL;
+      process.env.AI_SERVICE_URL = `http://127.0.0.1:${port}`;
+
+      try {
+        const res = await fetch(`${BASE_URL}/research/assistant`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${lawyerToken}`,
+          },
+          body: JSON.stringify({ query: 'A valid legal research question about arrest safeguards' }),
+        });
+        assert.equal(res.status, 502);
+        const body = await res.json();
+        assert.equal(body.error.code, 'AI_RESEARCH_FAILED');
+        assert.equal(body.error.message, upstreamMessage);
+        assert.equal(body.data, undefined);
+      } finally {
+        process.env.AI_SERVICE_URL = previousAiServiceUrl;
+        await new Promise((resolve, reject) => {
+          mockAiServer.close((error) => (error ? reject(error) : resolve()));
+        });
+      }
     });
   });
 
@@ -375,6 +415,161 @@ describe('NyayaAI Phase 10: Legal Research Assistant & Precedent Intelligence Te
       assert.equal(body.success, true);
       assert.ok(body.data.judgments.length > 0);
       assert.equal(body.data.judgments[0].neutralCitation, '2017 INSC 644');
+    });
+  });
+
+  describe('6. Situation-Based Research Gateway', () => {
+    it('should require authentication for situation research', async () => {
+      const res = await fetch(`${BASE_URL}/research/situation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ situation: 'A sufficiently long situation description.' }),
+      });
+      assert.equal(res.status, 401);
+    });
+
+    it('should reject missing or short situation text without invoking the AI service', async () => {
+      const res = await fetch(`${BASE_URL}/research/situation`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${lawyerToken}`,
+        },
+        body: JSON.stringify({ situation: 'short' }),
+      });
+      assert.equal(res.status, 400);
+      const body = await res.json();
+      assert.equal(body.error.code, 'VALIDATION_ERROR');
+    });
+
+    it('should allow optional details to be omitted but validate supplied field types', async () => {
+      const res = await fetch(`${BASE_URL}/research/situation`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${lawyerToken}`,
+        },
+        body: JSON.stringify({
+          situation: 'A sufficiently long situation description.',
+          evidenceAvailable: 42,
+        }),
+      });
+      assert.equal(res.status, 400);
+      const body = await res.json();
+      assert.equal(body.error.code, 'VALIDATION_ERROR');
+    });
+
+    it('should forward each current situation and surface AI failures without a static success', async () => {
+      const previousAiUrl = process.env.AI_SERVICE_URL;
+      const previousAiSecret = process.env.AI_SERVICE_SECRET;
+      const received = [];
+      let aiStatus = 200;
+      const aiServer = http.createServer((request, response) => {
+        let body = '';
+        request.setEncoding('utf8');
+        request.on('data', (chunk) => {
+          body += chunk;
+        });
+        request.on('end', () => {
+          const payload = JSON.parse(body);
+          received.push({
+            payload,
+            requestId: request.headers['x-research-request-id'],
+          });
+          response.writeHead(aiStatus, { 'Content-Type': 'application/json' });
+          response.end(JSON.stringify(
+            aiStatus === 200
+              ? { situationSummary: `Processed: ${payload.situation}` }
+              : { detail: 'Test AI service unavailable.' }
+          ));
+        });
+      });
+
+      await new Promise((resolve) => aiServer.listen(0, '127.0.0.1', resolve));
+      const aiAddress = aiServer.address();
+      process.env.AI_SERVICE_URL = `http://127.0.0.1:${aiAddress.port}`;
+      process.env.AI_SERVICE_SECRET = 'test-situation-research-secret';
+
+      try {
+        const situations = [
+          'A person is arrested without being informed of the grounds of arrest. His family is not informed, and he is allegedly kept in custody without being produced before a magistrate within 24 hours.',
+          'A person purchases a residential property through a registered sale deed. Several months later, another person claims ownership of the same property using an older agreement. The buyer discovers that the seller may have concealed an existing dispute.',
+          "A student receives a phone call from someone claiming to be a bank officer. The caller asks the student to share an OTP to verify the bank account. After sharing it, ₹45,000 is transferred from the student's account without authorization. The student has transaction records and call details.",
+        ];
+
+        const responses = [];
+        for (const situation of situations) {
+          const response = await fetch(`${BASE_URL}/research/situation`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${lawyerToken}`,
+            },
+            body: JSON.stringify({ situation }),
+          });
+          const body = await response.json();
+          responses.push({ response, body, situation });
+        }
+
+        assert.equal(received.length, situations.length);
+        for (let index = 0; index < situations.length; index += 1) {
+          const { response, body, situation } = responses[index];
+          assert.equal(response.status, 200);
+          assert.equal(received[index].payload.situation, situation);
+          assert.equal(body.data.situationSummary, `Processed: ${situation}`);
+          assert.equal(body.requestId, received[index].requestId);
+          assert.match(body.requestId, /^[0-9a-f-]{36}$/i);
+          assert.equal(response.headers.get('x-research-request-id'), body.requestId);
+        }
+        assert.equal(new Set(responses.map(({ body }) => body.data.situationSummary)).size, 3);
+
+        aiStatus = 503;
+        const upstreamFailure = await fetch(`${BASE_URL}/research/situation`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${lawyerToken}`,
+          },
+          body: JSON.stringify({ situation: situations[0] }),
+        });
+        const upstreamFailureBody = await upstreamFailure.json();
+        assert.equal(upstreamFailure.status, 503);
+        assert.equal(upstreamFailureBody.success, false);
+        assert.equal(upstreamFailureBody.data, undefined);
+        assert.equal(
+          upstreamFailureBody.requestId,
+          upstreamFailure.headers.get('x-research-request-id')
+        );
+
+        process.env.AI_SERVICE_URL = 'http://127.0.0.1:0';
+        for (let index = 0; index < situations.length; index += 1) {
+          const response = await fetch(`${BASE_URL}/research/situation`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${lawyerToken}`,
+            },
+            body: JSON.stringify({ situation: situations[index] }),
+          });
+          const body = await response.json();
+          assert.equal(response.status, 503);
+          assert.equal(body.success, false);
+          assert.equal(body.data, undefined);
+          assert.equal(body.requestId, response.headers.get('x-research-request-id'));
+          console.info(
+            `[P0.15.2] test-${String.fromCharCode(65 + index)} ` +
+            `status=${response.status} requestId=${body.requestId}`
+          );
+        }
+      } finally {
+        if (previousAiUrl === undefined) delete process.env.AI_SERVICE_URL;
+        else process.env.AI_SERVICE_URL = previousAiUrl;
+        if (previousAiSecret === undefined) delete process.env.AI_SERVICE_SECRET;
+        else process.env.AI_SERVICE_SECRET = previousAiSecret;
+        await new Promise((resolve, reject) => {
+          aiServer.close((error) => (error ? reject(error) : resolve()));
+        });
+      }
     });
   });
 });

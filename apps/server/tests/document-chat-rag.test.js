@@ -183,7 +183,7 @@ describe('Phase 8 Step 10: Document-Specific RAG & Chat Engine', () => {
       fullName: 'Citizen Alpha',
       email: 'citizen.alpha.chatrag@testnyaya.com',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -191,7 +191,7 @@ describe('Phase 8 Step 10: Document-Specific RAG & Chat Engine', () => {
       fullName: 'Citizen Beta',
       email: 'citizen.beta.chatrag@testnyaya.com',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 

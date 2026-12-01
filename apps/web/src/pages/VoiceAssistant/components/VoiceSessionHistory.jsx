@@ -142,7 +142,9 @@ export default function VoiceSessionHistory({
                   </span>
                   {t.timestamp && (
                     <span className="text-slate-400 font-mono">
-                      {new Date(t.timestamp * 1000).toLocaleTimeString()}
+                      {new Date(
+                        typeof t.timestamp === 'number' ? t.timestamp * 1000 : t.timestamp
+                      ).toLocaleTimeString()}
                     </span>
                   )}
                 </div>

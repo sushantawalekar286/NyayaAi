@@ -57,7 +57,11 @@ export const createTimelineEvent = async (req, res) => {
     // Tenancy guard: verify document reference belongs strictly to this case
     let validatedDocId = null;
     if (documentId) {
-      if (!mongoose.Types.ObjectId.isValid(documentId)) {
+      if (
+        typeof documentId !== 'string' ||
+        !/^[a-f\d]{24}$/i.test(documentId) ||
+        !mongoose.Types.ObjectId.isValid(documentId)
+      ) {
         return res.status(400).json({
           success: false,
           error: { code: 'INVALID_ID', message: 'Invalid document identifier format' },

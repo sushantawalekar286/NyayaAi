@@ -72,7 +72,11 @@ export default function LiveTranscript({
                   </span>
                   {turn.timestamp && (
                     <span className="text-slate-400 font-mono">
-                      {new Date(turn.timestamp * 1000).toLocaleTimeString([], {
+                      {new Date(
+                        typeof turn.timestamp === 'number'
+                          ? turn.timestamp * 1000
+                          : turn.timestamp
+                      ).toLocaleTimeString([], {
                         minute: '2-digit',
                         second: '2-digit',
                       })}

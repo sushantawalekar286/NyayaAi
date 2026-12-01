@@ -210,7 +210,7 @@ describe('Phase 8 Step 11: Multi-Document Comparison Engine', () => {
       fullName: 'Citizen Alpha',
       email: 'citizen.alpha.comp@testnyaya.com',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -218,7 +218,7 @@ describe('Phase 8 Step 11: Multi-Document Comparison Engine', () => {
       fullName: 'Citizen Beta',
       email: 'citizen.beta.comp@testnyaya.com',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -480,7 +480,7 @@ describe('Phase 8 Step 11: Multi-Document Comparison Engine', () => {
     assert.ok(data.count >= 1);
   });
 
-  it('11. Anti-IDOR: Citizen B cannot retrieve Citizen A comparison with 403 FORBIDDEN', async () => {
+  it('11. Anti-IDOR: Law Student B cannot retrieve Law Student A comparison with 403 FORBIDDEN', async () => {
     const res = await fetch(`${BASE_URL}/documents/comparisons/${createdComparisonId}`, {
       method: 'GET',
       headers: {
@@ -553,7 +553,7 @@ describe('Phase 8 Step 11: Multi-Document Comparison Engine', () => {
     await comp.save();
   });
 
-  it('16. Anti-IDOR: Citizen B cannot delete Citizen A comparison with 403', async () => {
+  it('16. Anti-IDOR: Law Student B cannot delete Law Student A comparison with 403', async () => {
     const res = await fetch(`${BASE_URL}/documents/comparisons/${createdComparisonId}`, {
       method: 'DELETE',
       headers: {

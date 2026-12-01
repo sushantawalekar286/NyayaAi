@@ -216,14 +216,14 @@ describe('Phase 8 Step 4: Multi-Format Document Extraction & Processing Pipeline
       fullName: 'Vikram Mehta',
       email: 'vikram.mehta@nyaya-ai.in',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
     });
 
     citizenB = await User.create({
       fullName: 'Ananya Deshmukh',
       email: 'ananya.deshmukh@nyaya-ai.in',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
     });
 
     const loginResA = await fetch(`${BASE_URL}/auth/login`, {

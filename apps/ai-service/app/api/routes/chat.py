@@ -14,13 +14,7 @@ from app.services.qdrant_service import default_qdrant_service
 router = APIRouter(tags=["Internal Legal Intelligence & RAG"])
 
 
-def _verify_internal_secret(x_ai_service_secret: Optional[str] = Header(None, alias="X-AI-Service-Secret")):
-    """Validates server-to-server internal secret."""
-    if settings.AI_SERVICE_SECRET and x_ai_service_secret != settings.AI_SERVICE_SECRET:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unauthorized: Invalid internal AI service secret",
-        )
+from app.core.internal_auth import verify_internal_secret as _verify_internal_secret
 
 
 @router.post("/internal/chat/generate", response_model=ChatGenerateResponse)

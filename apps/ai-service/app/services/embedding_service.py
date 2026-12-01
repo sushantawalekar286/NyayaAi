@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import math
 import logging
 from typing import List, Dict, Any, Optional
 
@@ -8,9 +9,9 @@ from app.core.config import settings
 
 logger = logging.getLogger("nyaya.embeddings")
 
-APPROVED_EMBEDDING_MODEL = settings.GEMINI_EMBEDDING_MODEL
-APPROVED_VECTOR_DIMENSION = settings.EMBEDDING_DIMENSION
-EMBEDDING_VERSION = "2.0"
+APPROVED_EMBEDDING_MODEL = settings.NVIDIA_EMBEDDING_MODEL
+APPROVED_VECTOR_DIMENSION = settings.NVIDIA_EMBEDDING_DIMENSION
+EMBEDDING_VERSION = "3.0-nvidia"
 
 
 class EmbeddingServiceError(Exception):
@@ -19,7 +20,7 @@ class EmbeddingServiceError(Exception):
 
 
 class MissingCredentialsError(EmbeddingServiceError):
-    """Raised when GEMINI_API_KEY is not configured and real vectors are requested."""
+    """Raised when NVIDIA_API_KEY is not configured and real vectors are requested."""
     pass
 
 
@@ -50,8 +51,8 @@ def normalize_text_for_embedding(text: str) -> str:
 
 class EmbeddingService:
     """
-    Dedicated Embedding Service interfacing Google Gemini API via official google-genai SDK.
-    Enforces gemini-embedding-2, Matryoshka Representation Learning (MRL) at 768-dimensional vectors.
+    Dedicated Embedding Service interfacing NVIDIA NIM API (nvidia/nemotron-3.5-embed-1b).
+    Enforces native 2048-dimensional L2-normalized vectors (or validated Matryoshka truncation).
     Enforces strict boundary isolation: mock vectors are solely permitted in explicit test suites.
     """
 
@@ -62,33 +63,35 @@ class EmbeddingService:
         dimension: Optional[int] = None,
         mock_mode: bool = False,
     ):
-        self.api_key = api_key if api_key is not None else settings.GEMINI_API_KEY
-        self.model_name = model_name or settings.GEMINI_EMBEDDING_MODEL
-        self.dimension = dimension or settings.EMBEDDING_DIMENSION
+        self.api_key = api_key if api_key is not None else settings.NVIDIA_API_KEY
+        self.model_name = model_name or settings.NVIDIA_EMBEDDING_MODEL
+        self.dimension = dimension or settings.NVIDIA_EMBEDDING_DIMENSION
         self.version = EMBEDDING_VERSION
         self.mock_mode = mock_mode
         self._client = None
 
     @property
     def is_live_ready(self) -> bool:
-        """Indicates whether real Google Gemini embedding credentials are configured."""
-        return bool(self.api_key and len(self.api_key) > 10 and not self.mock_mode)
+        """Indicates whether real NVIDIA embedding credentials are configured."""
+        from app.services.nvidia import NvidiaClient
+        return not self.mock_mode and NvidiaClient(api_key=self.api_key).is_configured
 
     def _get_client(self):
         if self._client is not None:
             return self._client
 
-        if not self.api_key or len(self.api_key) < 10:
+        from app.services.nvidia import NvidiaClient, NvidiaEmbeddingService, NvidiaModelConfig
+        cfg = NvidiaModelConfig(
+            embedding_model=self.model_name,
+            embedding_dimension=self.dimension,
+        )
+        client = NvidiaClient(api_key=self.api_key, config=cfg)
+        if not client.is_configured:
             raise MissingCredentialsError(
-                "GEMINI_API_KEY is not configured. Live semantic embedding generation is unavailable."
+                "NVIDIA_API_KEY is not configured. Live semantic embedding generation is unavailable."
             )
-
-        try:
-            from google import genai
-            self._client = genai.Client(api_key=self.api_key)
-            return self._client
-        except Exception as e:
-            raise EmbeddingServiceError(f"Failed to initialize Google GenAI client: {str(e)}") from e
+        self._client = NvidiaEmbeddingService(client)
+        return self._client
 
     def validate_vector(self, vector: List[float]) -> None:
         """Validates that vector dimensions and value types match approved specifications."""
@@ -96,6 +99,19 @@ class EmbeddingService:
             raise DimensionMismatchError(
                 f"Vector dimension mismatch: expected {self.dimension}, got {len(vector) if isinstance(vector, list) else type(vector)}."
             )
+        if any(not isinstance(value, (int, float)) or not math.isfinite(float(value)) for value in vector):
+            raise EmbeddingServiceError("Embedding vector contains a non-finite or non-numeric value.")
+
+    @staticmethod
+    def _provider_status_code(error: Exception) -> Optional[int]:
+        status_code = getattr(error, "status_code", None) or getattr(error, "code", None)
+        if status_code is None:
+            response = getattr(error, "response", None)
+            status_code = getattr(response, "status_code", None)
+        try:
+            return int(status_code) if status_code is not None else None
+        except (TypeError, ValueError):
+            return None
 
     def generate_embedding(
         self,
@@ -137,72 +153,48 @@ class EmbeddingService:
                 "version": self.version,
                 "dimension": self.dimension,
                 "task_type": effective_task,
+                "provider": "mock",
                 "is_mock": True,
+                "is_genuine": False,
             }
 
         # In live mode, verify credentials before any external network attempt
-        if not self.api_key or len(self.api_key) < 10:
+        if not self.is_live_ready:
             raise MissingCredentialsError(
-                "GEMINI_API_KEY is missing. Cannot perform live semantic vector generation."
+                "NVIDIA_API_KEY is missing. Cannot perform live semantic vector generation."
             )
 
-        client = self._get_client()
+        nvidia_embed = self._get_client()
+        input_type = nvidia_embed.map_task_to_input_type(task_type)
 
-        # Exponential backoff retry logic for transient network or rate limits
-        max_retries = 3
-        last_error = None
-        for attempt in range(max_retries):
-            try:
-                from google.genai import types
+        try:
+            res = nvidia_embed.embed_batch(
+                [normalized],
+                input_type=input_type,
+                dimension=self.dimension,
+            )
+            vector = res["vectors"][0]
+            self.validate_vector(vector)
 
-                # For gemini-embedding-2: output_dimensionality=768 MRL.
-                # Official documentation specifies task_type is NOT supported in EmbedContentConfig for gemini-embedding-2.
-                # For gemini-embedding-001: task_type is supported.
-                config_args = {"output_dimensionality": self.dimension}
-                if self.model_name == "gemini-embedding-001" and task_type:
-                    config_args["task_type"] = task_type
-
-                config = types.EmbedContentConfig(**config_args)
-
-                response = client.models.embed_content(
-                    model=self.model_name,
-                    contents=normalized,
-                    config=config,
-                )
-
-                if not response or not response.embeddings or len(response.embeddings) == 0:
-                    raise EmbeddingServiceError("Empty response received from Gemini embedding API.")
-
-                vector = response.embeddings[0].values
-                if len(vector) != self.dimension:
-                    raise DimensionMismatchError(
-                        f"Expected {self.dimension} dimensions from {self.model_name}, received {len(vector)}."
-                    )
-
-                logger.debug(
-                    "Generated embedding",
-                    extra={"model": self.model_name, "version": self.version, "dim": len(vector)},
-                )
-                return {
-                    "vector": [float(v) for v in vector],
-                    "model": self.model_name,
-                    "version": self.version,
-                    "dimension": len(vector),
-                    "task_type": effective_task,
-                    "is_mock": False,
-                }
-
-            except DimensionMismatchError:
-                raise
-            except Exception as e:
-                last_error = e
-                logger.warning(
-                    f"Embedding attempt {attempt + 1}/{max_retries} failed: {str(e)}"
-                )
-                if attempt < max_retries - 1:
-                    time.sleep(2 ** attempt)
-
-        raise EmbeddingServiceError(f"Embedding generation failed after {max_retries} attempts: {str(last_error)}")
+            logger.debug(
+                "Generated NVIDIA Nemotron embedding",
+                extra={"model": res["model"], "version": self.version, "dim": len(vector), "input_type": input_type},
+            )
+            return {
+                "vector": vector,
+                "model": res["model"],
+                "version": self.version,
+                "dimension": len(vector),
+                "task_type": effective_task,
+                "input_type": input_type,
+                "provider": "nvidia-nim",
+                "is_mock": False,
+                "is_genuine": True,
+            }
+        except DimensionMismatchError:
+            raise
+        except Exception as e:
+            raise EmbeddingServiceError(f"NVIDIA embedding generation failed: {str(e)}") from e
 
     def embed_query(self, query: str) -> List[float]:
         """Convenience method to generate an embedding for a search query."""
@@ -228,13 +220,22 @@ class EmbeddingService:
         if not texts:
             return []
 
-        embeddings = []
+        if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
+            return [self.generate_embedding(text, task_type=task_type) for text in texts]
+
+        nvidia_embed = self._get_client()
+        input_type = nvidia_embed.map_task_to_input_type(task_type)
+        embeddings: List[List[float]] = []
+
         for i in range(0, len(texts), batch_size):
-            batch = texts[i:i + batch_size]
-            for text in batch:
-                vec = self.generate_embedding(text, task_type=task_type)
+            batch = [normalize_text_for_embedding(t) for t in texts[i:i + batch_size]]
+            if any(not b for b in batch):
+                raise EmbeddingServiceError("Batch contains empty or whitespace-only text.")
+            res = nvidia_embed.embed_batch(batch, input_type=input_type, dimension=self.dimension)
+            for vec in res["vectors"]:
+                self.validate_vector(vec)
                 embeddings.append(vec)
-            if self.is_live_ready:
+            if self.is_live_ready and i + batch_size < len(texts):
                 time.sleep(0.05)
 
         return embeddings

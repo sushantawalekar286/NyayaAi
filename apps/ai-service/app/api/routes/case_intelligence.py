@@ -14,19 +14,7 @@ logger = logging.getLogger("nyaya.api.case_intelligence")
 router = APIRouter(tags=["Internal Case Intelligence"])
 
 
-def verify_internal_secret(x_ai_service_secret: Optional[str] = Header(None, alias="X-AI-Service-Secret")):
-    """
-    Validates server-to-server internal secret.
-    FastAPI is strictly an internal microservice and not exposed to public traffic.
-    """
-    expected_secret = settings.AI_SERVICE_SECRET
-    allowed_secrets = [expected_secret, "nyaya-ai-local-dev-secret"]
-    if not x_ai_service_secret or x_ai_service_secret not in allowed_secrets:
-        logger.warning("Unauthorized internal case intelligence access attempt")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Invalid or missing X-AI-Service-Secret",
-        )
+from app.core.internal_auth import verify_internal_secret
 
 
 @router.post(

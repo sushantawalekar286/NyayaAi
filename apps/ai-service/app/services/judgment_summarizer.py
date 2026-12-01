@@ -34,22 +34,19 @@ class JudgmentSummarizer:
             judgments_dir,
             "data/legal-corpus/raw/high-court-judgments",
         ]
-        self.model_name = model_name or settings.GEMINI_GENERATION_MODEL
-        self.api_key = api_key or settings.GEMINI_API_KEY
-        self._genai_client = None
+        self.model_name = model_name or settings.NVIDIA_CHAT_MODEL
+        self.api_key = api_key if api_key is not None else settings.NVIDIA_API_KEY
+        self._nvidia_service = None
 
     def _get_client(self):
-        if self._genai_client is not None:
-            return self._genai_client
-        if not self.api_key or len(self.api_key) < 10:
+        if self._nvidia_service is not None:
+            return self._nvidia_service
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
+        client = NvidiaClient(api_key=self.api_key)
+        if not client.is_configured:
             return None
-        try:
-            from google import genai
-            self._genai_client = genai.Client(api_key=self.api_key)
-            return self._genai_client
-        except Exception as e:
-            logger.warning(f"Could not initialize Google GenAI Client in JudgmentSummarizer: {e}")
-            return None
+        self._nvidia_service = NvidiaGenerationService(client)
+        return self._nvidia_service
 
     def find_local_judgment(self, identifier: str) -> Optional[Dict[str, Any]]:
         """Finds a judgment JSON record by case name, neutral citation, official citation, or file name."""
@@ -160,9 +157,9 @@ class JudgmentSummarizer:
             "isLiveGenerated": False,
         }
 
-        # Try enhancing with Gemini LLM if live client is available
-        client = self._get_client()
-        if client and bool(self.api_key and len(self.api_key) > 10):
+        # Try enhancing with NVIDIA Nemotron LLM if live client is available
+        gen_service = self._get_client()
+        if gen_service is not None and gen_service.is_live_ready:
             try:
                 prompt = f"""You are a Supreme Court of India Law Reporter editor drafting an official headnote summary.
 Base your summary SOLELY on the authoritative judgment data below. Do NOT invent legal principles or facts.
@@ -195,15 +192,13 @@ Produce an enhanced executive headnote synthesis highlighting:
 2. The core ratio decidendi in authoritative legal terms
 3. Practical guidance for trial courts and advocates.
 """
-                response = client.models.generate_content(
-                    model=self.model_name,
-                    contents=prompt,
-                )
-                if response and response.text:
-                    summary["executiveHeadnote"] = response.text.strip()
+                res = gen_service.generate_text(prompt=prompt, model=self.model_name, temperature=0.15)
+                if res and res.get("text"):
+                    summary["executiveHeadnote"] = res["text"].strip()
                     summary["isLiveGenerated"] = True
+                    summary["modelUsed"] = res.get("model") or self.model_name
             except Exception as e:
-                logger.warning(f"Live Gemini headnote enhancement skipped ({e}); using deterministic extraction.")
+                logger.warning(f"Live NVIDIA Nemotron headnote enhancement skipped ({e}); using deterministic extraction.")
 
         if "executiveHeadnote" not in summary:
             summary["executiveHeadnote"] = (

@@ -77,7 +77,7 @@ const documentComparisonSchema = new mongoose.Schema(
     },
     generationMode: {
       type: String,
-      enum: ['GEMINI', 'DETERMINISTIC_FALLBACK', null],
+      enum: ['NVIDIA_NEMOTRON', 'GEMINI', 'DETERMINISTIC_FALLBACK', null],
       default: null,
     },
     model: {

@@ -3,6 +3,13 @@ import mongoose from 'mongoose';
 import VoiceSession from '../models/VoiceSession.js';
 import Case from '../models/Case.js';
 import CaseMember from '../models/CaseMember.js';
+import {
+  endVoiceGeneration,
+  interruptVoiceGeneration,
+  issueVoiceSessionToken,
+  processVoiceTurn as generateVoiceTurn,
+  transcribeAudio,
+} from '../services/voice.ai.service.js';
 
 /**
  * Initialize a new authenticated real-time voice session.
@@ -10,7 +17,30 @@ import CaseMember from '../models/CaseMember.js';
  */
 export const createVoiceSession = async (req, res, next) => {
   try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid voice session request body',
+      });
+    }
+
     const { caseId, language = 'English', browserAudioConstraints = {} } = req.body;
+
+    if (
+      !browserAudioConstraints ||
+      typeof browserAudioConstraints !== 'object' ||
+      Array.isArray(browserAudioConstraints) ||
+      ['noiseSuppression', 'echoCancellation', 'autoGainControl'].some(
+        (key) =>
+          browserAudioConstraints[key] !== undefined &&
+          typeof browserAudioConstraints[key] !== 'boolean'
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid browser audio constraints',
+      });
+    }
 
     if (caseId) {
       if (!mongoose.Types.ObjectId.isValid(caseId)) {
@@ -45,6 +75,11 @@ export const createVoiceSession = async (req, res, next) => {
     }
 
     const sessionId = `vs_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const tokenData = await issueVoiceSessionToken({
+      sessionId,
+      userId: req.user._id.toString(),
+      caseId: caseId || null,
+    });
 
     const session = await VoiceSession.create({
       sessionId,
@@ -65,10 +100,272 @@ export const createVoiceSession = async (req, res, next) => {
       success: true,
       data: {
         sessionId: session.sessionId,
+        sessionToken: tokenData.sessionToken,
+        userId: req.user._id,
         status: session.status,
         language: session.language,
         startedAt: session.startedAt,
         caseId: session.caseId,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Submit a recognized voice transcript through Node to the internal AI service.
+ * POST /api/v1/voice/sessions/:sessionId/turns
+ */
+export const processVoiceTurn = async (req, res, next) => {
+  try {
+    const transcript = req.body?.transcript;
+    if (
+      typeof transcript !== 'string' ||
+      !transcript.trim() ||
+      transcript.trim().length > 4000
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Transcript must contain between 1 and 4000 characters',
+      });
+    }
+
+    const session = await VoiceSession.findOne({
+      sessionId: req.params.sessionId,
+      status: 'active',
+    });
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        error: 'Active voice session not found',
+      });
+    }
+
+    if (
+      session.userId.toString() !== req.user._id.toString() &&
+      req.user.role !== 'Admin'
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: 'You do not have permission to use this voice session',
+      });
+    }
+
+    const requestController = new AbortController();
+    req.on('aborted', () => requestController.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) requestController.abort();
+    });
+
+    let aiResult;
+    try {
+      aiResult = await generateVoiceTurn({
+        sessionId: session.sessionId,
+        userId: session.userId.toString(),
+        caseId: session.caseId?.toString() || null,
+        language: session.language,
+        transcript: transcript.trim(),
+        signal: requestController.signal,
+      });
+    } catch (error) {
+      if (requestController.signal.aborted || req.aborted || res.destroyed) return;
+      throw error;
+    }
+
+    if (!aiResult?.response) {
+      return res.status(502).json({
+        success: false,
+        error: 'Voice AI returned no response',
+      });
+    }
+
+    const timestamp = new Date();
+    // Check if the user turn was already persisted by transcribeVoiceAudio to avoid duplicates
+    const existingUserTurn = session.turns
+      ?.slice(-5)
+      .reverse()
+      .find(
+        (t) =>
+          t.role === 'user' &&
+          t.transcript.trim().toLowerCase() === transcript.trim().toLowerCase()
+      );
+
+    const userTurn = existingUserTurn
+      ? {
+          turnId: existingUserTurn.turnId,
+          role: existingUserTurn.role,
+          transcript: existingUserTurn.transcript,
+          timestamp: existingUserTurn.timestamp,
+        }
+      : {
+          turnId: crypto.randomUUID(),
+          role: 'user',
+          transcript: aiResult.transcript || transcript.trim(),
+          timestamp,
+        };
+
+    const assistantTurn = {
+      turnId: crypto.randomUUID(),
+      role: 'assistant',
+      transcript: aiResult.response,
+      sources: Array.isArray(aiResult.sources) ? aiResult.sources : [],
+      timestamp: new Date(),
+      latencyMs: aiResult.latencyMetrics?.timeToFirstAudioMs || null,
+    };
+
+    const turnsToPush = existingUserTurn ? [assistantTurn] : [userTurn, assistantTurn];
+
+    const updatedSession = await VoiceSession.findOneAndUpdate(
+      { _id: session._id, status: 'active' },
+      {
+        $push: {
+          turns: {
+            $each: turnsToPush,
+          },
+        },
+        ...(aiResult.latencyMetrics
+          ? {
+              $set: {
+                latencyMetrics: {
+                  ...session.latencyMetrics?.toObject?.(),
+                  ...aiResult.latencyMetrics,
+                },
+              },
+            }
+          : {}),
+      },
+      { new: true }
+    ).lean();
+
+    if (!updatedSession) {
+      return res.status(409).json({
+        success: false,
+        error: 'Voice session ended before the response could be saved',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        sessionId: session.sessionId,
+        userTurn,
+        assistantTurn,
+        sources: assistantTurn.sources,
+        sourcePanel: aiResult.sourcePanel || {
+          sources: assistantTurn.sources,
+          citations: [],
+        },
+        latencyMetrics: aiResult.latencyMetrics || {},
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Transcribe audio recording using local Whisper STT via the AI service.
+ * POST /api/v1/voice/sessions/:sessionId/transcribe
+ */
+export const transcribeVoiceAudio = async (req, res, next) => {
+  try {
+    const { sessionId } = req.params;
+
+    const session = await VoiceSession.findOne({
+      sessionId,
+      status: 'active',
+    });
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        error: 'Active voice session not found',
+      });
+    }
+
+    if (
+      session.userId.toString() !== req.user._id.toString() &&
+      req.user.role !== 'Admin'
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: 'You do not have permission to use this voice session',
+      });
+    }
+
+    if (!req.file || !req.file.buffer || req.file.buffer.length < 50) {
+      return res.status(400).json({
+        success: false,
+        error: 'No audio data provided or audio is too short',
+      });
+    }
+
+    const maxBytes = 25 * 1024 * 1024;
+    if (req.file.buffer.length > maxBytes) {
+      return res.status(413).json({
+        success: false,
+        error: `Audio file too large (${Math.round(req.file.buffer.length / (1024 * 1024))} MB). Maximum is 25 MB.`,
+      });
+    }
+
+    const controller = new AbortController();
+    req.on('aborted', () => controller.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    let sttResult;
+    try {
+      sttResult = await transcribeAudio({
+        audioBuffer: req.file.buffer,
+        mimeType: req.file.mimetype || 'audio/webm',
+        language: session.language || 'English',
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted || req.aborted) return;
+      throw error;
+    }
+
+    const recognizedText = sttResult?.transcript?.trim() || '';
+    let userTurn = null;
+
+    if (recognizedText) {
+      userTurn = {
+        turnId: crypto.randomUUID(),
+        role: 'user',
+        transcript: recognizedText,
+        timestamp: new Date(),
+      };
+
+      const writeResult = await VoiceSession.findOneAndUpdate(
+        { _id: session._id, status: 'active' },
+        {
+          $push: {
+            turns: userTurn,
+          },
+        },
+        { new: true }
+      );
+
+      if (!writeResult) {
+        return res.status(409).json({
+          success: false,
+          error: 'Voice session ended before transcript could be stored',
+        });
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        sessionId,
+        transcript: recognizedText,
+        userTurn,
+        language: session.language,
+        empty: !recognizedText,
+        persisted: Boolean(userTurn),
+        provider: 'local-whisper-tiny',
       },
     });
   } catch (error) {
@@ -181,6 +478,17 @@ export const interruptVoiceSession = async (req, res, next) => {
       });
     }
 
+    let aiInterruptForwarded = true;
+    try {
+      await interruptVoiceGeneration(sessionId);
+    } catch (error) {
+      aiInterruptForwarded = false;
+      console.warn(
+        '[Voice] AI interruption relay failed:',
+        error.code || error.statusCode || 'VOICE_AI_UNAVAILABLE'
+      );
+    }
+
     // Record interruption event
     await VoiceSession.findOneAndUpdate(
       { sessionId },
@@ -196,6 +504,7 @@ export const interruptVoiceSession = async (req, res, next) => {
       message: 'Interruption recorded and buffers flushed',
       sessionId,
       turnId,
+      aiInterruptForwarded,
     });
   } catch (error) {
     next(error);
@@ -251,6 +560,15 @@ export const endVoiceSession = async (req, res, next) => {
       },
       { new: true }
     ).lean();
+
+    try {
+      await endVoiceGeneration(sessionId);
+    } catch (error) {
+      console.warn(
+        '[Voice] AI session cleanup failed:',
+        error.code || error.statusCode || 'VOICE_AI_UNAVAILABLE'
+      );
+    }
 
     return res.status(200).json({
       success: true,

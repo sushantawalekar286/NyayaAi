@@ -256,7 +256,7 @@ describe('Phase 8 Step 9: Contract Deep Analysis Engine', () => {
       fullName: 'Citizen Alpha',
       email: 'citizen.alpha.contract@testnyaya.com',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -264,7 +264,7 @@ describe('Phase 8 Step 9: Contract Deep Analysis Engine', () => {
       fullName: 'Citizen Beta',
       email: 'citizen.beta.contract@testnyaya.com',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -377,7 +377,7 @@ describe('Phase 8 Step 9: Contract Deep Analysis Engine', () => {
     assert.equal(res.status, 401);
   });
 
-  it('2. Anti-IDOR: Citizen B cannot trigger contract analysis on Citizen A document (403 FORBIDDEN)', async () => {
+  it('2. Anti-IDOR: Law Student B cannot trigger contract analysis on Law Student A document (403 FORBIDDEN)', async () => {
     const doc = await createTestContractDocument(citizenA);
     const res = await fetch(`${BASE_URL}/documents/${doc._id}/contract-analysis`, {
       method: 'POST',
@@ -391,7 +391,7 @@ describe('Phase 8 Step 9: Contract Deep Analysis Engine', () => {
     assert.equal(data.error?.code, 'FORBIDDEN');
   });
 
-  it('3. Anti-IDOR: Citizen B cannot view analysis or status of Citizen A document (403 FORBIDDEN)', async () => {
+  it('3. Anti-IDOR: Law Student B cannot view analysis or status of Law Student A document (403 FORBIDDEN)', async () => {
     const doc = await createTestContractDocument(citizenA);
     const resGet = await fetch(`${BASE_URL}/documents/${doc._id}/contract-analysis`, {
       headers: { Authorization: `Bearer ${tokenB}` },
@@ -404,7 +404,7 @@ describe('Phase 8 Step 9: Contract Deep Analysis Engine', () => {
     assert.equal(resStatus.status, 403);
   });
 
-  it('4. Anti-IDOR: Citizen B cannot retry analysis of Citizen A document (403 FORBIDDEN)', async () => {
+  it('4. Anti-IDOR: Law Student B cannot retry analysis of Law Student A document (403 FORBIDDEN)', async () => {
     const doc = await createTestContractDocument(citizenA);
     const resRetry = await fetch(`${BASE_URL}/documents/${doc._id}/contract-analysis/retry`, {
       method: 'POST',

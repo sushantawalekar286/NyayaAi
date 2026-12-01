@@ -369,7 +369,7 @@ class TestCaseIntelligenceOrchestratorAndRoutes(unittest.TestCase):
             documents=[MOCK_FIR_DOCUMENT, MOCK_NOTICE_DOCUMENT],
         )
 
-        with patch.object(settings, "GEMINI_API_KEY", ""):
+        with patch.object(settings, "NVIDIA_API_KEY", ""):
             response = default_case_intelligence_orchestrator.generate_case_intelligence(request)
 
         self.assertTrue(response.success)

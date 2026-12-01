@@ -8,7 +8,7 @@ import AppLayout from '../layouts/AppLayout';
 
 // Route Guards
 import ProtectedRoute from '../features/auth/ProtectedRoute';
-import RoleProtectedRoute from '../features/auth/RoleProtectedRoute';
+import FeatureProtectedRoute from '../features/auth/FeatureProtectedRoute';
 
 // Public Pages
 import LandingPage from '../pages/Landing/LandingPage';
@@ -53,25 +53,101 @@ export default function AppRoutes() {
       {/* Protected Application Workspace Pages */}
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/chat" element={<ChatPage />} />
-          <Route path="/research" element={<ResearchPage />} />
-          <Route path="/documents" element={<DocumentsPage />} />
-          <Route path="/cases" element={<CaseWorkspacePage />} />
-          <Route path="/voice" element={<VoiceAssistantPage />} />
-          <Route path="/citizen-help" element={<CitizenHelpPage />} />
-          <Route path="/courtroom" element={<VirtualCourtroomPage />} />
-          <Route path="/drafting" element={<LegalDraftingPage />} />
-          <Route path="/academy" element={<AcademyPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
+          <Route
+            path="/dashboard"
+            element={
+              <FeatureProtectedRoute feature="dashboard">
+                <DashboardPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/chat"
+            element={
+              <FeatureProtectedRoute feature="askLegalAI">
+                <ChatPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/research"
+            element={
+              <FeatureProtectedRoute feature="caseResearch">
+                <ResearchPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/documents"
+            element={
+              <FeatureProtectedRoute feature="documentAnalysis">
+                <DocumentsPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/cases"
+            element={
+              <FeatureProtectedRoute feature="caseWorkspace">
+                <CaseWorkspacePage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/voice"
+            element={
+              <FeatureProtectedRoute feature="voiceToVoice">
+                <VoiceAssistantPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/citizen-help"
+            element={
+              <FeatureProtectedRoute feature="citizenHelp">
+                <CitizenHelpPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/courtroom"
+            element={
+              <FeatureProtectedRoute feature="virtualCourtroom">
+                <VirtualCourtroomPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/drafting"
+            element={
+              <FeatureProtectedRoute feature="legalDrafting">
+                <LegalDraftingPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/academy"
+            element={
+              <FeatureProtectedRoute feature="lawAcademy">
+                <AcademyPage />
+              </FeatureProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <FeatureProtectedRoute feature="profile">
+                <ProfilePage />
+              </FeatureProtectedRoute>
+            }
+          />
 
-          {/* Strictly Admin Protected Route */}
           <Route
             path="/admin"
             element={
-              <RoleProtectedRoute allowedRoles={['Admin']}>
+              <FeatureProtectedRoute feature="adminDashboard">
                 <AdminPage />
-              </RoleProtectedRoute>
+              </FeatureProtectedRoute>
             }
           />
         </Route>

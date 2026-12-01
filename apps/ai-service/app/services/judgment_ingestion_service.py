@@ -177,12 +177,12 @@ class JudgmentIngestionService:
                 "Mock embedding vectors are strictly prohibited from entering production Qdrant collections."
             )
 
-        # Block live vectorization if GEMINI_API_KEY is not configured
+        # Block live vectorization if NVIDIA_API_KEY is not configured
         if not dry_run and not test_mode and not self.embedding_service.is_live_ready:
             report = {
                 "status": "blocked_missing_credentials",
                 "message": (
-                    "Live semantic judgment ingestion is blocked: valid GEMINI_API_KEY is not configured. "
+                    "Live semantic judgment ingestion is blocked: valid NVIDIA_API_KEY is not configured. "
                     "Mock vectors are strictly prohibited from entering production Qdrant collections."
                 ),
                 "embeddingModel": APPROVED_EMBEDDING_MODEL,
@@ -211,6 +211,20 @@ class JudgmentIngestionService:
         for file_path, f_name in files_to_process:
             with open(file_path, "r", encoding="utf-8") as f:
                 j_data = json.load(f)
+
+            has_primary_provenance = bool(
+                j_data.get("sourceUrl") and (j_data.get("sourcePdf") or j_data.get("pdfUrl"))
+            )
+            missing_provenance = []
+            if not j_data.get("sourceUrl"):
+                missing_provenance.append("sourceUrl")
+            if not (j_data.get("sourcePdf") or j_data.get("pdfUrl")):
+                missing_provenance.append("primaryPdfSource")
+            effective_verification_status = (
+                j_data.get("verificationStatus", "VERIFIED")
+                if has_primary_provenance
+                else "PENDING_VERIFICATION"
+            )
 
             chunks = self.create_chunks_for_judgment(j_data)
             points_to_embed = []
@@ -254,7 +268,9 @@ class JudgmentIngestionService:
                     "precedentClassification": c["precedent_classification"],
                     "benchMembers": c.get("bench_members", []),
                     "sourceFile": f_name,
-                    "verification_status": "VERIFIED",
+                    "source_url": j_data.get("sourceUrl"),
+                    "missing_provenance": missing_provenance,
+                    "verification_status": effective_verification_status,
                     "embedding_model": APPROVED_EMBEDDING_MODEL,
                     "embedding_version": EMBEDDING_VERSION,
                     "embedding_dimension": APPROVED_VECTOR_DIMENSION,

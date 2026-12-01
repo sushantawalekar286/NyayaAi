@@ -239,6 +239,102 @@ class TestDocumentRAGAndChat(unittest.TestCase):
         self.assertEqual(res["chunks"][0]["pageNumber"], 2)
         self.assertIn("probationary period", res["chunks"][0]["text"])
 
+    def test_live_document_search_uses_query_points_api_and_tenant_filters(self):
+        payload = {
+            "text": "The lease has a three-month termination notice.",
+            "document_id": "doc-1",
+            "file_name": "Lease.pdf",
+            "document_category": "CONTRACT",
+            "segment_id": "seg-1",
+            "page_number": 2,
+        }
+        client = MagicMock()
+        client.query_points.return_value.points = [
+            MagicMock(id="point-1", score=0.92, payload=payload)
+        ]
+        qdrant = QdrantService(mock_mode=False)
+        qdrant.check_health = MagicMock(return_value={
+            "qdrantReachable": True,
+            "modelProvenanceVerified": True,
+            "collections": {
+                "case_document_chunks": {
+                    "exists": True,
+                    "compatible": True,
+                    "points_count": 1,
+                },
+            },
+        })
+        qdrant.get_client = MagicMock(return_value=client)
+        retriever = DocumentRetriever(
+            embedding_service=self.mock_embedding,
+            qdrant_service=qdrant,
+        )
+
+        with patch.dict(os.environ, {"NYAYA_MOCK_QDRANT": ""}):
+            results = retriever._try_semantic_retrieval(
+                query="termination notice",
+                owner_user_id="user-1",
+                allowed_doc_ids={"doc-1"},
+                case_id="case-1",
+                top_k=2,
+                score_threshold=0.3,
+            )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["documentId"], "doc-1")
+        kwargs = client.query_points.call_args.kwargs
+        self.assertEqual(kwargs["collection_name"], "case_document_chunks")
+        self.assertEqual(kwargs["limit"], 2)
+        self.assertEqual(kwargs["score_threshold"], 0.3)
+        must_conditions = kwargs["query_filter"].must
+        self.assertEqual(
+            {(condition.key, condition.match.value) for condition in must_conditions},
+            {("owner_user_id", "user-1"), ("document_id", "doc-1")},
+        )
+
+    def test_live_document_search_skips_embedding_without_verified_collection(self):
+        qdrant = QdrantService(mock_mode=False)
+        qdrant.check_health = MagicMock(return_value={
+            "qdrantReachable": True,
+            "modelProvenanceVerified": False,
+            "collections": {
+                "case_document_chunks": {
+                    "exists": False,
+                    "compatible": False,
+                    "points_count": None,
+                    "status": "collection_missing",
+                },
+            },
+        })
+        qdrant.get_client = MagicMock(
+            side_effect=AssertionError("Unverified collection must not be queried")
+        )
+        embedding = MagicMock()
+        embedding.is_live_ready = True
+        retriever = DocumentRetriever(embedding_service=embedding, qdrant_service=qdrant)
+        fallback_documents = [{
+            "documentId": "doc-1",
+            "fileName": "Agreement.pdf",
+            "segments": [{
+                "segmentIndex": 0,
+                "pageNumber": 1,
+                "text": "The agreement requires thirty days written notice.",
+            }],
+        }]
+
+        with patch.dict(os.environ, {"NYAYA_MOCK_QDRANT": ""}):
+            results = retriever.retrieve(
+                query="written notice",
+                owner_user_id="user-1",
+                selected_document_ids=["doc-1"],
+                fallback_documents=fallback_documents,
+            )
+
+        self.assertEqual(results["mode"], "LEXICAL_FALLBACK")
+        self.assertEqual(results["count"], 1)
+        embedding.embed_query.assert_not_called()
+        qdrant.get_client.assert_not_called()
+
     def test_citation_verification_grounding(self):
         """Validates substantive citation verification against retrieved passages."""
         retrieved_chunks = [

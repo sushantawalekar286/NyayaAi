@@ -12,15 +12,7 @@ logger = logging.getLogger("nyaya.routes.document_comparison")
 router = APIRouter(prefix="/api/v1/internal/documents", tags=["internal-document-comparison"])
 
 
-def verify_internal_secret(x_ai_service_secret: str = Header(None)):
-    expected_secret = settings.AI_SERVICE_SECRET
-    allowed_secrets = [expected_secret, "nyaya-ai-local-dev-secret"]
-    if not x_ai_service_secret or x_ai_service_secret not in allowed_secrets:
-        logger.warning("Unauthorized internal document comparison attempt")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Invalid or missing X-AI-Service-Secret",
-        )
+from app.core.internal_auth import verify_internal_secret
 
 
 @router.post(

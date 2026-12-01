@@ -4,6 +4,11 @@ import {
   Menu,
   Sparkles,
   ShieldAlert,
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  AlertCircle,
+  CheckCircle,
 } from 'lucide-react';
 import ChatSidebar from './components/ChatSidebar';
 import ChatWindow from './components/ChatWindow';
@@ -33,6 +38,19 @@ export default function ChatPage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState(null);
   const streamAbortControllerRef = useRef(null);
+  const activeAssistantMsgIdRef = useRef(null);
+
+  // Live Diagnostics Panel (Phase 11 Debugging requirement)
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [diagnostics, setDiagnostics] = useState({
+    apiStatus: 'Not checked',
+    nodeStatus: 'Not checked',
+    pythonStatus: 'Not checked',
+    sseEventsCount: 0,
+    tokensReceived: 0,
+    generationStatus: 'idle',
+    lastError: null,
+  });
 
   // 1. Load user conversations on mount
   useEffect(() => {
@@ -50,42 +68,69 @@ export default function ChatPage() {
       }
     } catch (err) {
       console.warn('Failed to load conversations from server:', err);
+      setDiagnostics((prev) => ({
+        ...prev,
+        nodeStatus: 'Error loading conversations',
+        lastError: err.message,
+      }));
     }
   };
 
-  // 2. Load messages whenever active conversation changes
+  // 2. Load messages whenever active conversation changes; abort any in-flight stream
   useEffect(() => {
+    if (streamAbortControllerRef.current) {
+      streamAbortControllerRef.current.abort();
+      streamAbortControllerRef.current = null;
+      setIsGenerating(false);
+      setStreamingMessageId(null);
+    }
     if (activeConvId) {
       loadConversationMessages(activeConvId);
     }
   }, [activeConvId]);
 
+  useEffect(() => {
+    return () => {
+      if (streamAbortControllerRef.current) {
+        streamAbortControllerRef.current.abort();
+      }
+    };
+  }, []);
+
   const loadConversationMessages = async (convId) => {
     try {
       const res = await chatService.getConversationById(convId);
-      if (res && res.conversation) {
-        setActiveConversation(res.conversation);
-        setMessages(res.messages || []);
-      }
+      const data = res?.data || res;
+      setActiveConversation(data.conversation || null);
+      setMessages(data.messages || []);
+      setDiagnostics((prev) => ({
+        ...prev,
+        apiStatus: '200 OK',
+        nodeStatus: 'Connected',
+        lastError: null,
+      }));
     } catch (err) {
-      console.error('Failed to load conversation details:', err);
+      console.error('Failed to load messages for conversation:', err);
+      setDiagnostics((prev) => ({
+        ...prev,
+        nodeStatus: 'Error fetching thread',
+        lastError: err.message,
+      }));
     }
   };
 
-  // 3. Create a new conversation
-  const handleNewConversation = async () => {
+  // 3. Create new conversation
+  const handleNewConversation = async (category = 'General') => {
     try {
-      const newConv = await chatService.createConversation({
+      const created = await chatService.createConversation({
         title: 'New Legal Inquiry',
-        category: selectedCategory !== 'All' ? selectedCategory : 'General',
+        category,
       });
-      if (newConv) {
-        const convDoc = newConv.data || newConv;
-        setConversations((prev) => [convDoc, ...prev]);
-        setActiveConvId(convDoc._id || convDoc.id);
-        setActiveConversation(convDoc);
-        setMessages([]);
-      }
+      const convDoc = created?.data || created;
+      setConversations((prev) => [convDoc, ...prev]);
+      setActiveConvId(convDoc._id || convDoc.id);
+      setActiveConversation(convDoc);
+      setMessages([]);
     } catch (err) {
       console.error('Failed to create new conversation:', err);
     }
@@ -180,6 +225,16 @@ export default function ChatPage() {
 
     const tempUserMsgId = `user_${Date.now()}`;
     const tempAssistantMsgId = `ast_${Date.now()}`;
+    activeAssistantMsgIdRef.current = tempAssistantMsgId;
+
+    // Reset diagnostics for this run
+    setDiagnostics((prev) => ({
+      ...prev,
+      sseEventsCount: 0,
+      tokensReceived: 0,
+      generationStatus: 'streaming',
+      lastError: null,
+    }));
 
     // Optimistically push user message
     setMessages((prev) => [
@@ -216,8 +271,15 @@ export default function ChatPage() {
     try {
       await chatService.streamMessage(targetConvId, currentQuery, {
         signal: abortController.signal,
+        onEvent: () => {
+          setDiagnostics((prev) => ({
+            ...prev,
+            sseEventsCount: prev.sseEventsCount + 1,
+          }));
+        },
         onStart: (data) => {
           if (data.assistantMessageId) {
+            activeAssistantMsgIdRef.current = data.assistantMessageId;
             setStreamingMessageId(data.assistantMessageId);
             setMessages((prev) =>
               prev.map((m) =>
@@ -229,50 +291,132 @@ export default function ChatPage() {
           }
         },
         onToken: (token, accumulatedText) => {
+          setDiagnostics((prev) => ({
+            ...prev,
+            tokensReceived: prev.tokensReceived + 1,
+          }));
+
+          const activeId = activeAssistantMsgIdRef.current;
           setMessages((prev) =>
             prev.map((m) =>
-              m._id === tempAssistantMsgId || m._id === streamingMessageId
+              m._id === activeId ||
+              m._id === tempAssistantMsgId ||
+              (m.sender === 'assistant' && m.generationStatus === 'streaming')
                 ? { ...m, content: accumulatedText }
                 : m
             )
           );
         },
         onSource: (sourceData) => {
+          const activeId = activeAssistantMsgIdRef.current;
           setMessages((prev) =>
             prev.map((m) =>
-              m._id === tempAssistantMsgId || m._id === streamingMessageId
+              m._id === activeId ||
+              m._id === tempAssistantMsgId ||
+              (m.sender === 'assistant' && m.generationStatus === 'streaming')
                 ? {
                     ...m,
                     sourcesUsed: sourceData.sourcesUsed || m.sourcesUsed,
                     relevantSections: sourceData.relevantSections || m.relevantSections,
                     keyPoints: sourceData.keyPoints || m.keyPoints,
+                    citations: sourceData.citations || m.citations,
+                    disclaimer: sourceData.disclaimer || m.disclaimer,
                   }
                 : m
             )
           );
         },
+        onStatus: (statusData) => {
+          setDiagnostics((prev) => ({
+            ...prev,
+            pythonStatus: statusData.status || prev.pythonStatus,
+          }));
+        },
         onComplete: (completedMessage) => {
+          const activeId = activeAssistantMsgIdRef.current;
           if (completedMessage) {
             setMessages((prev) =>
               prev.map((m) =>
-                m._id === tempAssistantMsgId || m._id === streamingMessageId
-                  ? completedMessage
+                m._id === activeId ||
+                m._id === tempAssistantMsgId ||
+                (m.sender === 'assistant' && m.generationStatus === 'streaming')
+                  ? {
+                      ...completedMessage,
+                      generationStatus:
+                        completedMessage.generationStatus === 'failed' ? 'failed' : 'completed',
+                    }
+                  : m
+              )
+            );
+          } else {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m._id === activeId ||
+                m._id === tempAssistantMsgId ||
+                (m.sender === 'assistant' && m.generationStatus === 'streaming')
+                  ? { ...m, generationStatus: 'completed' }
                   : m
               )
             );
           }
           setIsGenerating(false);
           setStreamingMessageId(null);
+          const finalStatus =
+            completedMessage?.generationStatus === 'failed' ? 'failed' : 'completed';
+          setDiagnostics((prev) => ({
+            ...prev,
+            generationStatus: finalStatus,
+            lastError: finalStatus === 'failed' ? 'Live legal generation unavailable' : null,
+          }));
           fetchConversations();
         },
         onError: (err) => {
           console.error('Chat stream error:', err);
+          const activeId = activeAssistantMsgIdRef.current;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m._id === activeId ||
+              m._id === tempAssistantMsgId ||
+              (m.sender === 'assistant' && m.generationStatus === 'streaming')
+                ? {
+                    ...m,
+                    content: m.content || `AI generation encountered an issue: ${err.message || 'Please try again.'}`,
+                    generationStatus: 'failed',
+                  }
+                : m
+            )
+          );
+          setDiagnostics((prev) => ({
+            ...prev,
+            generationStatus: 'failed',
+            lastError: err.message || 'Streaming failed',
+          }));
           setIsGenerating(false);
           setStreamingMessageId(null);
         },
       });
     } catch (err) {
-      console.warn('Stream ended or cancelled:', err);
+      console.warn('Stream ended or error caught:', err);
+      const activeId = activeAssistantMsgIdRef.current;
+      const wasAborted = abortController.signal.aborted;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m._id === activeId ||
+          m._id === tempAssistantMsgId ||
+          (m.sender === 'assistant' && m.generationStatus === 'streaming')
+            ? {
+                ...m,
+                content: m.content || `Request failed: ${err.message || 'Connection lost'}`,
+                generationStatus: wasAborted ? 'stopped' : 'failed',
+              }
+            : m
+        )
+      );
+      setDiagnostics((prev) => ({
+        ...prev,
+        generationStatus: wasAborted ? 'stopped' : 'failed',
+        lastError: wasAborted ? null : err.message || 'Connection lost',
+      }));
       setIsGenerating(false);
       setStreamingMessageId(null);
     }
@@ -290,89 +434,192 @@ export default function ChatPage() {
         console.warn('Stop generation request failed:', err);
       }
     }
+    const activeId = activeAssistantMsgIdRef.current;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m._id === activeId || (m.sender === 'assistant' && m.generationStatus === 'streaming')
+          ? { ...m, generationStatus: 'stopped' }
+          : m
+      )
+    );
     setIsGenerating(false);
     setStreamingMessageId(null);
+    setDiagnostics((prev) => ({
+      ...prev,
+      generationStatus: 'stopped',
+    }));
   };
 
   // 10. Regenerate response
   const handleRegenerateMessage = async (messageId) => {
     if (!activeConvId || isGenerating) return;
     setIsGenerating(true);
+    setStreamingMessageId(messageId);
+    activeAssistantMsgIdRef.current = messageId;
+
+    // Reset message to streaming
+    setMessages((prev) =>
+      prev.map((m) =>
+        m._id === messageId
+          ? { ...m, content: '', generationStatus: 'streaming' }
+          : m
+      )
+    );
+
     try {
       const res = await chatService.regenerateMessage(activeConvId, messageId);
       const updated = res?.data || res;
+      const finalStatus =
+        updated?.generationStatus === 'failed' || updated?.status === 'live_generation_unavailable'
+          ? 'failed'
+          : 'completed';
       setMessages((prev) =>
-        prev.map((m) => (m._id === messageId ? updated : m))
+        prev.map((m) => (m._id === messageId ? { ...updated, generationStatus: finalStatus } : m))
       );
+      setDiagnostics((prev) => ({
+        ...prev,
+        generationStatus: finalStatus,
+        lastError: finalStatus === 'failed' ? 'Live legal generation unavailable' : null,
+      }));
     } catch (err) {
       console.error('Failed to regenerate message:', err);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m._id === messageId
+            ? { ...m, content: `Regeneration failed: ${err.message || 'Error'}`, generationStatus: 'failed' }
+            : m
+        )
+      );
+      setDiagnostics((prev) => ({
+        ...prev,
+        generationStatus: 'failed',
+        lastError: err.message,
+      }));
     } finally {
       setIsGenerating(false);
+      setStreamingMessageId(null);
     }
   };
 
   return (
-    <div className="flex h-[calc(100vh-4.5rem)] overflow-hidden bg-white border border-slate-200/90 rounded-2xl shadow-2xs relative">
-      {/* Mobile Toggle */}
-      <button
-        type="button"
-        onClick={() => setSidebarOpen(!sidebarOpen)}
-        className="md:hidden absolute top-3 left-3 z-30 p-2 rounded-xl bg-white border border-slate-200 text-slate-700 shadow-xs cursor-pointer"
-      >
-        <Menu className="w-4 h-4" />
-      </button>
+    <div className="flex flex-col h-[calc(100vh-4.5rem)] overflow-hidden bg-white border border-slate-200/90 rounded-2xl shadow-2xs relative">
+      {/* Diagnostics Bar Toggle (Top strip) */}
+      <div className="bg-slate-900 text-slate-300 text-[11px] px-3 py-1 flex items-center justify-between border-b border-slate-800">
+        <div className="flex items-center gap-3">
+          <span className="flex items-center gap-1.5 font-mono">
+            <span className={`w-2 h-2 rounded-full ${isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`} />
+            <span>Chat generation: {isGenerating ? 'Streaming' : diagnostics.generationStatus}</span>
+          </span>
+          <span className="hidden sm:inline text-slate-500">|</span>
+          <span className="hidden sm:inline text-slate-400">Tokens: {diagnostics.tokensReceived}</span>
+          <span className="hidden sm:inline text-slate-400">SSE Events: {diagnostics.sseEventsCount}</span>
+          {diagnostics.lastError && (
+            <span className="text-rose-400 flex items-center gap-1 font-mono truncate max-w-xs">
+              <AlertCircle className="w-3 h-3 shrink-0" />
+              <span className="truncate">{diagnostics.lastError}</span>
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowDiagnostics(!showDiagnostics)}
+          className="text-slate-400 hover:text-white flex items-center gap-1 font-mono text-[10px] cursor-pointer"
+        >
+          <Activity className="w-3 h-3 text-[#C49A52]" />
+          <span>{showDiagnostics ? 'Hide Diagnostics' : 'Diagnostics'}</span>
+          {showDiagnostics ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+        </button>
+      </div>
 
-      {/* Sidebar */}
-      <ChatSidebar
-        conversations={conversations}
-        activeConvId={activeConvId}
-        onSelectConversation={(cId) => setActiveConvId(cId)}
-        onNewConversation={handleNewConversation}
-        onRenameConversation={handleRenameConversation}
-        onDeleteConversation={handleDeleteConversation}
-        onTogglePin={handleTogglePin}
-        selectedCategory={selectedCategory}
-        onSelectCategory={setSelectedCategory}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-      />
-
-      {/* Main Chat Window */}
-      <ChatWindow
-        conversation={activeConversation}
-        messages={messages}
-        inputMessage={inputMessage}
-        onInputChange={setInputMessage}
-        onSendMessage={handleSendMessage}
-        onStopGeneration={handleStopGeneration}
-        onRegenerateMessage={handleRegenerateMessage}
-        isGenerating={isGenerating}
-        streamingMessageId={streamingMessageId}
-        onOpenCaseSelector={() => setCaseSelectorOpen(true)}
-        onOpenSources={(m) => setSourcePanelMessage(m)}
-        onClearMessages={() => setMessages([])}
-      />
-
-      {/* Case Context Selector Modal */}
-      {caseSelectorOpen && (
-        <CaseContextSelector
-          isOpen={caseSelectorOpen}
-          onClose={() => setCaseSelectorOpen(false)}
-          selectedCaseId={activeConversation?.caseId?._id || activeConversation?.caseId}
-          onSelectCase={handleSelectCaseContext}
-        />
+      {/* Expanded Diagnostics Panel */}
+      {showDiagnostics && (
+        <div className="bg-slate-950 text-slate-200 p-3 text-xs border-b border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono">
+          <div className="p-2 rounded bg-slate-900 border border-slate-800">
+            <div className="text-slate-400 text-[10px]">Node API Gateway</div>
+            <div className="text-emerald-400 font-semibold">{diagnostics.nodeStatus}</div>
+          </div>
+          <div className="p-2 rounded bg-slate-900 border border-slate-800">
+            <div className="text-slate-400 text-[10px]">AI Pipeline Status</div>
+            <div className="text-sky-400 font-semibold">{diagnostics.pythonStatus}</div>
+          </div>
+          <div className="p-2 rounded bg-slate-900 border border-slate-800">
+            <div className="text-slate-400 text-[10px]">Generation Status</div>
+            <div className={`font-semibold ${diagnostics.generationStatus === 'streaming' ? 'text-amber-400' : diagnostics.generationStatus === 'failed' ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {diagnostics.generationStatus}
+            </div>
+          </div>
+          <div className="p-2 rounded bg-slate-900 border border-slate-800">
+            <div className="text-slate-400 text-[10px]">Last Error</div>
+            <div className="text-slate-300 truncate" title={diagnostics.lastError || 'None'}>
+              {diagnostics.lastError || 'None'}
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* Slide-out Source Inspection Panel */}
-      {sourcePanelMessage && (
-        <ChatSourcePanel
-          isOpen={Boolean(sourcePanelMessage)}
-          onClose={() => setSourcePanelMessage(null)}
-          message={sourcePanelMessage}
+      {/* Main Layout Area */}
+      <div className="flex flex-1 overflow-hidden relative">
+        {/* Mobile Toggle */}
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="md:hidden absolute top-3 left-3 z-30 p-2 rounded-xl bg-white border border-slate-200 text-slate-700 shadow-xs cursor-pointer"
+        >
+          <Menu className="w-4 h-4" />
+        </button>
+
+        {/* Sidebar */}
+        <ChatSidebar
+          conversations={conversations}
+          activeConvId={activeConvId}
+          onSelectConversation={(cId) => setActiveConvId(cId)}
+          onNewConversation={handleNewConversation}
+          onRenameConversation={handleRenameConversation}
+          onDeleteConversation={handleDeleteConversation}
+          onTogglePin={handleTogglePin}
+          selectedCategory={selectedCategory}
+          onSelectCategory={setSelectedCategory}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
         />
-      )}
+
+        {/* Main Chat Window */}
+        <ChatWindow
+          conversation={activeConversation}
+          messages={messages}
+          inputMessage={inputMessage}
+          onInputChange={setInputMessage}
+          onSendMessage={handleSendMessage}
+          onStopGeneration={handleStopGeneration}
+          onRegenerateMessage={handleRegenerateMessage}
+          isGenerating={isGenerating}
+          streamingMessageId={streamingMessageId}
+          onOpenCaseSelector={() => setCaseSelectorOpen(true)}
+          onOpenSources={(m) => setSourcePanelMessage(m)}
+          onClearMessages={() => setMessages([])}
+        />
+
+        {/* Case Context Selector Modal */}
+        {caseSelectorOpen && (
+          <CaseContextSelector
+            isOpen={caseSelectorOpen}
+            onClose={() => setCaseSelectorOpen(false)}
+            selectedCaseId={activeConversation?.caseId?._id || activeConversation?.caseId}
+            onSelectCase={handleSelectCaseContext}
+          />
+        )}
+
+        {/* Slide-out Source Inspection Panel */}
+        {sourcePanelMessage && (
+          <ChatSourcePanel
+            isOpen={Boolean(sourcePanelMessage)}
+            onClose={() => setSourcePanelMessage(null)}
+            message={sourcePanelMessage}
+          />
+        )}
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import unittest
 import json
 import os
 import uuid
+from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -114,6 +115,78 @@ class TestLegalResearchEngine(unittest.TestCase):
         self.assertIn("paraNumber", top_match)
         self.assertIn("chunkText", top_match)
         self.assertIn("benchMembers", top_match)
+
+    def test_judgment_search_skips_embedding_without_verified_collection(self):
+        embedding = MagicMock()
+        embedding.is_live_ready = True
+        embedding.mock_mode = False
+        self.retrieval_service.embedding_service = embedding
+        self.retrieval_service.qdrant_service.mock_mode = False
+        self.retrieval_service.qdrant_service.check_health = MagicMock(return_value={
+            "qdrantReachable": True,
+            "modelProvenanceVerified": False,
+            "collections": {
+                "legal_judgment_chunks": {
+                    "exists": False,
+                    "compatible": False,
+                    "points_count": None,
+                    "status": "collection_missing",
+                },
+            },
+        })
+        self.retrieval_service.qdrant_service.search = MagicMock()
+        self.retrieval_service._lexical_search_local = MagicMock(return_value=[])
+
+        result = self.retrieval_service.search_judgments("privacy judgments")
+
+        self.assertEqual(result["retrievalMode"], "LEXICAL_FALLBACK")
+        self.assertIn("collection missing", result["statusMessage"].lower())
+        embedding.generate_embedding.assert_not_called()
+        self.retrieval_service.qdrant_service.search.assert_not_called()
+
+    def test_judgment_search_uses_verified_qdrant_payload(self):
+        embedding = MagicMock()
+        embedding.is_live_ready = True
+        embedding.mock_mode = False
+        embedding.generate_embedding.return_value = [0.1] * 768
+        self.retrieval_service.embedding_service = embedding
+        self.retrieval_service.qdrant_service.mock_mode = False
+        self.retrieval_service.qdrant_service.check_health = MagicMock(return_value={
+            "qdrantReachable": True,
+            "modelProvenanceVerified": True,
+            "collections": {
+                "legal_judgment_chunks": {
+                    "exists": True,
+                    "compatible": True,
+                    "points_count": 1,
+                    "status": "compatible",
+                },
+            },
+        })
+        self.retrieval_service.qdrant_service.search = MagicMock(return_value=[{
+            "id": "judgment-point-1",
+            "score": 0.94,
+            "payload": {
+                "chunk_id": "judgment-chunk-1",
+                "case_name": "Example v. State",
+                "chunk_text": "Verified source passage.",
+                "verification_status": "VERIFIED",
+            },
+        }])
+
+        result = self.retrieval_service.search_judgments(
+            "privacy", court="Supreme Court of India"
+        )
+
+        self.assertEqual(result["retrievalMode"], "SEMANTIC_DENSE")
+        self.assertEqual(result["results"][0]["chunkId"], "judgment-chunk-1")
+        self.assertEqual(result["results"][0]["chunkText"], "Verified source passage.")
+        self.assertEqual(result["results"][0]["verificationStatus"], "VERIFIED")
+        self.retrieval_service.qdrant_service.search.assert_called_once()
+        self.assertEqual(
+            self.retrieval_service.qdrant_service.search.call_args.kwargs["filter_dict"],
+            {"court": "Supreme Court of India"},
+        )
 
     # 3. Precedent Analysis & Hierarchy Tests
     def test_precedent_classification_supreme_court_binding(self):

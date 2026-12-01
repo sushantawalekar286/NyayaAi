@@ -165,6 +165,11 @@ class MockGeminiClient:
     def __init__(self, **kwargs):
         self.models = MockGeminiModel(**kwargs)
 
+    def generate_json(self, prompt: str, model=None, temperature: float = 0.1, **kwargs):
+        import json as _json
+        res = self.models.generate_content(model=model, contents=prompt)
+        return {"data": _json.loads(res.text), "model": model or "nvidia/nemotron-3.5-bolt-e4b"}
+
 
 class TestFIRAnalysis(unittest.TestCase):
 
@@ -374,46 +379,45 @@ class TestFIRAnalysis(unittest.TestCase):
         self.assertEqual(res.analysis.status, "partial")
         self.assertTrue(res.analysis.coverage.coverage_percentage < 100.0)
 
-    def test_gemini_generation_success_mode(self):
-        analyzer = FIRAnalyzer(model_name="gemini-3.8-flash", api_key="valid-gemini-key-12345")
-        analyzer._genai_client = MockGeminiClient()
+    def test_nvidia_generation_success_mode(self):
+        analyzer = FIRAnalyzer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-valid-key-12345")
+        analyzer._nvidia_service = MockGeminiClient()
         req = self._sample_fir_request()
         res = analyzer.analyze_fir(req)
         self.assertTrue(res.success)
         analysis = res.analysis
-        self.assertEqual(analysis.generation_mode, "GEMINI")
-        self.assertEqual(analysis.model_used, "gemini-3.8-flash")
+        self.assertEqual(analysis.generation_mode, "NVIDIA_NEMOTRON")
+        self.assertEqual(analysis.model_used, "nvidia/nemotron-3.5-bolt-e4b")
         self.assertTrue(analysis.is_live_generated)
-        self.assertTrue(analysis.gemini_success)
         self.assertIsNone(analysis.fallback_reason)
         self.assertEqual(analysis.status, "completed")
 
-    def test_gemini_auth_failure_fallback_and_credential_protection(self):
-        analyzer = FIRAnalyzer(model_name="gemini-3.8-flash", api_key="secret-key-to-protect")
-        analyzer._genai_client = MockGeminiClient(should_fail=True, fail_type="auth")
+    def test_nvidia_auth_failure_fallback_and_credential_protection(self):
+        analyzer = FIRAnalyzer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-secret-key-to-protect")
+        analyzer._nvidia_service = MockGeminiClient(should_fail=True, fail_type="auth")
         req = self._sample_fir_request()
         res = analyzer.analyze_fir(req)
         self.assertTrue(res.success)
         analysis = res.analysis
         self.assertEqual(analysis.generation_mode, "DETERMINISTIC_FALLBACK")
         self.assertIsNone(analysis.model_used)
-        self.assertEqual(analysis.fallback_reason, "GEMINI_AUTH_FAILED")
+        self.assertEqual(analysis.fallback_reason, "NVIDIA_AUTH_FAILED")
         self.assertNotIn("secret_token", str(analysis.model_dump()))
-        self.assertNotIn("secret-key", str(analysis.model_dump()))
+        self.assertNotIn("nvapi-secret-key", str(analysis.model_dump()))
 
-    def test_gemini_timeout_and_unavailable_fallback(self):
-        analyzer = FIRAnalyzer(model_name="gemini-3.8-flash", api_key="valid-gemini-key-12345")
-        analyzer._genai_client = MockGeminiClient(should_fail=True, fail_type="unavailable")
+    def test_nvidia_timeout_and_unavailable_fallback(self):
+        analyzer = FIRAnalyzer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-valid-key-12345")
+        analyzer._nvidia_service = MockGeminiClient(should_fail=True, fail_type="unavailable")
         req = self._sample_fir_request()
         res = analyzer.analyze_fir(req)
         self.assertEqual(res.analysis.generation_mode, "DETERMINISTIC_FALLBACK")
-        self.assertEqual(res.analysis.fallback_reason, "GEMINI_SERVICE_UNAVAILABLE")
+        self.assertEqual(res.analysis.fallback_reason, "NVIDIA_SERVICE_UNAVAILABLE")
 
-        analyzer_timeout = FIRAnalyzer(model_name="gemini-3.8-flash", api_key="valid-gemini-key-12345")
-        analyzer_timeout._genai_client = MockGeminiClient(should_fail=True, fail_type="timeout")
+        analyzer_timeout = FIRAnalyzer(model_name="nvidia/nemotron-3.5-bolt-e4b", api_key="nvapi-valid-key-12345")
+        analyzer_timeout._nvidia_service = MockGeminiClient(should_fail=True, fail_type="timeout")
         res_t = analyzer_timeout.analyze_fir(req)
         self.assertEqual(res_t.analysis.generation_mode, "DETERMINISTIC_FALLBACK")
-        self.assertEqual(res_t.analysis.fallback_reason, "GEMINI_TIMEOUT")
+        self.assertEqual(res_t.analysis.fallback_reason, "NVIDIA_TIMEOUT")
 
     def test_prompt_injection_safety_enclosure(self):
         malicious_fir = (

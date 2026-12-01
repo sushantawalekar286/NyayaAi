@@ -1,6 +1,8 @@
 import os
 import logging
+import socket
 from typing import Dict, Any, List, Optional
+from urllib.parse import urlparse
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qmodels
 
@@ -43,6 +45,12 @@ COLLECTION_CONFIGS = {
         "payload_indexes": ["owner_user_id", "case_id", "document_id"],
     },
 }
+
+
+def _connection_target(url: str) -> tuple[str, int]:
+    parsed = urlparse(url)
+    default_port = 443 if parsed.scheme.lower() == "https" else 6333
+    return parsed.hostname or "localhost", parsed.port or default_port
 
 
 class ModelMismatchError(Exception):
@@ -110,20 +118,16 @@ class QdrantService:
             }
 
         # Fast socket connection check before invoking QdrantClient to prevent hanging on offline host
-        import socket
-        from urllib.parse import urlparse
         try:
-            parsed = urlparse(self.url)
-            host = parsed.hostname or "localhost"
-            port = parsed.port or 6333
+            host, port = _connection_target(self.url)
             with socket.create_connection((host, port), timeout=0.5):
                 pass
         except (socket.timeout, ConnectionRefusedError, OSError):
             return {
                 "collectionName": collection_name,
-                "exists": False,
-                "pointsCount": 0,
-                "error": "Qdrant server unreachable",
+                "exists": None,
+                "pointsCount": None,
+                "status": "service_unavailable",
                 "isCompatible": False,
                 "isMockMode": False,
             }
@@ -135,7 +139,8 @@ class QdrantService:
                 return {
                     "collectionName": collection_name,
                     "exists": False,
-                    "pointsCount": 0,
+                    "pointsCount": None,
+                    "status": "collection_missing",
                     "isCompatible": False,
                     "isMockMode": False,
                 }
@@ -156,14 +161,23 @@ class QdrantService:
                 "embeddingModel": expected["model"],
                 "embeddingVersion": expected["version"],
                 "isCompatible": is_compat,
+                "status": "compatible" if is_compat else "vector_dimension_or_distance_mismatch",
                 "isMockMode": False,
             }
         except Exception as e:
+            status_code = getattr(e, "status_code", None) or getattr(e, "code", None)
+            if status_code is None:
+                status_code = getattr(getattr(e, "response", None), "status_code", None)
+            failure_status = (
+                "authentication_failed"
+                if str(status_code) in ("401", "403")
+                else "service_unavailable"
+            )
             return {
                 "collectionName": collection_name,
-                "exists": False,
-                "pointsCount": 0,
-                "error": str(e),
+                "exists": None,
+                "pointsCount": None,
+                "status": failure_status,
                 "isCompatible": False,
                 "isMockMode": False,
             }
@@ -178,127 +192,228 @@ class QdrantService:
             "targetDimension": APPROVED_VECTOR_DIMENSION,
             "targetVersion": APPROVED_EMBEDDING_VERSION,
             "collections": report,
-            "allCompatible": all(r.get("isCompatible") for r in report.values() if r.get("exists")),
+            "allCompatible": all(
+                r.get("exists") is True and r.get("isCompatible") is True
+                for r in report.values()
+            ),
+            "modelProvenanceVerified": False,
         }
 
     def check_health(self) -> Dict[str, Any]:
-        """Probes Qdrant reachability and collection states."""
-        is_gemini_configured = bool(settings.GEMINI_API_KEY and len(settings.GEMINI_API_KEY) > 10)
-        reachable = False
-        collections_info = {}
-
-        if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
-            reachable = True
-            for col in COLLECTION_CONFIGS:
-                collections_info[col] = {
-                    "exists": True,
-                    "points_count": len(self._mock_storage.get(col, [])),
-                    "vector_size": APPROVED_VECTOR_DIMENSION,
-                    "model": APPROVED_EMBEDDING_MODEL,
-                    "version": APPROVED_EMBEDDING_VERSION,
-                }
-            return {
-                "qdrantUrl": self.url,
-                "qdrantReachable": True,
-                "embeddingModel": APPROVED_EMBEDDING_MODEL,
-                "embeddingVersion": APPROVED_EMBEDDING_VERSION,
-                "vectorDimensions": APPROVED_VECTOR_DIMENSION,
-                "distanceMetric": APPROVED_DISTANCE_METRIC,
-                "geminiApiKeyConfigured": is_gemini_configured,
-                "collections": collections_info,
-                "status": "ready (mock_mode)",
-            }
-
-        # Fast socket connection check before invoking QdrantClient to prevent hanging on offline host
-        import socket
-        from urllib.parse import urlparse
-        try:
-            parsed = urlparse(self.url)
-            host = parsed.hostname or "localhost"
-            port = parsed.port or 6333
-            with socket.create_connection((host, port), timeout=0.5):
-                pass
-        except (socket.timeout, ConnectionRefusedError, OSError):
-            return {
-                "qdrantUrl": self.url,
-                "qdrantReachable": False,
-                "embeddingModel": APPROVED_EMBEDDING_MODEL,
-                "embeddingVersion": APPROVED_EMBEDDING_VERSION,
-                "vectorDimensions": APPROVED_VECTOR_DIMENSION,
-                "distanceMetric": APPROVED_DISTANCE_METRIC,
-                "geminiApiKeyConfigured": is_gemini_configured,
-                "collections": {col: {"exists": False, "points_count": 0} for col in COLLECTION_CONFIGS},
-                "status": "boundary_locked_awaiting_prerequisites",
-                "message": f"Qdrant at {self.url} is unreachable or uninitialized.",
-            }
-
-        try:
-            client = self.get_client()
-            existing_cols = client.get_collections().collections
-            col_names = {c.name for c in existing_cols}
-            reachable = True
-
-            for col in COLLECTION_CONFIGS:
-                if col in col_names:
-                    details = client.get_collection(col)
-                    collections_info[col] = {
-                        "exists": True,
-                        "points_count": details.points_count,
-                        "vector_size": details.config.params.vectors.size,
-                        "model": APPROVED_EMBEDDING_MODEL,
-                        "version": APPROVED_EMBEDDING_VERSION,
-                    }
-                else:
-                    collections_info[col] = {"exists": False, "points_count": 0}
-
-            status_str = "operational" if all(c.get("exists") for c in collections_info.values()) else "partially_configured"
-
-        except Exception as e:
-            logger.debug(f"Qdrant probe failed: {e}")
-            return {
-                "qdrantUrl": self.url,
-                "qdrantReachable": False,
-                "embeddingModel": APPROVED_EMBEDDING_MODEL,
-                "embeddingVersion": APPROVED_EMBEDDING_VERSION,
-                "vectorDimensions": APPROVED_VECTOR_DIMENSION,
-                "distanceMetric": APPROVED_DISTANCE_METRIC,
-                "geminiApiKeyConfigured": is_gemini_configured,
-                "collections": {col: {"exists": False, "points_count": 0} for col in COLLECTION_CONFIGS},
-                "status": "boundary_locked_awaiting_prerequisites",
-                "message": f"Qdrant at {self.url} is unreachable or uninitialized.",
-            }
-
-        return {
+        """Inspects Qdrant collections without creating or changing any data."""
+        from app.services.nvidia import NvidiaClient
+        is_nvidia_configured = NvidiaClient().is_configured
+        base_status = {
             "qdrantUrl": self.url,
-            "qdrantReachable": reachable,
+            "embeddingProvider": "nvidia-nim",
             "embeddingModel": APPROVED_EMBEDDING_MODEL,
             "embeddingVersion": APPROVED_EMBEDDING_VERSION,
             "vectorDimensions": APPROVED_VECTOR_DIMENSION,
             "distanceMetric": APPROVED_DISTANCE_METRIC,
-            "geminiApiKeyConfigured": is_gemini_configured,
+            "nvidiaApiKeyConfigured": is_nvidia_configured,
+            "embeddingProviderStatus": "configured_not_probed" if is_nvidia_configured else "unavailable_missing_credentials",
+            "embeddingModelProvenanceStatus": "not_stored_in_collection_configuration",
+            "modelProvenanceVerified": False,
+        }
+
+        if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
+            collections_info = {
+                col: {
+                    "exists": True,
+                    "points_count": len(self._mock_storage.get(col, [])),
+                    "vector_size": APPROVED_VECTOR_DIMENSION,
+                    "distance_metric": APPROVED_DISTANCE_METRIC,
+                    "model": APPROVED_EMBEDDING_MODEL,
+                    "version": APPROVED_EMBEDDING_VERSION,
+                    "status": "mock_only",
+                }
+                for col in COLLECTION_CONFIGS
+            }
+            return {
+                **base_status,
+                "qdrantReachable": True,
+                "collections": collections_info,
+                "status": "mock_only",
+                "semanticSearchStatus": "not_available_mock_vectors",
+            }
+
+        # Distinguish an unavailable endpoint before making the Qdrant API request.
+        try:
+            host, port = _connection_target(self.url)
+            with socket.create_connection((host, port), timeout=0.5):
+                pass
+        except (socket.timeout, ConnectionRefusedError, OSError) as exc:
+            return {
+                **base_status,
+                "qdrantReachable": False,
+                "collections": {
+                    col: {"exists": None, "points_count": None, "status": "not_inspected"}
+                    for col in COLLECTION_CONFIGS
+                },
+                "status": "service_unavailable",
+                "semanticSearchStatus": "service_unavailable",
+                "message": f"Qdrant API endpoint is unreachable ({type(exc).__name__}).",
+            }
+
+        try:
+            client = self.get_client()
+            col_names = {c.name for c in client.get_collections().collections}
+            collections_info = {}
+            provenance_checks = []
+
+            for col in COLLECTION_CONFIGS:
+                if col in col_names:
+                    details = client.get_collection(col)
+                    vector_config = details.config.params.vectors
+                    vector_size = getattr(vector_config, "size", None)
+                    vector_distance = str(getattr(vector_config, "distance", ""))
+                    compatible = (
+                        vector_size == APPROVED_VECTOR_DIMENSION
+                        and "COSINE" in vector_distance.upper()
+                    )
+                    points_count = details.points_count
+                    col_provenance_verified = False
+                    if points_count and points_count > 0 and compatible:
+                        try:
+                            sample_pts, _ = client.scroll(
+                                collection_name=col,
+                                limit=1,
+                                with_payload=True,
+                                with_vectors=False,
+                            )
+                            if sample_pts:
+                                sp = sample_pts[0].payload or {}
+                                col_provenance_verified = (
+                                    sp.get("embedding_model") == APPROVED_EMBEDDING_MODEL
+                                    and sp.get("embedding_version") == APPROVED_EMBEDDING_VERSION
+                                    and sp.get("embedding_dimension") == APPROVED_VECTOR_DIMENSION
+                                )
+                        except Exception:
+                            col_provenance_verified = False
+                    if points_count and points_count > 0:
+                        provenance_checks.append(col_provenance_verified)
+                    collections_info[col] = {
+                        "exists": True,
+                        "points_count": points_count,
+                        "vector_size": vector_size,
+                        "distance_metric": vector_distance,
+                        "model": APPROVED_EMBEDDING_MODEL,
+                        "version": APPROVED_EMBEDDING_VERSION,
+                        "model_provenance": (
+                            "verified_from_stored_point_payload"
+                            if col_provenance_verified
+                            else "not_stored_in_collection_configuration"
+                        ),
+                        "compatible": compatible,
+                        "status": (
+                            "vector_dimension_mismatch"
+                            if vector_size != APPROVED_VECTOR_DIMENSION
+                            else "distance_metric_mismatch"
+                            if "COSINE" not in vector_distance.upper()
+                            else "collection_uninitialized"
+                            if points_count == 0
+                            else "compatible"
+                        ),
+                    }
+                else:
+                    collections_info[col] = {
+                        "exists": False,
+                        "points_count": None,
+                        "compatible": False,
+                        "status": "collection_missing",
+                    }
+
+            if provenance_checks and all(provenance_checks):
+                base_status["modelProvenanceVerified"] = True
+                base_status["embeddingModelProvenanceStatus"] = "verified_from_stored_point_payload"
+
+            statute = collections_info["legal_statute_chunks"]
+            if not is_nvidia_configured:
+                status_str = "embedding_provider_unavailable"
+                semantic_status = "embedding_provider_unavailable"
+            elif not statute["exists"]:
+                status_str = "collection_missing"
+                semantic_status = "collection_missing"
+            elif not statute.get("compatible"):
+                status_str = statute.get("status", "collection_incompatible")
+                semantic_status = status_str
+            elif not statute.get("points_count"):
+                status_str = "collection_uninitialized"
+                semantic_status = "collection_uninitialized"
+            elif not base_status["modelProvenanceVerified"]:
+                status_str = "embedding_model_provenance_unverified"
+                semantic_status = "embedding_model_provenance_unverified"
+            else:
+                status_str = "ready_for_semantic_search"
+                semantic_status = "not_verified_provider_probe_required"
+
+        except Exception as e:
+            status_code = getattr(e, "status_code", None) or getattr(e, "code", None)
+            if status_code is None:
+                status_code = getattr(getattr(e, "response", None), "status_code", None)
+            auth_failed = str(status_code) in ("401", "403")
+            failure_status = "authentication_failed" if auth_failed else "service_unavailable"
+            logger.info("Qdrant health probe failed", extra={"status": failure_status, "error_type": type(e).__name__})
+            return {
+                **base_status,
+                "qdrantReachable": status_code is not None,
+                "collections": {
+                    col: {"exists": None, "points_count": None, "status": "not_inspected"}
+                    for col in COLLECTION_CONFIGS
+                },
+                "status": failure_status,
+                "semanticSearchStatus": failure_status,
+                "message": "Qdrant authentication failed." if auth_failed else "Qdrant API health inspection failed.",
+            }
+
+        return {
+            **base_status,
+            "qdrantReachable": True,
             "collections": collections_info,
             "status": status_str,
+            "semanticSearchStatus": semantic_status,
         }
 
     def initialize_collections(self, force: bool = False) -> Dict[str, Any]:
         """
-        Creates the 3 collections in Qdrant with 768 dimensions and Cosine metric.
+        Creates only missing collections; existing collections are never recreated.
         """
+        if force:
+            raise ValueError(
+                "Destructive collection recreation is disabled. Use a reviewed migration plan."
+            )
         if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
             return {"status": "success", "mock_mode": True, "created": list(COLLECTION_CONFIGS.keys())}
 
         client = self.get_client()
         existing_cols = {c.name for c in client.get_collections().collections}
+        incompatible_existing = []
+        for col_name in existing_cols.intersection(COLLECTION_CONFIGS):
+            details = client.get_collection(col_name)
+            vector_config = details.config.params.vectors
+            vector_size = getattr(vector_config, "size", None)
+            vector_distance = str(getattr(vector_config, "distance", ""))
+            cfg = COLLECTION_CONFIGS[col_name]
+            if vector_size != cfg["dimensions"] or "COSINE" not in vector_distance.upper():
+                incompatible_existing.append(
+                    {
+                        "collection": col_name,
+                        "existing_dimension": vector_size,
+                        "existing_distance": vector_distance,
+                        "required_dimension": cfg["dimensions"],
+                        "required_distance": cfg["distance"],
+                    }
+                )
+        if incompatible_existing:
+            raise ModelMismatchError(
+                f"Existing collections are incompatible; no collection was changed: {incompatible_existing}"
+            )
         created = []
 
         for col_name, cfg in COLLECTION_CONFIGS.items():
             if col_name in existing_cols:
-                if force:
-                    logger.warning(f"Recreating Qdrant collection: {col_name}")
-                    client.delete_collection(col_name)
-                else:
-                    logger.info(f"Qdrant collection already exists: {col_name}")
-                    continue
+                logger.info(f"Qdrant collection already exists: {col_name}")
+                continue
 
             client.create_collection(
                 collection_name=col_name,
@@ -451,9 +566,9 @@ class QdrantService:
             if conditions:
                 qfilter = qmodels.Filter(must=conditions)
 
-        search_res = client.search(
+        search_res = client.query_points(
             collection_name=collection_name,
-            query_vector=query_vector,
+            query=query_vector,
             query_filter=qfilter,
             limit=limit,
             score_threshold=score_threshold,
@@ -465,7 +580,7 @@ class QdrantService:
                 "score": round(float(hit.score), 4),
                 "payload": hit.payload,
             }
-            for hit in search_res
+            for hit in search_res.points
         ]
 
     def search_with_tenant_isolation(
@@ -529,9 +644,9 @@ def check_qdrant_status() -> Dict[str, Any]:
 def ensure_qdrant_collections():
     svc = QdrantService()
     status = svc.check_health()
-    if not status["geminiApiKeyConfigured"]:
+    if not status["nvidiaApiKeyConfigured"]:
         raise RuntimeError(
-            "Vector ingestion blocked: GEMINI_API_KEY is not configured. "
+            "Vector ingestion blocked: NVIDIA_API_KEY is not configured. "
             "Cannot vectorize legal chunks without approved embedding credentials."
         )
     if not status["qdrantReachable"]:

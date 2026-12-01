@@ -22,6 +22,31 @@ function sendSSE(res, eventName, data) {
   }
 }
 
+function processSSEBuffer(buffer, onFrame) {
+  let normalized = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  let boundary = normalized.indexOf('\n\n');
+  let remaining = normalized;
+
+  while (boundary !== -1) {
+    const frame = remaining.slice(0, boundary);
+    remaining = remaining.slice(boundary + 2);
+
+    let eventName = 'message';
+    const dataLines = [];
+    for (const line of frame.split('\n')) {
+      if (line.startsWith('event:')) eventName = line.slice(6).trim();
+      if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+    }
+
+    if (dataLines.length > 0) {
+      onFrame(eventName, dataLines.join('\n').trim());
+    }
+    boundary = remaining.indexOf('\n\n');
+  }
+
+  return remaining;
+}
+
 /**
  * List conversations belonging to the authenticated user.
  * GET /api/v1/chat/conversations
@@ -412,6 +437,16 @@ export const sendMessage = async (req, res, next) => {
 
       let accumulatedContent = '';
       let sourcesPayload = null;
+      let streamCompleted = false;
+      let streamOpened = false;
+      let finalized = false;
+
+      const onClientClose = () => {
+        if (!finalized && !res.writableEnded) {
+          abortController.abort();
+        }
+      };
+      req.on('close', onClientClose);
 
       try {
         const streamResponse = await streamLegalChatAnswer({
@@ -421,55 +456,70 @@ export const sendMessage = async (req, res, next) => {
           history,
           signal: abortController.signal,
         });
+        streamOpened = true;
 
         // Listen to SSE from Python AI Service
         await new Promise((resolve, reject) => {
           let buffer = '';
+          let settled = false;
+
+          const finish = (fn, arg) => {
+            if (settled) return;
+            settled = true;
+            fn(arg);
+          };
+
+          const handleFrame = (currentEvent, dataStr) => {
+            try {
+              const parsed = JSON.parse(dataStr);
+              if (currentEvent === 'token') {
+                accumulatedContent += parsed.token || '';
+                sendSSE(res, 'token', {
+                  token: parsed.token || '',
+                  accumulatedText: accumulatedContent,
+                });
+              } else if (currentEvent === 'source') {
+                sourcesPayload = parsed;
+                sendSSE(res, 'source', parsed);
+              } else if (currentEvent === 'status') {
+                sendSSE(res, 'status', parsed);
+              } else if (currentEvent === 'error') {
+                sendSSE(res, 'error', parsed);
+              } else if (currentEvent === 'message_complete') {
+                sourcesPayload = parsed;
+                streamCompleted = true;
+              }
+            } catch (parseError) {
+              sendSSE(res, 'error', {
+                code: 'INVALID_AI_STREAM_FRAME',
+                message: 'The AI service returned an invalid SSE data frame.',
+              });
+            }
+          };
 
           streamResponse.data.on('data', (chunk) => {
-            buffer += chunk.toString();
-            const lines = buffer.split('\n');
-            buffer = lines.pop(); // Retain incomplete line
-
-            let currentEvent = 'message';
-            for (const line of lines) {
-              if (line.startsWith('event:')) {
-                currentEvent = line.replace('event:', '').trim();
-              } else if (line.startsWith('data:')) {
-                const dataStr = line.replace('data:', '').trim();
-                try {
-                  const parsed = JSON.parse(dataStr);
-                  if (currentEvent === 'token') {
-                    accumulatedContent += parsed.token || '';
-                    sendSSE(res, 'token', {
-                      token: parsed.token || '',
-                      accumulatedText: accumulatedContent,
-                    });
-                  } else if (currentEvent === 'source') {
-                    sourcesPayload = parsed;
-                    sendSSE(res, 'source', parsed);
-                  } else if (currentEvent === 'status') {
-                    sendSSE(res, 'status', parsed);
-                  } else if (currentEvent === 'message_complete') {
-                    sourcesPayload = parsed;
-                  }
-                } catch {
-                  // Ignore JSON parse errors on malformed lines
-                }
-              }
-            }
+            buffer += chunk.toString('utf8');
+            buffer = processSSEBuffer(buffer, handleFrame);
           });
 
-          streamResponse.data.on('end', resolve);
-          streamResponse.data.on('error', reject);
+          streamResponse.data.on('end', () => {
+            if (buffer.trim()) {
+              processSSEBuffer(`${buffer}\n\n`, handleFrame);
+              buffer = '';
+            }
+            finish(resolve);
+          });
+          streamResponse.data.on('close', () => finish(resolve));
+          streamResponse.data.on('error', (err) => finish(reject, err));
           abortController.signal.addEventListener('abort', () => {
             streamResponse.data.destroy();
-            resolve();
+            finish(resolve);
           });
         });
 
         // Check if aborted
         if (abortController.signal.aborted) {
+          finalized = true;
           await Message.findByIdAndUpdate(assistantMessage._id, {
             content: accumulatedContent || '[Generation stopped by user]',
             generationStatus: 'stopped',
@@ -480,11 +530,16 @@ export const sendMessage = async (req, res, next) => {
         }
 
         // Finalize assistant message
-        const finalContent =
-          accumulatedContent.trim() ||
-          sourcesPayload?.content ||
-          'NyayaAI research engine completed retrieval.';
+        const streamedContent = accumulatedContent.trim() || sourcesPayload?.content?.trim();
+        const generationFailed =
+          !streamCompleted ||
+          !streamedContent ||
+          sourcesPayload?.generationStatus === 'failed';
+        const finalContent = streamCompleted && streamedContent
+          ? streamedContent
+          : '## Live Legal Analysis Unavailable\n\nThe AI service ended the response before a complete legal analysis was received. No verified legal conclusion was generated.';
 
+        finalized = true;
         const updatedAssistant = await Message.findByIdAndUpdate(
           assistantMessage._id,
           {
@@ -497,15 +552,26 @@ export const sendMessage = async (req, res, next) => {
               sourcesPayload?.disclaimer ||
               'NyayaAI provides legal intelligence and research assistance, not formal legal counsel.',
             tokenUsage: sourcesPayload?.tokenUsage || 0,
-            generationStatus: 'completed',
+            generationStatus: generationFailed ? 'failed' : 'completed',
           },
           { new: true }
         ).lean();
 
+        if (generationFailed && sourcesPayload?.generationStatus !== 'failed') {
+          sendSSE(res, 'error', {
+            code: 'INCOMPLETE_AI_STREAM',
+            message: 'The AI service ended the response before a complete legal analysis was received.',
+            partialContentLength: accumulatedContent.length,
+          });
+        }
         sendSSE(res, 'message_complete', { assistantMessage: updatedAssistant });
         res.end();
       } catch (streamErr) {
+        if (finalized) return;
+        console.error('[Chat SSE Stream Error]', streamErr?.code || '', streamErr?.message || streamErr);
+
         if (abortController.signal.aborted) {
+          finalized = true;
           await Message.findByIdAndUpdate(assistantMessage._id, {
             content: accumulatedContent || '[Generation stopped by user]',
             generationStatus: 'stopped',
@@ -515,31 +581,59 @@ export const sendMessage = async (req, res, next) => {
           return;
         }
 
-        console.error('Chat streaming failed, falling back:', streamErr.message);
-        // Fallback to deterministic static answer
-        const fallbackAnswer =
-          accumulatedContent ||
-          'NyayaAI Intelligence Engine is currently processing requests in fallback mode. The query has been registered. If statutory details are required, please verify with official gazette publications.';
+        if (streamOpened) {
+          const incompleteMessage =
+            'The AI service ended the response before a complete legal analysis was received.';
+          finalized = true;
+          const updatedAssistant = await Message.findByIdAndUpdate(
+            assistantMessage._id,
+            {
+              content: `## Live Legal Analysis Unavailable\n\n${incompleteMessage} No verified legal conclusion was generated.`,
+              keyPoints: ['Live legal synthesis was interrupted before completion; no fabricated analysis was generated.'],
+              relevantSections: sourcesPayload?.relevantSections || [],
+              citations: sourcesPayload?.citations || [],
+              sourcesUsed: sourcesPayload?.sourcesUsed || [],
+              disclaimer:
+                sourcesPayload?.disclaimer ||
+                'NyayaAI provides legal intelligence and research assistance, not formal legal counsel.',
+              generationStatus: 'failed',
+            },
+            { new: true }
+          ).lean();
 
+          sendSSE(res, 'error', {
+            code: 'INCOMPLETE_AI_STREAM',
+            message: incompleteMessage,
+            partialContentLength: accumulatedContent.length,
+          });
+          sendSSE(res, 'message_complete', { assistantMessage: updatedAssistant });
+          res.end();
+          return;
+        }
+
+        const errorMessage =
+          'Live legal AI generation is unavailable. No verified legal conclusion was generated.';
+        finalized = true;
         const updatedAssistant = await Message.findByIdAndUpdate(
           assistantMessage._id,
           {
-            content: fallbackAnswer,
-            keyPoints: ['AI intelligence engine fallback mode active.'],
+            content: `## Live Legal Analysis Unavailable\n\n${errorMessage}\n\nNo verified legal conclusion was generated.`,
+            keyPoints: ['Live legal synthesis is unavailable; no fabricated analysis was generated.'],
             relevantSections: [],
             citations: [],
             sourcesUsed: [],
             disclaimer:
               'NyayaAI provides legal intelligence and research assistance, not formal legal counsel.',
-            generationStatus: 'completed',
+            generationStatus: 'failed',
           },
           { new: true }
         ).lean();
 
-        sendSSE(res, 'token', { token: fallbackAnswer, accumulatedText: fallbackAnswer });
+        sendSSE(res, 'error', { code: 'LIVE_GENERATION_UNAVAILABLE', message: errorMessage });
         sendSSE(res, 'message_complete', { assistantMessage: updatedAssistant });
         res.end();
       } finally {
+        req.off?.('close', onClientClose);
         activeGenerations.delete(convId);
       }
       return;
@@ -559,14 +653,15 @@ export const sendMessage = async (req, res, next) => {
     } catch (aiErr) {
       aiResponse = {
         content:
-          'NyayaAI Intelligence Engine is currently processing requests in fallback mode. The query has been registered. If statutory details are required, please verify with official gazette publications.',
-        keyPoints: ['AI intelligence engine fallback mode active.'],
+          '## Live Legal Analysis Unavailable\n\nLive legal AI generation is unavailable. No verified legal conclusion was generated.',
+        keyPoints: ['Live legal synthesis is unavailable; no fabricated analysis was generated.'],
         relevantSections: [],
         citations: [],
         disclaimer:
           'NyayaAI provides legal intelligence and research assistance, not formal legal counsel.',
         tokenUsage: 0,
         sourcesUsed: [],
+        status: 'live_generation_unavailable',
       };
     }
 
@@ -583,7 +678,8 @@ export const sendMessage = async (req, res, next) => {
         aiResponse.disclaimer ||
         'NyayaAI provides legal intelligence and research assistance, not formal legal counsel.',
       tokenUsage: aiResponse.tokenUsage || 0,
-      generationStatus: 'completed',
+      generationStatus:
+        aiResponse.status === 'live_generation_unavailable' ? 'failed' : 'completed',
     });
 
     return res.status(201).json({
@@ -739,17 +835,18 @@ export const regenerateMessage = async (req, res, next) => {
         userMessage: precedingUserMessage.content,
         history,
       });
-    } catch {
+    } catch (aiErr) {
       aiResponse = {
         content:
-          'NyayaAI Intelligence Engine re-evaluated the inquiry in fallback mode. Statutory details remain consistent with baseline codes.',
-        keyPoints: ['Regenerated response in fallback mode.'],
+          '## Live Legal Analysis Unavailable\n\nLive legal AI regeneration is unavailable. No verified legal conclusion was generated.',
+        keyPoints: ['Live legal synthesis is unavailable; no fabricated analysis was generated.'],
         relevantSections: [],
         citations: [],
         sourcesUsed: [],
         disclaimer:
           'NyayaAI provides legal intelligence and research assistance, not formal legal counsel.',
         tokenUsage: 0,
+        status: 'live_generation_unavailable',
       };
     }
 
@@ -765,7 +862,8 @@ export const regenerateMessage = async (req, res, next) => {
           aiResponse.disclaimer ||
           'NyayaAI provides legal intelligence and research assistance, not formal legal counsel.',
         tokenUsage: aiResponse.tokenUsage || 0,
-        generationStatus: 'completed',
+        generationStatus:
+          aiResponse.status === 'live_generation_unavailable' ? 'failed' : 'completed',
       },
       { new: true }
     ).lean();

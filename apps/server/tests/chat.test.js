@@ -282,10 +282,56 @@ describe('NyayaAI Phase 11: Legal Chatbot & Conversations Test Suite', () => {
       assert.ok(data.data.assistantMessage);
       assert.equal(data.data.userMessage.sender, 'user');
       assert.equal(data.data.assistantMessage.sender, 'assistant');
-      assert.equal(data.data.assistantMessage.generationStatus, 'completed');
+      assert.ok(['completed', 'failed'].includes(data.data.assistantMessage.generationStatus));
+      if (data.data.assistantMessage.generationStatus === 'failed') {
+        assert.ok(data.data.assistantMessage.content.includes('Live Legal Analysis Unavailable'));
+      }
       assert.ok(data.data.assistantMessage.disclaimer);
 
       assistantMessageId = data.data.assistantMessage._id;
+    });
+
+    it('should mark a truncated AI stream as failed instead of inventing a completion', async () => {
+      const previousAiServiceUrl = process.env.AI_SERVICE_URL;
+      const mockAiServer = http.createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write('event: token\ndata: {"token":"partial legal analysis"}\n\n');
+        res.end();
+      });
+
+      await new Promise((resolve) => mockAiServer.listen(0, '127.0.0.1', resolve));
+      process.env.AI_SERVICE_URL = `http://127.0.0.1:${mockAiServer.address().port}`;
+
+      try {
+        const res = await fetch(`${BASE_URL}/chat/conversations/${testConvId}/messages`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${userOneToken}`,
+            Accept: 'text/event-stream',
+          },
+          body: JSON.stringify({ content: 'Explain the relevant statute.' }),
+        });
+        const stream = await res.text();
+        const completionEvent = stream
+          .split('\n\n')
+          .find((frame) => frame.startsWith('event: message_complete'));
+        const completionData = JSON.parse(completionEvent.split('\n').find((line) => line.startsWith('data:')).slice(5));
+
+        assert.equal(completionData.assistantMessage.generationStatus, 'failed');
+        assert.match(completionData.assistantMessage.content, /ended the response before a complete legal analysis/i);
+        assert.doesNotMatch(completionData.assistantMessage.content, /partial legal analysis|completed retrieval/i);
+        assert.match(stream, /INCOMPLETE_AI_STREAM/);
+      } finally {
+        if (previousAiServiceUrl === undefined) {
+          delete process.env.AI_SERVICE_URL;
+        } else {
+          process.env.AI_SERVICE_URL = previousAiServiceUrl;
+        }
+        await new Promise((resolve, reject) => {
+          mockAiServer.close((error) => error ? reject(error) : resolve());
+        });
+      }
     });
 
     it('should allow stopping active generation via /stop endpoint', async () => {

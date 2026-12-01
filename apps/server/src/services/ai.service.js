@@ -326,15 +326,14 @@ export const synthesizeLegalResearch = async ({
         error.response.data?.detail || error.response.data?.message || 'Legal research assistant error'
       );
       err.statusCode = error.response.status;
+      err.upstreamStatus = error.response.status;
+      err.code = error.code || 'AI_UPSTREAM_RESPONSE';
       err.data = error.response.data;
       throw err;
     }
-    const err = new Error(
-      error.code === 'ECONNREFUSED'
-        ? 'AI Intelligence legal research service is temporarily unreachable.'
-        : `AI legal research service error: ${error.message}`
-    );
+    const err = new Error('AI Intelligence legal research service is temporarily unreachable.');
     err.statusCode = 503;
+    err.code = error.code || 'AI_SERVICE_UNAVAILABLE';
     throw err;
   }
 };

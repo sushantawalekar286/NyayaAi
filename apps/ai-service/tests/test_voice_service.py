@@ -1,11 +1,12 @@
 import unittest
+from unittest.mock import patch
 import numpy as np
 
 from app.services.voice.vad_service import VADService
 from app.services.voice.noise_suppression import NoiseSuppressionService
 from app.services.voice.interruption_manager import InterruptionManager
-from app.services.voice.streaming_stt import StreamingSTTService
-from app.services.voice.streaming_tts import StreamingTTSService
+from app.services.voice.streaming_stt import StreamingSTTService, STTNotConfiguredException
+from app.services.voice.streaming_tts import StreamingTTSService, TTSNotConfiguredException
 
 
 class TestVoiceService(unittest.TestCase):
@@ -47,14 +48,12 @@ class TestVoiceService(unittest.TestCase):
         self.assertFalse(vad.is_speech_active)
 
     def test_vad_confirms_speech_after_150ms_threshold(self):
-        # 150ms with 20ms frames = 7-8 frames
         vad = VADService(sample_rate=16000, speech_duration_threshold_ms=150)
         speech_frame = self._generate_pcm_frame(freq_hz=300.0, amplitude=0.6)
 
         started = False
         captured_pre_roll = None
 
-        # Feed 10 consecutive speech frames (200ms)
         for i in range(10):
             is_speech, speech_started, pre_roll = vad.process_frame(speech_frame)
             self.assertTrue(is_speech)
@@ -83,7 +82,6 @@ class TestVoiceService(unittest.TestCase):
     def test_noise_suppression_attenuates_low_frequency_rumble(self):
         ns = NoiseSuppressionService(sample_rate=16000, high_pass_cutoff_hz=80.0)
 
-        # 40Hz sub-bass AC/fan rumble frame
         rumble_frame = self._generate_pcm_frame(freq_hz=40.0, amplitude=0.6)
         cleaned_bytes = ns.process_pcm(rumble_frame)
 
@@ -93,13 +91,11 @@ class TestVoiceService(unittest.TestCase):
         orig_energy = np.mean(orig_samples ** 2)
         clean_energy = np.mean(clean_samples ** 2)
 
-        # High pass should significantly reduce 40Hz energy
         self.assertLess(clean_energy, orig_energy * 0.7)
 
     def test_noise_suppression_preserves_speech_frequencies(self):
         ns = NoiseSuppressionService(sample_rate=16000, high_pass_cutoff_hz=80.0)
 
-        # 500Hz human voice fundamental frame
         speech_frame = self._generate_pcm_frame(freq_hz=500.0, amplitude=0.5)
         cleaned_bytes = ns.process_pcm(speech_frame)
 
@@ -109,7 +105,6 @@ class TestVoiceService(unittest.TestCase):
         orig_rms = np.sqrt(np.mean(orig_samples ** 2))
         clean_rms = np.sqrt(np.mean(clean_samples ** 2))
 
-        # 500Hz should pass through with minimal attenuation
         self.assertGreater(clean_rms, orig_rms * 0.75)
 
     # ==========================================
@@ -128,7 +123,6 @@ class TestVoiceService(unittest.TestCase):
         self.assertTrue(mgr.transition_to("ai_speaking"))
         self.assertEqual(mgr.state, "ai_speaking")
 
-        # Invalid state
         self.assertFalse(mgr.transition_to("invalid_state_name"))
         self.assertEqual(mgr.state, "ai_speaking")
 
@@ -142,15 +136,12 @@ class TestVoiceService(unittest.TestCase):
         callback_called = []
         mgr.on_interrupt(lambda new_gen_id: callback_called.append(new_gen_id))
 
-        # Trigger barge-in
         was_interrupted = mgr.trigger_barge_in()
         self.assertTrue(was_interrupted)
         self.assertEqual(mgr.state, "user_speaking")
         self.assertGreater(mgr.current_generation_id, initial_gen_id)
 
-        # Stale chunk with older generation ID must be rejected
         self.assertFalse(mgr.is_chunk_valid(initial_gen_id))
-        # Chunk with new generation ID is valid
         self.assertTrue(mgr.is_chunk_valid(mgr.current_generation_id))
         self.assertEqual(len(callback_called), 1)
 
@@ -173,14 +164,23 @@ class TestVoiceService(unittest.TestCase):
         self.assertGreaterEqual(len(clauses), 2)
         self.assertIn("Under Section 35 of the BNSS 2023", clauses[0])
 
-    def test_tts_synthesizes_valid_pcm(self):
+    def test_tts_unconfigured_raises_not_configured_exception(self):
+        from unittest.mock import patch
         tts = StreamingTTSService(sample_rate=16000)
         clause = "Anticipatory bail is governed by Section 482 of BNSS."
 
-        pcm_bytes = tts.synthesize_pcm_chunk(clause)
-        self.assertGreater(len(pcm_bytes), 0)
-        # Verify 16-bit mono format (length must be even)
-        self.assertEqual(len(pcm_bytes) % 2, 0)
+        with patch('app.core.config.settings.ENABLE_SERVER_TTS', False):
+            with self.assertRaises(TTSNotConfiguredException):
+                tts.synthesize_pcm_chunk(clause, allow_test_pcm=False)
+
+    def test_tts_rejects_test_tone_mode(self):
+        from unittest.mock import patch
+        tts = StreamingTTSService(sample_rate=16000)
+        clause = "Anticipatory bail is governed by Section 482 of BNSS."
+
+        with patch('app.core.config.settings.ENABLE_SERVER_TTS', False):
+            with self.assertRaises(TTSNotConfiguredException):
+                tts.synthesize_pcm_chunk(clause, allow_test_pcm=True)
 
     # ==========================================
     # 5. Streaming STT & Indian Legal Lexicon Tests
@@ -193,6 +193,14 @@ class TestVoiceService(unittest.TestCase):
         self.assertIn("BNSS 2023", normalized)
         self.assertIn("BNS 2023", normalized)
         self.assertIn("Section 41", normalized)
+
+    def test_stt_finalizes_with_user_hint(self):
+        stt = StreamingSTTService(language="English")
+        user_speech = "Explain section 438 of crpc replaced by bnss"
+
+        finalized = stt.finalize_transcript(user_hint=user_speech)
+        self.assertIn("CrPC 1973", finalized)
+        self.assertIn("BNSS 2023", finalized)
 
 
 if __name__ == "__main__":

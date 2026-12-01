@@ -5,21 +5,62 @@ import {
   Square,
   Volume2,
   VolumeX,
-  Radio,
-  Sparkles,
   PhoneOff,
+  Loader2,
 } from 'lucide-react';
-import Button from '../../../components/common/Button';
 
 export default function MicrophoneControl({
   isSessionActive = false,
   isMuted = false,
-  state = 'idle', // 'idle', 'connecting', 'listening', 'user_speaking', 'processing', 'ai_generating', 'ai_speaking', 'interrupted'
+  isSpeaking = false,
+  canReplay = false,
+  state = 'idle',
   onToggleSession,
   onToggleMute,
   onInterrupt,
+  onReplay,
+  onStopSpeaking,
+  onManualRecord,
+  isRecording = false,
 }) {
-  const canInterrupt = state === 'ai_speaking' || state === 'ai_generating';
+  const isGenerating = state === 'generating' || state === 'ai_generating';
+  const isCurrentlySpeaking = isSpeaking || state === 'speaking' || state === 'ai_speaking';
+  const isCurrentlyRecording = isRecording || state === 'recording' || state === 'user_speaking';
+  const isTranscribing = state === 'transcribing';
+  const isProcessing = state === 'processing';
+  const canInterrupt = isGenerating;
+
+  // Primary action button handler
+  const handlePrimaryClick = () => {
+    if (!isSessionActive) {
+      onToggleSession?.();
+      return;
+    }
+    if (isCurrentlySpeaking) {
+      onStopSpeaking?.();
+      return;
+    }
+    if (isGenerating) {
+      onInterrupt?.();
+      return;
+    }
+    if (isTranscribing || isProcessing) {
+      return; // In-flight, wait
+    }
+    // Toggle recording on/off
+    onManualRecord?.();
+  };
+
+  // Button title and aria
+  const getButtonTitle = () => {
+    if (!isSessionActive) return 'Start voice conversation';
+    if (isCurrentlySpeaking) return 'Stop AI speaking';
+    if (isGenerating) return 'Interrupt AI generation';
+    if (isTranscribing) return 'Transcribing audio via local Whisper...';
+    if (isProcessing) return 'Processing speech...';
+    if (isCurrentlyRecording) return 'Stop recording & get answer';
+    return 'Tap to speak your question';
+  };
 
   return (
     <div className="flex flex-col items-center justify-center space-y-4">
@@ -29,10 +70,12 @@ export default function MicrophoneControl({
         {isSessionActive && (
           <div
             className={`absolute w-28 h-28 rounded-full animate-ping opacity-25 ${
-              state === 'user_speaking'
+              isCurrentlyRecording
                 ? 'bg-emerald-500'
-                : state === 'ai_speaking'
+                : isCurrentlySpeaking
                 ? 'bg-amber-500'
+                : isTranscribing
+                ? 'bg-purple-500'
                 : 'bg-[#315E91]'
             }`}
           />
@@ -40,31 +83,53 @@ export default function MicrophoneControl({
 
         <button
           type="button"
-          onClick={onToggleSession}
-          className={`relative z-10 w-20 h-20 rounded-full flex items-center justify-center shadow-lg transition-all transform hover:scale-105 active:scale-95 cursor-pointer ${
+          onClick={handlePrimaryClick}
+          disabled={isTranscribing || isProcessing}
+          className={`relative z-10 w-20 h-20 rounded-full flex items-center justify-center shadow-lg transition-all transform hover:scale-105 active:scale-95 cursor-pointer disabled:cursor-wait ${
             !isSessionActive
               ? 'bg-[#14243A] hover:bg-[#1E3654] text-white ring-4 ring-slate-100'
-              : state === 'user_speaking'
-              ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-4 ring-emerald-200'
-              : state === 'ai_speaking'
+              : isCurrentlyRecording
+              ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-4 ring-emerald-200 animate-pulse'
+              : isCurrentlySpeaking
               ? 'bg-[#C49A52] hover:bg-[#D4AA62] text-white ring-4 ring-amber-200'
+              : isTranscribing || isProcessing
+              ? 'bg-purple-600 text-white ring-4 ring-purple-200'
               : isMuted
               ? 'bg-rose-600 hover:bg-rose-700 text-white ring-4 ring-rose-200'
               : 'bg-[#315E91] hover:bg-[#254B75] text-white ring-4 ring-blue-200'
           }`}
-          title={isSessionActive ? 'End voice conversation' : 'Start voice conversation'}
+          title={getButtonTitle()}
         >
-          {isSessionActive ? (
-            isMuted ? (
-              <MicOff className="w-8 h-8" />
-            ) : (
-              <Mic className="w-8 h-8 animate-pulse" />
-            )
+          {!isSessionActive ? (
+            <Mic className="w-8 h-8" />
+          ) : isTranscribing || isProcessing ? (
+            <Loader2 className="w-8 h-8 animate-spin" />
+          ) : isMuted ? (
+            <MicOff className="w-8 h-8" />
+          ) : isCurrentlyRecording ? (
+            <Square className="w-8 h-8 fill-current text-white" />
+          ) : isCurrentlySpeaking ? (
+            <VolumeX className="w-8 h-8" />
           ) : (
             <Mic className="w-8 h-8" />
           )}
         </button>
       </div>
+
+      {/* Primary Action Label under the big button */}
+      {isSessionActive && (
+        <span className="text-[11px] font-semibold text-slate-600">
+          {isCurrentlyRecording
+            ? '🔴 Recording... Tap to Stop'
+            : isTranscribing
+            ? '⏳ Transcribing locally...'
+            : isProcessing || isGenerating
+            ? '🤖 Generating legal answer...'
+            : isCurrentlySpeaking
+            ? '🔊 Speaking... Tap to Stop'
+            : '🎙️ Tap to Record Question'}
+        </span>
+      )}
 
       {/* Auxiliary Controls */}
       {isSessionActive && (
@@ -89,10 +154,34 @@ export default function MicrophoneControl({
               type="button"
               onClick={onInterrupt}
               className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer animate-in zoom-in-95"
-              title="Interrupt AI Speech Immediately"
+              title="Cancel AI response generation"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>Interrupt AI</span>
+            </button>
+          )}
+
+          {canReplay && !isCurrentlySpeaking && (
+            <button
+              type="button"
+              onClick={onReplay}
+              className="px-3.5 py-1.5 rounded-xl bg-[#14243A] hover:bg-[#1E3654] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              title="Replay the latest response"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>Play Response</span>
+            </button>
+          )}
+
+          {isCurrentlySpeaking && (
+            <button
+              type="button"
+              onClick={onStopSpeaking}
+              className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              title="Stop spoken response"
+            >
+              <VolumeX className="w-3.5 h-3.5" />
+              <span>Stop Speaking</span>
             </button>
           )}
 

@@ -174,7 +174,7 @@ const documentSchema = new mongoose.Schema(
       },
       generationMode: {
         type: String,
-        enum: ['GEMINI', 'DETERMINISTIC_FALLBACK', null],
+        enum: ['NVIDIA_NEMOTRON', 'GEMINI', 'DETERMINISTIC_FALLBACK', null],
         default: null,
       },
       model: {
@@ -247,7 +247,7 @@ const documentSchema = new mongoose.Schema(
       },
       generationMode: {
         type: String,
-        enum: ['GEMINI', 'DETERMINISTIC_FALLBACK', null],
+        enum: ['NVIDIA_NEMOTRON', 'GEMINI', 'DETERMINISTIC_FALLBACK', null],
         default: null,
       },
       model: {
@@ -324,7 +324,7 @@ const documentSchema = new mongoose.Schema(
       },
       generationMode: {
         type: String,
-        enum: ['GEMINI', 'DETERMINISTIC_FALLBACK', null],
+        enum: ['NVIDIA_NEMOTRON', 'GEMINI', 'DETERMINISTIC_FALLBACK', null],
         default: null,
       },
       model: {
@@ -401,7 +401,7 @@ const documentSchema = new mongoose.Schema(
       },
       generationMode: {
         type: String,
-        enum: ['GEMINI', 'DETERMINISTIC_FALLBACK', null],
+        enum: ['NVIDIA_NEMOTRON', 'GEMINI', 'DETERMINISTIC_FALLBACK', null],
         default: null,
       },
       model: {
@@ -477,7 +477,7 @@ const documentSchema = new mongoose.Schema(
       },
       embeddingModel: {
         type: String,
-        default: 'gemini-embedding-2',
+        default: 'nvidia/nemotron-3.5-embed-1b',
       },
       embeddingDimension: {
         type: Number,

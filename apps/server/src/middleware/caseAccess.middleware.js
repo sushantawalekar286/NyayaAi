@@ -3,6 +3,21 @@ import Case from '../models/Case.js';
 import CaseMember from '../models/CaseMember.js';
 import { recordAuditLog } from '../utils/audit.util.js';
 
+export const validateCaseResourceId = (req, res, next, value) => {
+  if (
+    typeof value !== 'string' ||
+    !/^[a-f\d]{24}$/i.test(value) ||
+    !mongoose.Types.ObjectId.isValid(value)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_ID', message: 'Invalid case resource identifier format' },
+    });
+  }
+
+  return next();
+};
+
 /**
  * Tenancy Authorization Guard for Case Workspace
  * Strictly ensures every operation on a case verifies:
@@ -21,7 +36,11 @@ export const verifyCaseAccess = async (req, res, next) => {
       });
     }
 
-    if (!mongoose.Types.ObjectId.isValid(caseId)) {
+    if (
+      typeof caseId !== 'string' ||
+      !/^[a-f\d]{24}$/i.test(caseId) ||
+      !mongoose.Types.ObjectId.isValid(caseId)
+    ) {
       return res.status(400).json({
         success: false,
         error: { code: 'INVALID_ID', message: 'Invalid case identifier format' },
@@ -100,12 +119,16 @@ export const requireCasePermission = (permission) => {
   return (req, res, next) => {
     if (req.memberRole === 'owner') return next();
 
-    if (!req.permissions || !req.permissions.includes(permission)) {
+    const requiredPermissions = Array.isArray(permission) ? permission : [permission];
+    if (!Array.isArray(req.permissions) || !requiredPermissions.some((item) => req.permissions.includes(item))) {
+      const requiredPermissionMessage = requiredPermissions.length === 1
+        ? `'${requiredPermissions[0]}'`
+        : `one of [${requiredPermissions.join(', ')}]`;
       return res.status(403).json({
         success: false,
         error: {
           code: 'INSUFFICIENT_CASE_PERMISSIONS',
-          message: `Your membership role '${req.memberRole}' lacks '${permission}' permission for this case.`,
+          message: `Your membership role '${req.memberRole}' lacks ${requiredPermissionMessage} permission for this case.`,
         },
       });
     }

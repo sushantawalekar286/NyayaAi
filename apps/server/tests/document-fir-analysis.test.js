@@ -335,7 +335,7 @@ describe('Phase 8 Step 7: FIR Deep Analysis Engine', () => {
       fullName: 'Citizen Alice',
       email: 'alice.fir@nyaya.ai',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -343,7 +343,7 @@ describe('Phase 8 Step 7: FIR Deep Analysis Engine', () => {
       fullName: 'Citizen Bob',
       email: 'bob.fir@nyaya.ai',
       passwordHash: passCitizen,
-      role: 'Citizen',
+      role: 'Law Student',
       isEmailVerified: true,
     });
 
@@ -440,7 +440,7 @@ describe('Phase 8 Step 7: FIR Deep Analysis Engine', () => {
     assert.equal(res.status, 401);
   });
 
-  it('2. Enforces Anti-IDOR: Citizen B cannot trigger FIR analysis on Citizen A document', async () => {
+  it('2. Enforces Anti-IDOR: Law Student B cannot trigger FIR analysis on Law Student A document', async () => {
     const docA = await createTestDoc({ ownerId: citizenA._id });
 
     const res = await fetch(`${BASE_URL}/documents/${docA._id}/fir-analysis`, {

@@ -69,18 +69,8 @@ class ContractAnalyzer:
         return True
 
     def _categorize_error(self, err_msg: str) -> str:
-        lower = (err_msg or "").lower()
-        if "403" in lower or "forbidden" in lower or "policy" in lower or "restricted" in lower:
-            return "GEMINI_ACCESS_RESTRICTED"
-        if "auth" in lower or "api_key" in lower or "unauthorized" in lower or "401" in lower:
-            return "GEMINI_AUTH_FAILED"
-        if "timeout" in lower or "timed out" in lower or "deadline" in lower:
-            return "GEMINI_TIMEOUT"
-        if "503" in lower or "unavailable" in lower or "overloaded" in lower:
-            return "GEMINI_SERVICE_UNAVAILABLE"
-        if "client" in lower and "not configured" in lower:
-            return "GEMINI_CLIENT_NOT_CONFIGURED"
-        return "GEMINI_ERROR"
+        from app.services.nvidia.nvidia_error_handler import classify_nvidia_exception
+        return classify_nvidia_exception(RuntimeError(err_msg or ""))
 
     def _extract_legal_references(self, paragraphs: List[Dict[str, Any]], extracted_refs: Optional[List[Dict[str, Any]]]) -> List[ContractLegalReference]:
         refs: List[ContractLegalReference] = []
@@ -256,19 +246,15 @@ class ContractAnalyzer:
 
         return validate_contract_analysis_result(result, paragraphs)
 
-    def _invoke_gemini_contract_analysis(self, prompt: str) -> str:
-        """Invokes Gemini LLM with prompt."""
-        from google import genai
-        client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        response = client.models.generate_content(
-            model="gemini-2.5-pro",
-            contents=prompt,
-        )
-        return response.text
+    def _invoke_nvidia_contract_analysis(self, prompt: str) -> Dict[str, Any]:
+        """Invokes NVIDIA Nemotron LLM with prompt and returns parsed JSON + model."""
+        from app.services.nvidia import NvidiaClient, NvidiaGenerationService
+        gen_service = NvidiaGenerationService(NvidiaClient(api_key=settings.NVIDIA_API_KEY))
+        return gen_service.generate_json(prompt=prompt, temperature=0.1)
 
     async def analyze_contract(self, request: ContractAnalysisRequest) -> ContractAnalysisResponse:
         """
-        Executes deep contract analysis, attempting Gemini LLM execution first
+        Executes deep contract analysis, attempting NVIDIA Nemotron LLM execution first
         and gracefully falling back to deterministic extraction on failure.
         """
         all_text = " ".join(p.get("text", "") for p in (request.paragraphs or []))
@@ -282,10 +268,11 @@ class ContractAnalyzer:
             )
 
         fallback_reason = None
-        gemini_result = None
+        live_result = None
 
-        # Attempt Gemini live call if configured
-        if getattr(settings, "GEMINI_API_KEY", None):
+        # Attempt NVIDIA Nemotron live call if configured
+        from app.services.nvidia import NvidiaClient, classify_nvidia_exception
+        if NvidiaClient(api_key=settings.NVIDIA_API_KEY).is_configured:
             try:
                 prompt = build_contract_analysis_prompt(
                     document_id=request.document_id,
@@ -298,51 +285,41 @@ class ContractAnalyzer:
                     options=request.options or {},
                 )
 
-                response_text = self._invoke_gemini_contract_analysis(prompt)
+                res = self._invoke_nvidia_contract_analysis(prompt)
+                parsed_dict = dict(res["data"])
+                parsed_dict["documentId"] = request.document_id
+                parsed_dict["generationMode"] = "NVIDIA_NEMOTRON"
+                parsed_dict["modelUsed"] = res.get("model") or settings.NVIDIA_CHAT_MODEL
+                parsed_dict["fallbackReason"] = None
+                parsed_dict["isLiveGenerated"] = True
+                parsed_dict["geminiSuccess"] = False
+                parsed_dict["disclaimer"] = self.disclaimer
 
-                if response_text:
-                    clean_json = response_text.strip()
-                    if clean_json.startswith("```json"):
-                        clean_json = clean_json[7:]
-                    if clean_json.endswith("```"):
-                        clean_json = clean_json[:-3]
-                    clean_json = clean_json.strip()
+                total_pages = len(request.pages) if request.pages else 1
+                coverage = DocumentCoverage(
+                    processedPages=total_pages,
+                    totalPages=total_pages,
+                    processedParagraphs=len(request.paragraphs or []),
+                    totalParagraphs=len(request.paragraphs or []),
+                    processedSegments=len(request.segments or []) if request.segments else 1,
+                    totalSegments=len(request.segments or []) if request.segments else 1,
+                    coveragePercentage=100.0,
+                )
+                parsed_dict["coverage"] = coverage
 
-                    parsed_dict = json.loads(clean_json)
-                    parsed_dict["documentId"] = request.document_id
-                    parsed_dict["generationMode"] = "GEMINI"
-                    parsed_dict["modelUsed"] = "gemini-2.5-pro"
-                    parsed_dict["fallbackReason"] = None
-                    parsed_dict["isLiveGenerated"] = True
-                    parsed_dict["geminiSuccess"] = True
-                    parsed_dict["disclaimer"] = self.disclaimer
-
-                    total_pages = len(request.pages) if request.pages else 1
-                    coverage = DocumentCoverage(
-                        processedPages=total_pages,
-                        totalPages=total_pages,
-                        processedParagraphs=len(request.paragraphs or []),
-                        totalParagraphs=len(request.paragraphs or []),
-                        processedSegments=len(request.segments or []) if request.segments else 1,
-                        totalSegments=len(request.segments or []) if request.segments else 1,
-                        coveragePercentage=100.0,
-                    )
-                    parsed_dict["coverage"] = coverage
-
-                    gemini_result = ContractAnalysisResult.model_validate(parsed_dict)
-                    gemini_result = validate_contract_analysis_result(gemini_result, request.paragraphs or [])
+                live_result = ContractAnalysisResult.model_validate(parsed_dict)
+                live_result = validate_contract_analysis_result(live_result, request.paragraphs or [])
             except Exception as e:
-                err_msg = str(e)
-                fallback_reason = self._categorize_error(err_msg)
-                logger.warning("Gemini Contract live invocation failed: %s. Falling back to deterministic synthesis.", fallback_reason)
+                fallback_reason = classify_nvidia_exception(e)
+                logger.warning("NVIDIA Contract live invocation failed: %s. Falling back to deterministic synthesis.", fallback_reason)
         else:
-            fallback_reason = "GEMINI_CLIENT_NOT_CONFIGURED"
+            fallback_reason = "NVIDIA_NOT_CONFIGURED"
 
-        if gemini_result:
+        if live_result:
             return ContractAnalysisResponse(
                 success=True,
                 documentId=request.document_id,
-                analysis=gemini_result,
+                analysis=live_result,
             )
 
         # Fallback deterministic pipeline

@@ -229,11 +229,11 @@ class TestContractDeepAnalysis(unittest.TestCase):
         self.assertEqual(resp.status, "partial")
         self.assertLess(resp.coverage.coverage_percentage, 100.0)
 
-    def test_gemini_contract_generation_success(self):
-        """Verifies that valid Gemini response is parsed and marked with GEMINI generation mode."""
+    def test_nvidia_contract_generation_success(self):
+        """Verifies that valid NVIDIA Nemotron response is parsed and marked with NVIDIA_NEMOTRON generation mode."""
         deterministic_resp = default_contract_analyzer._synthesize_deterministic_analysis(
             ContractAnalysisRequest(
-                documentId="doc-mock-gemini",
+                documentId="doc-mock-nvidia",
                 fileName="Lease.pdf",
                 paragraphs=SAMPLE_LEASE_CONTRACT_PARAGRAPHS,
                 classification={"documentType": "CONTRACT"},
@@ -241,15 +241,18 @@ class TestContractDeepAnalysis(unittest.TestCase):
             "TEST",
         )
 
-        mock_json_str = json.dumps(deterministic_resp.model_dump(by_alias=True))
+        mock_res = {
+            "data": deterministic_resp.model_dump(by_alias=True),
+            "model": "nvidia/nemotron-3.5-bolt-e4b",
+        }
 
-        with patch.object(default_contract_analyzer, "_invoke_gemini_contract_analysis", return_value=mock_json_str), \
-             patch.object(settings, "GEMINI_API_KEY", "test-mock-gemini-key"):
+        with patch.object(default_contract_analyzer, "_invoke_nvidia_contract_analysis", return_value=mock_res), \
+             patch.object(settings, "NVIDIA_API_KEY", "nvapi-test-mock-key-123456"):
             import asyncio
             resp = asyncio.run(
                 default_contract_analyzer.analyze_contract(
                     ContractAnalysisRequest(
-                        documentId="doc-mock-gemini",
+                        documentId="doc-mock-nvidia",
                         fileName="Lease.pdf",
                         paragraphs=SAMPLE_LEASE_CONTRACT_PARAGRAPHS,
                         classification={"documentType": "CONTRACT"},
@@ -258,14 +261,13 @@ class TestContractDeepAnalysis(unittest.TestCase):
             )
 
         self.assertTrue(resp.success)
-        self.assertEqual(resp.analysis.generation_mode, "GEMINI")
-        self.assertTrue(resp.analysis.gemini_success)
+        self.assertEqual(resp.analysis.generation_mode, "NVIDIA_NEMOTRON")
         self.assertTrue(resp.analysis.is_live_generated)
 
-    def test_gemini_auth_failure_fallback(self):
-        """Verifies that 401/auth failure triggers deterministic fallback with GEMINI_AUTH_FAILED and zero leaked secrets."""
-        with patch.object(default_contract_analyzer, "_invoke_gemini_contract_analysis", side_effect=Exception("401 Unauthorized: Invalid API key provided in authorization header")), \
-             patch.object(settings, "GEMINI_API_KEY", "invalid-key-secret-12345"):
+    def test_nvidia_auth_failure_fallback(self):
+        """Verifies that 401/auth failure triggers deterministic fallback with NVIDIA_AUTH_FAILED and zero leaked secrets."""
+        with patch.object(default_contract_analyzer, "_invoke_nvidia_contract_analysis", side_effect=Exception("401 Unauthorized: Invalid API key provided in authorization header")), \
+             patch.object(settings, "NVIDIA_API_KEY", "nvapi-invalid-key-secret-12345"):
             import asyncio
             resp = asyncio.run(
                 default_contract_analyzer.analyze_contract(
@@ -279,14 +281,14 @@ class TestContractDeepAnalysis(unittest.TestCase):
             )
 
         self.assertEqual(resp.analysis.generation_mode, "DETERMINISTIC_FALLBACK")
-        self.assertEqual(resp.analysis.fallback_reason, "GEMINI_AUTH_FAILED")
+        self.assertEqual(resp.analysis.fallback_reason, "NVIDIA_AUTH_FAILED")
         self.assertFalse(resp.analysis.gemini_success)
         self.assertNotIn("secret-12345", json.dumps(resp.model_dump()))
 
-    def test_gemini_timeout_fallback(self):
-        """Verifies that API timeout triggers deterministic fallback with GEMINI_TIMEOUT."""
-        with patch.object(default_contract_analyzer, "_invoke_gemini_contract_analysis", side_effect=Exception("Deadline Exceeded: Gemini request timed out after 60 seconds")), \
-             patch.object(settings, "GEMINI_API_KEY", "timeout-key"):
+    def test_nvidia_timeout_fallback(self):
+        """Verifies that API timeout triggers deterministic fallback with NVIDIA_TIMEOUT."""
+        with patch.object(default_contract_analyzer, "_invoke_nvidia_contract_analysis", side_effect=Exception("Deadline Exceeded: NVIDIA request timed out after 60 seconds")), \
+             patch.object(settings, "NVIDIA_API_KEY", "nvapi-timeout-key-12345"):
             import asyncio
             resp = asyncio.run(
                 default_contract_analyzer.analyze_contract(
@@ -300,7 +302,7 @@ class TestContractDeepAnalysis(unittest.TestCase):
             )
 
         self.assertEqual(resp.analysis.generation_mode, "DETERMINISTIC_FALLBACK")
-        self.assertEqual(resp.analysis.fallback_reason, "GEMINI_TIMEOUT")
+        self.assertEqual(resp.analysis.fallback_reason, "NVIDIA_TIMEOUT")
 
     def test_prompt_injection_boundary_enforcement(self):
         """Verifies prompt construction encapsulates text within UNTRUSTED_DOCUMENT_CONTENT boundary tags."""

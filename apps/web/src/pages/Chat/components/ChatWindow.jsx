@@ -3,7 +3,6 @@ import {
   Scale,
   FolderGit2,
   Trash2,
-  Sparkles,
   ShieldAlert,
   ChevronDown,
   Info,
@@ -35,24 +34,6 @@ export default function ChatWindow({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isGenerating]);
 
-  const samplePrompts = [
-    {
-      title: 'Section 41A vs 35 BNSS Notice',
-      text: 'What are the mandatory guidelines for arrest notice under Section 41A CrPC and Section 35 BNSS for offenses punishable up to 7 years?',
-    },
-    {
-      title: 'Anticipatory Bail Threshold',
-      text: 'What legal factors and statutory conditions must a court consider when granting anticipatory bail under Indian criminal law?',
-    },
-    {
-      title: 'Right to Privacy & Proportionality',
-      text: 'How does the three-fold proportionality test under K.S. Puttaswamy apply to state interception of electronic records?',
-    },
-    {
-      title: 'Overruling of M.P. Sharma',
-      text: 'Explain how the 9-judge bench in Puttaswamy overruled M.P. Sharma regarding Article 20(3) and search-and-seizure.',
-    },
-  ];
 
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-50/50 overflow-hidden">
@@ -128,24 +109,8 @@ export default function ChatWindow({
               </p>
             </div>
 
-            {/* Prompt Suggestion Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left pt-2">
-              {samplePrompts.map((p, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => onInputChange(p.text)}
-                  className="p-3 rounded-xl bg-white border border-slate-200 hover:border-[#315E91] text-xs text-slate-700 hover:text-[#14243A] shadow-2xs transition-all cursor-pointer flex flex-col justify-between space-y-1"
-                >
-                  <span className="font-bold text-[#315E91] text-[11px] flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-[#C49A52]" />
-                    <span>{p.title}</span>
-                  </span>
-                  <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                    {p.text}
-                  </p>
-                </button>
-              ))}
+            <div className="mx-auto max-w-lg p-3 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+              Include the applicable date, jurisdiction, known facts, and whether this concerns a civil, criminal, constitutional, or procedural issue. Responses will only cite legal sources retrieved for your query.
             </div>
           </div>
         ) : (

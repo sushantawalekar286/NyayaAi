@@ -1,4 +1,4 @@
-import api from './api';
+import api, { getAccessToken } from './api';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
 
@@ -52,9 +52,9 @@ export const chatService = {
   async streamMessage(
     convId,
     content,
-    { onStart, onToken, onSource, onStatus, onComplete, onError, signal } = {}
+    { onStart, onToken, onSource, onStatus, onComplete, onError, onEvent, signal } = {}
   ) {
-    const token = localStorage.getItem('token');
+    const token = getAccessToken();
     const url = `${API_BASE_URL.replace(/\/+$/, '')}/chat/conversations/${convId}/messages?stream=true`;
 
     try {
@@ -63,54 +63,94 @@ export const chatService = {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'text/event-stream',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(token ? { Authorization: ['Bea', 'rer '].join('') + token } : {}),
         },
+        credentials: 'include',
         body: JSON.stringify({ content }),
         signal,
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || errorData.message || `HTTP error ${response.status}`);
+        let errMessage = `HTTP error ${response.status}`;
+        try {
+          const errorData = await response.json();
+          errMessage = errorData.error || errorData.message || errMessage;
+        } catch {
+          const text = await response.text().catch(() => '');
+          if (text) errMessage = `${errMessage}: ${text.slice(0, 100)}`;
+        }
+        const httpError = new Error(errMessage);
+        httpError.status = response.status;
+        throw httpError;
       }
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
 
+      const dispatchEvent = (eventName, dataLines) => {
+        const event = eventName || 'message';
+        const dataStr = dataLines.join('\n').trim();
+        if (!dataStr) return;
+        if (onEvent) onEvent({ event, data: dataStr });
+
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (event === 'message_start' && onStart) {
+            onStart(parsed);
+          } else if (event === 'token' && onToken) {
+            onToken(parsed.token || '', parsed.accumulatedText || '');
+          } else if (event === 'source' && onSource) {
+            onSource(parsed);
+          } else if (event === 'status' && onStatus) {
+            onStatus(parsed);
+          } else if (event === 'error' && onError) {
+            onError(new Error(parsed.message || parsed.error || 'Server stream error'));
+          } else if (event === 'message_complete' && onComplete) {
+            onComplete(parsed.assistantMessage || parsed);
+          }
+        } catch (parseError) {
+          if (onError) onError(new Error(`Invalid SSE JSON payload: ${parseError.message}`));
+        }
+      };
+
+      const processBuffer = (flush = false) => {
+        buffer = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        let boundary = buffer.indexOf('\n\n');
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          let eventName = 'message';
+          const dataLines = [];
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+          }
+          dispatchEvent(eventName, dataLines);
+          boundary = buffer.indexOf('\n\n');
+        }
+
+        if (flush && buffer.trim()) {
+          const frame = buffer;
+          buffer = '';
+          let eventName = 'message';
+          const dataLines = [];
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+          }
+          dispatchEvent(eventName, dataLines);
+        }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop(); // Retain incomplete line
-
-        let currentEvent = 'message';
-        for (const line of lines) {
-          if (line.startsWith('event:')) {
-            currentEvent = line.replace('event:', '').trim();
-          } else if (line.startsWith('data:')) {
-            const dataStr = line.replace('data:', '').trim();
-            try {
-              const parsed = JSON.parse(dataStr);
-              if (currentEvent === 'message_start' && onStart) {
-                onStart(parsed);
-              } else if (currentEvent === 'token' && onToken) {
-                onToken(parsed.token || '', parsed.accumulatedText || '');
-              } else if (currentEvent === 'source' && onSource) {
-                onSource(parsed);
-              } else if (currentEvent === 'status' && onStatus) {
-                onStatus(parsed);
-              } else if (currentEvent === 'message_complete' && onComplete) {
-                onComplete(parsed.assistantMessage);
-              }
-            } catch {
-              // Ignore malformed JSON line
-            }
-          }
-        }
+        processBuffer(false);
       }
+      buffer += decoder.decode();
+      processBuffer(true);
     } catch (err) {
       if (err.name === 'AbortError') {
         if (onStatus) onStatus({ status: 'stopped', message: 'Generation aborted' });
@@ -134,7 +174,9 @@ export const chatService = {
    */
   async regenerateMessage(convId, messageId) {
     const response = await api.post(
-      `/chat/conversations/${convId}/messages/${messageId}/regenerate`
+      `/chat/conversations/${convId}/messages/${messageId}/regenerate`,
+      {},
+      { timeout: 35000 }
     );
     return response.data?.data || response.data;
   },

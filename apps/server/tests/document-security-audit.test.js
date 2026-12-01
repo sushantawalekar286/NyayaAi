@@ -537,6 +537,41 @@ describe('Phase 8 Step 3.1: Security Corrections & Verification Suite', () => {
       assert.equal(json.error.code, 'DOCUMENT_NOT_FOUND');
     });
 
+    it('should deny case-bound uploads to members without manage_documents', async () => {
+      const membership = await CaseMember.create({
+        caseId: testCase._id,
+        userId: citizenUser._id,
+        role: 'viewer',
+        permissions: ['view_documents'],
+        invitedBy: lawyerUser._id,
+        status: 'Accepted',
+      });
+
+      try {
+        const pdfBuffer = createValidPdfBuffer('Read Only Member Upload');
+        const response = await fetch(`${BASE_URL}/documents/upload`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${citizenToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: 'Read_Only_Member.pdf',
+            mimeType: 'application/pdf',
+            caseId: testCase._id.toString(),
+            fileData: pdfBuffer.toString('base64'),
+          }),
+        });
+
+        assert.equal(response.status, 403);
+        assert.equal((await response.json()).error.code, 'UNAUTHORIZED_CASE_ACCESS');
+        assert.equal(
+          await Document.findOne({ ownerId: citizenUser._id, fileName: 'Read_Only_Member.pdf' }),
+          null,
+          'A denied upload must not create document metadata'
+        );
+      } finally {
+        await CaseMember.deleteOne({ _id: membership._id });
+      }
+    });
+
     it('should safely delete case-linked document, unlink evidence items, and preserve case matter', async () => {
       const pdfBuffer = createValidPdfBuffer('Contract Exhibit A');
       const uploadRes = await fetch(`${BASE_URL}/documents/upload`, {

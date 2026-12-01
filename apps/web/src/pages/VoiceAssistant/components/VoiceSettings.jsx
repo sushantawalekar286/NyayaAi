@@ -34,7 +34,7 @@ export default function VoiceSettings({
         </h4>
         <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
           <Zap className="w-3 h-3 text-emerald-600" />
-          <span>Sub-300ms Pipeline</span>
+          <span>Browser Speech</span>
         </span>
       </div>
 

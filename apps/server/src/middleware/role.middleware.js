@@ -1,24 +1,15 @@
-import { hasPermission } from './permission.config.js';
-
-/**
- * Normalizes role string to canonical title-cased name
- */
-const normalizeRole = (role) => {
-  if (!role) return '';
-  const lower = role.toLowerCase().trim();
-  if (lower === 'citizen') return 'Citizen';
-  if (lower === 'student' || lower === 'law student' || lower === 'lawstudent') return 'Law Student';
-  if (lower === 'lawyer' || lower === 'advocate') return 'Lawyer';
-  if (lower === 'admin' || lower === 'administrator') return 'Admin';
-  return role;
-};
+import {
+  FEATURE_PERMISSIONS,
+  hasPermission,
+  normalizeRole,
+} from './permission.config.js';
 
 /**
  * Role-Based Access Control Middleware
  * @param {string[]} allowedRoles - Array of authorized roles, e.g. ['Admin'], ['Lawyer', 'Admin']
  */
 export const roleMiddleware = (allowedRoles = []) => {
-  const normalizedAllowed = allowedRoles.map(normalizeRole);
+  const normalizedAllowed = allowedRoles.map(normalizeRole).filter(Boolean);
 
   return (req, res, next) => {
     if (!req.user) {
@@ -33,7 +24,7 @@ export const roleMiddleware = (allowedRoles = []) => {
 
     const userRole = normalizeRole(req.user.role);
 
-    if (!normalizedAllowed.includes(userRole)) {
+    if (!userRole || !normalizedAllowed.includes(userRole)) {
       return res.status(403).json({
         success: false,
         error: {
@@ -76,6 +67,15 @@ export const requirePermission = (permission) => {
 
     next();
   };
+};
+
+export const requireFeaturePermission = (feature) => {
+  const isConfiguredFeature = Object.prototype.hasOwnProperty.call(FEATURE_PERMISSIONS, feature);
+  const permission = isConfiguredFeature
+    ? FEATURE_PERMISSIONS[feature]
+    : '__unconfigured_feature__';
+
+  return requirePermission(permission);
 };
 
 export default roleMiddleware;
