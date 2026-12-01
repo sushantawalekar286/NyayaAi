@@ -121,6 +121,7 @@ class NvidiaGenerationService:
         model: Optional[str] = None,
         temperature: float = 0.15,
         max_tokens: Optional[int] = None,
+        messages: Optional[List[Dict[str, str]]] = None,
     ) -> AsyncGenerator[str, None]:
         """Streams incremental text tokens from NVIDIA /chat/completions SSE."""
         target_model = model or self.client.config.chat_model
@@ -129,10 +130,11 @@ class NvidiaGenerationService:
             self.client.config.max_output_tokens * 2,
         )
 
-        chat_messages = []
-        if system_prompt:
-            chat_messages.append({"role": "system", "content": system_prompt})
-        chat_messages.append({"role": "user", "content": prompt})
+        chat_messages = list(messages) if messages else []
+        if not chat_messages:
+            if system_prompt:
+                chat_messages.append({"role": "system", "content": system_prompt})
+            chat_messages.append({"role": "user", "content": prompt})
 
         payload = {
             "model": target_model,

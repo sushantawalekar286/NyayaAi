@@ -8,8 +8,30 @@ import {
   interruptVoiceGeneration,
   issueVoiceSessionToken,
   processVoiceTurn as generateVoiceTurn,
+  streamVoiceTurn as streamVoiceTurnFromAI,
   transcribeAudio,
 } from '../services/voice.ai.service.js';
+
+/**
+ * Extract recent conversation turns for AI context while avoiding repeating
+ * the current user turn if /transcribe already persisted it.
+ */
+const buildVoiceHistory = (turns = [], currentTranscript = '') => {
+  if (!Array.isArray(turns) || turns.length === 0) return [];
+  let trimmed = [...turns];
+  const last = trimmed[trimmed.length - 1];
+  if (
+    last &&
+    last.role === 'user' &&
+    last.transcript?.trim().toLowerCase() === currentTranscript.trim().toLowerCase()
+  ) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed.slice(-10).map((t) => ({
+    role: t.role === 'assistant' ? 'assistant' : 'user',
+    content: t.transcript,
+  }));
+};
 
 /**
  * Initialize a new authenticated real-time voice session.
@@ -160,12 +182,14 @@ export const processVoiceTurn = async (req, res, next) => {
 
     let aiResult;
     try {
+      const history = buildVoiceHistory(session.turns, transcript);
       aiResult = await generateVoiceTurn({
         sessionId: session.sessionId,
         userId: session.userId.toString(),
         caseId: session.caseId?.toString() || null,
         language: session.language,
         transcript: transcript.trim(),
+        history,
         signal: requestController.signal,
       });
     } catch (error) {
@@ -261,6 +285,260 @@ export const processVoiceTurn = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+/**
+ * Stream a recognized voice transcript turn via Server-Sent Events (SSE)
+ * so the frontend can speak clauses incrementally with low latency.
+ * POST /api/v1/voice/sessions/:sessionId/turns/stream
+ */
+export const streamVoiceTurn = async (req, res, next) => {
+  try {
+    const transcript = req.body?.transcript;
+    if (
+      typeof transcript !== 'string' ||
+      !transcript.trim() ||
+      transcript.trim().length > 4000
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Transcript must contain between 1 and 4000 characters',
+      });
+    }
+
+    const session = await VoiceSession.findOne({
+      sessionId: req.params.sessionId,
+      status: 'active',
+    });
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        error: 'Active voice session not found',
+      });
+    }
+
+    if (
+      session.userId.toString() !== req.user._id.toString() &&
+      req.user.role !== 'Admin'
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: 'You do not have permission to use this voice session',
+      });
+    }
+
+    const cleanTranscript = transcript.trim();
+    const history = buildVoiceHistory(session.turns, cleanTranscript);
+
+    const existingUserTurn = session.turns
+      ?.slice(-5)
+      .reverse()
+      .find(
+        (t) =>
+          t.role === 'user' &&
+          t.transcript.trim().toLowerCase() === cleanTranscript.toLowerCase()
+      );
+
+    const userTurn = existingUserTurn
+      ? {
+          turnId: existingUserTurn.turnId,
+          role: existingUserTurn.role,
+          transcript: existingUserTurn.transcript,
+          timestamp: existingUserTurn.timestamp,
+        }
+      : {
+          turnId: crypto.randomUUID(),
+          role: 'user',
+          transcript: cleanTranscript,
+          timestamp: new Date(),
+        };
+
+    let aiStream = null;
+    const requestController = new AbortController();
+    let clientDisconnected = false;
+    const handleAbort = () => {
+      if (clientDisconnected) return;
+      clientDisconnected = true;
+      requestController.abort();
+      if (aiStream && typeof aiStream.destroy === 'function') {
+        aiStream.destroy();
+      }
+      interruptVoiceGeneration(session.sessionId).catch(() => {});
+    };
+    req.on('aborted', handleAbort);
+    res.on('close', () => {
+      if (!res.writableEnded) handleAbort();
+    });
+
+    try {
+      aiStream = await streamVoiceTurnFromAI({
+        sessionId: session.sessionId,
+        userId: session.userId.toString(),
+        caseId: session.caseId?.toString() || null,
+        language: session.language,
+        transcript: cleanTranscript,
+        history,
+        signal: requestController.signal,
+      });
+    } catch (error) {
+      if (requestController.signal.aborted || req.aborted || res.destroyed) return;
+      throw error;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeEvent = (eventName, payload) => {
+      if (res.writableEnded || res.destroyed || clientDisconnected) return;
+      res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    writeEvent('turn_start', { sessionId: session.sessionId, userTurn });
+
+    let sseBuffer = '';
+    const collectedClauses = [];
+    let visualSourcesPayload = null;
+    let completionPayload = null;
+    let streamErrored = false;
+
+    const handleFrame = (frame) => {
+      let eventName = 'message';
+      const dataLines = [];
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) eventName = line.slice(6).trim();
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+      }
+      const rawData = dataLines.join('\n').trim();
+      if (!rawData) return;
+
+      let parsed;
+      try {
+        parsed = JSON.parse(rawData);
+      } catch {
+        return;
+      }
+
+      if (eventName === 'clause' && parsed.text) {
+        collectedClauses.push(parsed.text);
+        writeEvent('clause', parsed);
+      } else if (eventName === 'rag_status' || eventName === 'tts_status' || eventName === 'state_change') {
+        writeEvent('status', parsed);
+      } else if (eventName === 'visual_sources') {
+        visualSourcesPayload = {
+          sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+          relevantSections: parsed.relevantSections || [],
+          citations: parsed.citations || [],
+          disclaimer: parsed.disclaimer,
+        };
+        writeEvent('visual_sources', visualSourcesPayload);
+      } else if (eventName === 'turn_complete') {
+        completionPayload = parsed;
+      } else if (eventName === 'error') {
+        streamErrored = true;
+        writeEvent('error', parsed);
+      }
+    };
+
+    aiStream.on('data', (chunk) => {
+      if (clientDisconnected) return;
+      sseBuffer += chunk.toString('utf8').replace(/\r\n/g, '\n');
+      let boundary = sseBuffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const frame = sseBuffer.slice(0, boundary);
+        sseBuffer = sseBuffer.slice(boundary + 2);
+        handleFrame(frame);
+        boundary = sseBuffer.indexOf('\n\n');
+      }
+    });
+
+    aiStream.on('end', async () => {
+      if (sseBuffer.trim() && !clientDisconnected) {
+        handleFrame(sseBuffer);
+        sseBuffer = '';
+      }
+      if (clientDisconnected || streamErrored) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+
+      const finalText = (
+        completionPayload?.transcript || collectedClauses.join(' ')
+      ).trim();
+
+      if (!finalText) {
+        writeEvent('error', {
+          code: 'VOICE_EMPTY_RESPONSE',
+          message: 'Voice AI returned no response.',
+        });
+        if (!res.writableEnded) res.end();
+        return;
+      }
+
+      const latencyMetrics = completionPayload?.latencyMetrics || {};
+      const sources = visualSourcesPayload?.sources || [];
+      const assistantTurn = {
+        turnId: crypto.randomUUID(),
+        role: 'assistant',
+        transcript: finalText,
+        sources,
+        timestamp: new Date(),
+        latencyMs: latencyMetrics?.timeToFirstAudioMs || null,
+      };
+
+      const turnsToPush = existingUserTurn ? [assistantTurn] : [userTurn, assistantTurn];
+
+      try {
+        await VoiceSession.findOneAndUpdate(
+          { _id: session._id, status: 'active' },
+          {
+            $push: { turns: { $each: turnsToPush } },
+            ...(Object.keys(latencyMetrics).length > 0
+              ? {
+                  $set: {
+                    latencyMetrics: {
+                      ...session.latencyMetrics?.toObject?.(),
+                      ...latencyMetrics,
+                    },
+                  },
+                }
+              : {}),
+          },
+          { new: true }
+        );
+      } catch (dbErr) {
+        console.warn('[Voice] Failed saving streamed turns to MongoDB:', dbErr.message);
+      }
+
+      writeEvent('turn_complete', {
+        sessionId: session.sessionId,
+        userTurn,
+        assistantTurn,
+        sources,
+        sourcePanel: visualSourcesPayload || { sources, citations: [] },
+        latencyMetrics,
+      });
+      if (!res.writableEnded) res.end();
+    });
+
+    aiStream.on('error', (err) => {
+      if (!clientDisconnected) {
+        writeEvent('error', {
+          code: 'VOICE_STREAM_ERROR',
+          message: err?.message || 'Voice AI stream failed.',
+        });
+      }
+      if (!res.writableEnded) res.end();
+    });
+  } catch (error) {
+    if (!res.headersSent) {
+      next(error);
+    } else if (!res.writableEnded) {
+      res.end();
+    }
   }
 };
 

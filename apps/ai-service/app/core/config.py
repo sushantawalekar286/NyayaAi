@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     # Voice Configuration
     ENABLE_SERVER_TTS: bool = False
     VOICE_TTS_SAMPLE_RATE: int = 24000
+    VOICE_ENGINE_MODE: str = "auto"  # auto | gemini_live | local_pcm
+    GEMINI_API_KEY: str | None = None
+    GEMINI_LIVE_MODEL: str = "gemini-2.5-flash-native-audio-preview-12-2025"
+    GEMINI_LIVE_VOICE: str = "Kore"
 
     # Qdrant Vector Engine
     QDRANT_HOST: str = "localhost"

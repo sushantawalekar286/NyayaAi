@@ -1,781 +1,627 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  FolderGit2,
+  AlertCircle,
   History,
-  ShieldAlert,
+  Scale,
 } from 'lucide-react';
-import PageHeader from '../../components/common/PageHeader';
-import Button from '../../components/common/Button';
-import Badge from '../../components/common/Badge';
-import VoiceSessionPanel from './components/VoiceSessionPanel';
+import MicrophoneControl from './components/MicrophoneControl';
 import LiveTranscript from './components/LiveTranscript';
-import VoiceSettings from './components/VoiceSettings';
 import VoiceSessionHistory from './components/VoiceSessionHistory';
 import voiceService from '../../services/voice.service';
-import caseService from '../../services/case.service';
+import {
+  base64ToUint8Array,
+  computeFloat32Rms,
+  createPcmWorkletUrl,
+  decodeAudioData,
+  float32ToInt16,
+  resampleFloat32,
+} from './audioUtils';
 
-// BCP-47 language codes for SpeechSynthesis voice selection
-const LANGUAGE_CODES = {
-  English: 'en-IN',
-  Hindi: 'hi-IN',
-  Marathi: 'mr-IN',
-  Bengali: 'bn-IN',
-  Tamil: 'ta-IN',
-  Telugu: 'te-IN',
-  Gujarati: 'gu-IN',
-};
-
-// MediaRecorder preferred MIME type (WebM/Opus = best browser support + small file size)
-const PREFERRED_MIME_TYPES = [
-  'audio/webm;codecs=opus',
-  'audio/webm',
-  'audio/ogg;codecs=opus',
-  'audio/ogg',
-  'audio/mp4',
+const SUPPORTED_LANGUAGES = [
+  'English',
+  'Hindi',
+  'Marathi',
+  'Bengali',
+  'Tamil',
+  'Telugu',
+  'Gujarati',
 ];
-
-function getSupportedMimeType() {
-  for (const mime of PREFERRED_MIME_TYPES) {
-    if (MediaRecorder.isTypeSupported(mime)) return mime;
-  }
-  return '';
-}
 
 const errorMessage = (error) => {
   const responseError = error?.response?.data?.error;
   if (typeof responseError === 'string') return responseError;
-  return responseError?.message || error?.message || 'Voice assistant request failed.';
+  return responseError?.message || error?.message || 'Unable to connect to Nyaya AI.';
 };
 
 export default function VoiceAssistantPage() {
   const [sessionActive, setSessionActive] = useState(false);
   const [sessionState, setSessionState] = useState('idle');
   const [selectedLanguage, setSelectedLanguage] = useState('English');
-  const [speechSpeed, setSpeechSpeed] = useState('1.0x');
-  const [noiseSuppression, setNoiseSuppression] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
-  const [userCases, setUserCases] = useState([]);
-  const [selectedCaseId, setSelectedCaseId] = useState('');
   const [turns, setTurns] = useState([]);
   const [partialTranscript, setPartialTranscript] = useState('');
-  const [visualSources, setVisualSources] = useState(null);
-  const [latencyMetrics, setLatencyMetrics] = useState({});
   const [historyOpen, setHistoryOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [canReplay, setCanReplay] = useState(false);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [diagnostics, setDiagnostics] = useState({
-    micPermission: 'unknown',
-    audioContextState: 'uninitialized',
-    actualSampleRate: 'N/A',
-    gatewayStatus: 'disconnected',
-    transcriptsSent: 0,
-    sttProvider: 'Not started',
-    transcriptStatus: 'idle',
-    ttsProvider: 'Browser SpeechSynthesis (not started)',
-    recordingMimeType: 'N/A',
-    lastError: null,
-  });
 
-  const audioContextRef = useRef(null);
+  // Persistent Web Audio Capture & Direct PCM Playback Refs (Campus Media pattern)
+  const inputAudioContextRef = useRef(null);
+  const outputAudioContextRef = useRef(null);
+  const inputSourceRef = useRef(null);
+  const workletNodeRef = useRef(null);
+  const processorRef = useRef(null);
+  const silentGainRef = useRef(null);
+  const workletUrlRef = useRef(null);
   const mediaStreamRef = useRef(null);
-  const analyserNodeRef = useRef(null);
-  const monitorGainRef = useRef(null);
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
+
+  const sourceNodesRef = useRef(new Set());
+  const nextStartTimeRef = useRef(0);
+
+  // Persistent WebSocket & Session Lifecycle Refs
+  const wsRef = useRef(null);
   const currentSessionIdRef = useRef(null);
-  const activeTurnAbortRef = useRef(null);
+  const sessionTokenRef = useRef(null);
   const sessionActiveRef = useRef(false);
-  const recordingPausedRef = useRef(false);
-  const turnInFlightRef = useRef(false);
   const isMutedRef = useRef(false);
   const isSpeakingRef = useRef(false);
-  const interruptedRef = useRef(false);
   const turnsRef = useRef([]);
-  const lastResponseRef = useRef('');
-  const speechSpeedRef = useRef(speechSpeed);
-  const selectedLanguageRef = useRef(selectedLanguage);
-  const sttAbortRef = useRef(null);
-  const vadIntervalRef = useRef(null);
-  const speechDetectedRef = useRef(false);
-  const silenceStartRef = useRef(null);
+  const reconnectAttemptsRef = useRef(0);
+  const latencyMetricsRef = useRef({});
+  const streamingAiTurnIdRef = useRef(null);
+  const currentUserTurnIdRef = useRef(null);
+  const pendingSourcesRef = useRef([]);
 
-  const _clearVadInterval = useCallback(() => {
-    if (vadIntervalRef.current) {
-      clearInterval(vadIntervalRef.current);
-      vadIntervalRef.current = null;
-    }
+  const stopAudioPlayback = useCallback(() => {
+    sourceNodesRef.current.forEach((node) => {
+      try {
+        node.stop();
+      } catch {
+        // node may already have finished
+      }
+    });
+    sourceNodesRef.current.clear();
+    nextStartTimeRef.current = 0;
+    isSpeakingRef.current = false;
+    setIsSpeaking(false);
   }, []);
 
-  useEffect(() => {
-    speechSpeedRef.current = speechSpeed;
-  }, [speechSpeed]);
+  const cleanupAudioAndSocket = useCallback(async ({ sendEndSignal = true } = {}) => {
+    sessionActiveRef.current = false;
 
-  useEffect(() => {
-    selectedLanguageRef.current = selectedLanguage;
-  }, [selectedLanguage]);
-
-  useEffect(() => {
-    let active = true;
-    caseService
-      .getCases({ limit: 50 })
-      .then((response) => {
-        if (active) setUserCases(response?.data?.cases || response?.cases || []);
-      })
-      .catch(() => {
-        if (active) setUserCases([]);
-      });
-
-    if (navigator.permissions?.query) {
-      navigator.permissions
-        .query({ name: 'microphone' })
-        .then((permission) => {
-          if (!active) return;
-          setDiagnostics((previous) => ({ ...previous, micPermission: permission.state }));
-          permission.onchange = () => {
-            setDiagnostics((previous) => ({
-              ...previous,
-              micPermission: permission.state,
-            }));
-          };
-        })
-        .catch(() => {
-          if (active) {
-            setDiagnostics((previous) => ({ ...previous, micPermission: 'prompt on start' }));
-          }
-        });
+    const ws = wsRef.current;
+    wsRef.current = null;
+    if (ws) {
+      try {
+        if (sendEndSignal && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ event: 'end' }));
+        }
+        ws.close(1000, 'Session ended');
+      } catch {
+        // ignore close error
+      }
     }
 
-    return () => {
-      active = false;
-      sessionActiveRef.current = false;
-      activeTurnAbortRef.current?.abort();
-      sttAbortRef.current?.abort();
-      window.speechSynthesis?.cancel();
-      _stopMediaRecorder();
-      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close().catch(() => {});
+    stopAudioPlayback();
+
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      } catch {
+        // ignore
       }
+      mediaStreamRef.current = null;
+    }
+
+    if (inputSourceRef.current) {
+      try { inputSourceRef.current.disconnect(); } catch {}
+      inputSourceRef.current = null;
+    }
+    if (workletNodeRef.current) {
+      try { workletNodeRef.current.disconnect(); } catch {}
+      workletNodeRef.current = null;
+    }
+    if (processorRef.current) {
+      try { processorRef.current.disconnect(); } catch {}
+      processorRef.current = null;
+    }
+    if (silentGainRef.current) {
+      try { silentGainRef.current.disconnect(); } catch {}
+      silentGainRef.current = null;
+    }
+    if (workletUrlRef.current) {
+      URL.revokeObjectURL(workletUrlRef.current);
+      workletUrlRef.current = null;
+    }
+
+    const closeCtx = async (ref) => {
+      if (ref.current) {
+        const ctx = ref.current;
+        ref.current = null;
+        try {
+          if (ctx.state !== 'closed') {
+            await ctx.close();
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    await Promise.all([
+      closeCtx(inputAudioContextRef),
+      closeCtx(outputAudioContextRef),
+    ]);
+  }, [stopAudioPlayback]);
+
+  useEffect(() => {
+    return () => {
+      cleanupAudioAndSocket({ sendEndSignal: true });
       if (currentSessionIdRef.current) {
         voiceService
           .endVoiceSession(currentSessionIdRef.current, { turns: turnsRef.current })
           .catch(() => {});
       }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [cleanupAudioAndSocket]);
 
-  const _stopMediaRecorder = useCallback(() => {
-    _clearVadInterval();
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try {
-        mediaRecorderRef.current.stop();
-      } catch {
-        // may already be inactive
-      }
-    }
-  }, [_clearVadInterval]);
-
-  const releaseCapture = useCallback(() => {
-    _stopMediaRecorder();
-    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-    mediaStreamRef.current = null;
-    analyserNodeRef.current = null;
-    monitorGainRef.current?.disconnect();
-    monitorGainRef.current = null;
-    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      audioContextRef.current.close().catch(() => {});
-    }
-    audioContextRef.current = null;
-  }, [_stopMediaRecorder]);
-
-  // ─── Browser TTS (SpeechSynthesis) ───────────────────────────────────────────
-
-  const speakResponse = useCallback((text, language = selectedLanguageRef.current) => {
-    if (!text) return;
-    if (!('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance !== 'function') {
-      setSessionState('error');
-      setErrorMsg('Speech playback is unavailable in this browser. The response remains available as text.');
-      setDiagnostics((previous) => ({
-        ...previous,
-        ttsProvider: 'Unavailable',
-        lastError: 'SpeechSynthesis is not supported',
-      }));
-      return;
+  const playPcmChunk = useCallback(async (base64Audio, sampleRate = 24000) => {
+    if (!sessionActiveRef.current) return;
+    const outCtx = outputAudioContextRef.current;
+    if (!outCtx || outCtx.state === 'closed') return;
+    if (outCtx.state === 'suspended') {
+      await outCtx.resume().catch(() => {});
     }
 
-    window.speechSynthesis.cancel();
-    const utterance = new window.SpeechSynthesisUtterance(text);
-    utterance.lang = LANGUAGE_CODES[language] || 'en-IN';
-    utterance.rate =
-      speechSpeedRef.current === '1.15x'
-        ? 1.15
-        : speechSpeedRef.current === '0.85x'
-          ? 0.85
-          : 1;
+    try {
+      const audioBytes = base64ToUint8Array(base64Audio);
+      const audioBuffer = await decodeAudioData(audioBytes, outCtx, sampleRate || 24000, 1);
 
-    // Prefer en-IN or matching language voice; fall back to any English voice
-    const voices = window.speechSynthesis.getVoices();
-    const targetLang = utterance.lang;
-    const selectedVoice =
-      voices.find((v) => v.lang === targetLang) ||
-      voices.find((v) => v.lang.startsWith(targetLang.slice(0, 2)));
-    if (selectedVoice) utterance.voice = selectedVoice;
+      if (!sessionActiveRef.current || !outputAudioContextRef.current) return;
 
-    utterance.onstart = () => {
-      interruptedRef.current = false;
+      const source = outCtx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(outCtx.destination);
+
+      const currentTime = outCtx.currentTime;
+      const startTime = Math.max(currentTime, nextStartTimeRef.current);
+      source.start(startTime);
+      nextStartTimeRef.current = startTime + audioBuffer.duration;
+
       isSpeakingRef.current = true;
       setIsSpeaking(true);
       setSessionState('speaking');
-      setDiagnostics((previous) => ({
-        ...previous,
-        ttsProvider: 'Browser SpeechSynthesis (speaking)',
-      }));
-      // Pause recording while AI is speaking
-      recordingPausedRef.current = true;
-      _stopMediaRecorder();
-    };
-    utterance.onend = () => {
-      isSpeakingRef.current = false;
-      setIsSpeaking(false);
-      if (interruptedRef.current) return;
-      setSessionState('completed');
-      setDiagnostics((previous) => ({
-        ...previous,
-        ttsProvider: 'Browser SpeechSynthesis (ready)',
-      }));
-      recordingPausedRef.current = false;
-      // Automatically re-arm listening for the next user question in the same session
-      if (sessionActiveRef.current) {
-        window.setTimeout(() => {
-          if (!sessionActiveRef.current || isSpeakingRef.current) return;
-          setSessionState('listening');
-          _startRecording();
-        }, 500);
-      }
-    };
-    utterance.onerror = (event) => {
-      isSpeakingRef.current = false;
-      setIsSpeaking(false);
-      if (interruptedRef.current || event.error === 'canceled') return;
-      setSessionState('error');
-      setErrorMsg(`Speech playback failed (${event.error || 'unknown error'}). Use Play Response to retry.`);
-      setDiagnostics((previous) => ({
-        ...previous,
-        ttsProvider: 'Browser SpeechSynthesis (error)',
-        lastError: event.error || 'Speech playback failed',
-      }));
-      // Resume listening despite TTS error
-      if (sessionActiveRef.current) {
-        window.setTimeout(() => {
-          recordingPausedRef.current = false;
-          _startRecording();
-        }, 500);
-      }
-    };
 
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch (error) {
-      setSessionState('error');
-      setErrorMsg(`Speech playback failed: ${error.message}`);
-    }
-  }, [_stopMediaRecorder]);
-
-  // ─── Transcript submission ────────────────────────────────────────────────────
-
-  const submitTranscript = useCallback(async (transcript, persistedUserTurn) => {
-    const sessionId = currentSessionIdRef.current;
-    if (!sessionId || turnInFlightRef.current || !transcript.trim()) return;
-
-    turnInFlightRef.current = true;
-    recordingPausedRef.current = true;
-    _clearVadInterval();
-    setPartialTranscript('');
-    setSessionState('processing');
-    const localTurnId = persistedUserTurn?.turnId || `local-${Date.now()}`;
-    const userTurn = persistedUserTurn || {
-      turnId: localTurnId,
-      role: 'user',
-      transcript: transcript.trim(),
-      timestamp: new Date(),
-    };
-    setTurns((previous) => {
-      const alreadyHas = previous.some((t) => t.turnId === userTurn.turnId);
-      if (alreadyHas) return previous;
-      const next = [...previous, userTurn];
-      turnsRef.current = next;
-      return next;
-    });
-
-    const controller = new AbortController();
-    activeTurnAbortRef.current = controller;
-    setDiagnostics((previous) => ({
-      ...previous,
-      gatewayStatus: 'sending transcript to Node',
-      transcriptStatus: 'final transcript submitted',
-      transcriptsSent: previous.transcriptsSent + 1,
-      lastError: null,
-    }));
-
-    try {
-      setSessionState('generating');
-      const result = await voiceService.submitVoiceTurn(sessionId, transcript.trim(), {
-        signal: controller.signal,
-      });
-      const assistantTurn = result.assistantTurn;
-      if (!assistantTurn?.transcript) {
-        throw new Error('Voice AI returned no assistant text.');
-      }
-
-      lastResponseRef.current = assistantTurn.transcript;
-      setCanReplay(true);
-      setVisualSources(
-        result.sourcePanel?.sources?.length || result.sourcePanel?.citations?.length
-          ? result.sourcePanel
-          : null
-      );
-      setLatencyMetrics(result.latencyMetrics || {});
-      setTurns((previous) => {
-        const savedUserTurn = result.userTurn || userTurn;
-        const filtered = previous.filter((turn) => turn.turnId !== localTurnId && turn.turnId !== savedUserTurn.turnId);
-        const next = [
-          ...filtered,
-          savedUserTurn,
-          {
-            ...assistantTurn,
-            timestamp: new Date(),
-          },
-        ];
-        turnsRef.current = next;
-        return next;
-      });
-      setDiagnostics((previous) => ({
-        ...previous,
-        gatewayStatus: 'Node → Python response received',
-        lastError: null,
-      }));
-      setSessionState('completed');
-      speakResponse(assistantTurn.transcript);
-    } catch (error) {
-      if (controller.signal.aborted) {
-        setSessionState('interrupted');
-        setErrorMsg('Voice response was interrupted.');
-      } else {
-        const message = errorMessage(error);
-        setSessionState('error');
-        setErrorMsg(message);
-        setDiagnostics((previous) => ({
-          ...previous,
-          gatewayStatus: 'request failed',
-          lastError: message,
-        }));
-      }
-    } finally {
-      turnInFlightRef.current = false;
-      activeTurnAbortRef.current = null;
-      if (sessionActiveRef.current && !isSpeakingRef.current) {
-        window.setTimeout(() => {
-          if (!sessionActiveRef.current || isSpeakingRef.current) return;
-          setSessionState((current) => (current === 'error' ? 'listening' : current));
-          recordingPausedRef.current = false;
-          _startRecording();
-        }, 300);
-      }
-    }
-  }, [_clearVadInterval, speakResponse]);
-
-  // Stop recording and trigger transcription
-  const stopRecordingAndTranscribe = useCallback(() => {
-    _clearVadInterval();
-    if (
-      mediaRecorderRef.current &&
-      mediaRecorderRef.current.state === 'recording'
-    ) {
-      mediaRecorderRef.current.stop(); // triggers onstop → STT
-    }
-  }, [_clearVadInterval]);
-
-  // ─── Local Whisper STT via MediaRecorder ──────────────────────────────────────
-
-  const _startRecording = useCallback(() => {
-    if (
-      !sessionActiveRef.current ||
-      recordingPausedRef.current ||
-      turnInFlightRef.current ||
-      isMutedRef.current ||
-      isSpeakingRef.current
-    ) {
-      return;
-    }
-
-    const stream = mediaStreamRef.current;
-    if (!stream || !stream.active) return;
-
-    const mimeType = getSupportedMimeType();
-    if (!mimeType) {
-      setErrorMsg('Your browser does not support audio recording. Try Chrome or Firefox.');
-      return;
-    }
-
-    audioChunksRef.current = [];
-    let recorder;
-    try {
-      recorder = new MediaRecorder(stream, { mimeType });
-    } catch {
-      // Fallback: no mimeType
-      try {
-        recorder = new MediaRecorder(stream);
-      } catch (err) {
-        setErrorMsg(`Audio recording failed to initialize: ${err.message}`);
-        return;
-      }
-    }
-
-    recorder.ondataavailable = (event) => {
-      if (event.data && event.data.size > 0) {
-        audioChunksRef.current.push(event.data);
-      }
-    };
-
-    recorder.onstop = async () => {
-      _clearVadInterval();
-      if (!sessionActiveRef.current) return;
-      const chunks = audioChunksRef.current;
-      audioChunksRef.current = [];
-
-      if (!chunks.length || turnInFlightRef.current || recordingPausedRef.current) return;
-
-      const totalSize = chunks.reduce((sum, c) => sum + c.size, 0);
-      if (totalSize < 200) {
-        setSessionState('listening');
-        setDiagnostics((previous) => ({
-          ...previous,
-          transcriptStatus: 'no audio captured (under 200 bytes)',
-        }));
-        return;
-      }
-
-      const audioBlob = new Blob(chunks, { type: recorder.mimeType || mimeType });
-      const sessionId = currentSessionIdRef.current;
-      if (!sessionId) return;
-
-      setSessionState('transcribing');
-      setDiagnostics((previous) => ({
-        ...previous,
-        transcriptStatus: 'transcribing via local Whisper',
-        sttProvider: 'Local Whisper (tiny, CPU)',
-      }));
-
-      const controller = new AbortController();
-      sttAbortRef.current = controller;
-
-      try {
-        const result = await voiceService.transcribeAudio(sessionId, audioBlob, {
-          signal: controller.signal,
-        });
-
-        if (controller.signal.aborted) return;
-
-        const transcript = result?.transcript?.trim() || '';
-        if (!transcript) {
-          setDiagnostics((previous) => ({
-            ...previous,
-            transcriptStatus: 'empty transcription (silence/noise)',
-          }));
-          setSessionState('listening');
-          setErrorMsg('No speech could be recognized. Please speak clearly and try again.');
-          return;
-        }
-
-        // If backend returned a persisted user turn, display immediately in transcript panel
-        if (result?.userTurn) {
-          setTurns((previous) => {
-            const alreadyHas = previous.some((t) => t.turnId === result.userTurn.turnId);
-            if (alreadyHas) return previous;
-            const next = [...previous, result.userTurn];
-            turnsRef.current = next;
-            return next;
-          });
-        }
-
-        setPartialTranscript(transcript);
-        setSessionState('processing');
-        setDiagnostics((previous) => ({
-          ...previous,
-          transcriptStatus: 'transcript recognized & saved to MongoDB',
-          sttProvider: `Local Whisper tiny (${result.provider || 'cpu'})`,
-        }));
-
-        await submitTranscript(transcript, result?.userTurn);
-      } catch (err) {
-        if (controller.signal.aborted || err?.code === 'ERR_CANCELED') return;
-        const message = errorMessage(err);
-        setSessionState('error');
-        setErrorMsg(`Speech recognition failed: ${message}`);
-        setDiagnostics((previous) => ({
-          ...previous,
-          sttProvider: 'Local Whisper (error)',
-          lastError: message,
-        }));
-      } finally {
-        sttAbortRef.current = null;
-      }
-    };
-
-    recorder.onerror = (event) => {
-      const message = event.error?.message || 'MediaRecorder error';
-      setSessionState('error');
-      setErrorMsg(`Microphone recording error: ${message}`);
-      setDiagnostics((previous) => ({
-        ...previous,
-        sttProvider: 'MediaRecorder (error)',
-        lastError: message,
-      }));
-    };
-
-    mediaRecorderRef.current = recorder;
-    recorder.start(100);
-    setSessionState('recording');
-    setErrorMsg(null);
-
-    // Start client-side voice activity & silence detection (VAD) via analyser node
-    _clearVadInterval();
-    speechDetectedRef.current = false;
-    silenceStartRef.current = null;
-    const analyser = analyserNodeRef.current;
-    if (analyser) {
-      const freqBuffer = new Uint8Array(analyser.frequencyBinCount);
-      vadIntervalRef.current = setInterval(() => {
-        if (
-          !sessionActiveRef.current ||
-          recordingPausedRef.current ||
-          turnInFlightRef.current ||
-          isMutedRef.current
-        ) {
-          return;
-        }
-        analyser.getByteFrequencyData(freqBuffer);
-        let sum = 0;
-        for (let i = 0; i < freqBuffer.length; i++) {
-          sum += freqBuffer[i];
-        }
-        const avg = sum / freqBuffer.length;
-        if (avg > 12) {
-          speechDetectedRef.current = true;
-          silenceStartRef.current = null;
-        } else if (speechDetectedRef.current) {
-          if (!silenceStartRef.current) {
-            silenceStartRef.current = Date.now();
-          } else if (Date.now() - silenceStartRef.current >= 1400) {
-            // 1.4s of silence after speech -> auto-finalize turn
-            _clearVadInterval();
-            stopRecordingAndTranscribe();
+      sourceNodesRef.current.add(source);
+      source.onended = () => {
+        sourceNodesRef.current.delete(source);
+        if (sourceNodesRef.current.size === 0) {
+          isSpeakingRef.current = false;
+          setIsSpeaking(false);
+          if (sessionActiveRef.current && !isMutedRef.current) {
+            setSessionState((curr) => (curr === 'speaking' ? 'listening' : curr));
           }
         }
-      }, 100);
+      };
+    } catch (err) {
+      console.error('PCM decoding/playback error:', err);
     }
+  }, []);
 
-    setDiagnostics((previous) => ({
-      ...previous,
-      recordingMimeType: mimeType,
-      sttProvider: 'MediaRecorder (recording with auto-VAD)',
-      transcriptStatus: 'recording user speech',
-    }));
-  }, [_clearVadInterval, stopRecordingAndTranscribe, submitTranscript]);
+  const connectWebSocket = useCallback((sessionId, sessionToken) => {
+    return new Promise((resolve, reject) => {
+      const wsUrl = voiceService.getVoiceWebSocketUrl(sessionId, sessionToken);
+      const ws = new WebSocket(wsUrl);
+      ws.binaryType = 'arraybuffer';
+      wsRef.current = ws;
 
-  // ─── Session lifecycle ────────────────────────────────────────────────────────
+      let settled = false;
+
+      ws.onopen = () => {
+        reconnectAttemptsRef.current = 0;
+        if (!settled) {
+          settled = true;
+          resolve(ws);
+        }
+      };
+
+      ws.onmessage = async (event) => {
+        if (!sessionActiveRef.current) return;
+        if (typeof event.data !== 'string') return;
+
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        switch (msg.event) {
+          case 'connected':
+          case 'ready':
+            setErrorMsg(null);
+            if (!isSpeakingRef.current) {
+              setSessionState('listening');
+            }
+            break;
+
+          case 'state_change':
+            if (msg.state === 'user_speaking') {
+              setSessionState('recording');
+            } else if (msg.state === 'processing') {
+              setSessionState('processing');
+            } else if (msg.state === 'ai_generating') {
+              setSessionState('generating');
+            } else if (msg.state === 'ai_speaking') {
+              setSessionState('speaking');
+            } else if (msg.state === 'listening' && !isSpeakingRef.current) {
+              setSessionState('listening');
+            }
+            break;
+
+          case 'input_transcription':
+          case 'final_transcript': {
+            const text = (msg.text || '').trim();
+            if (!text) break;
+            if (msg.isFinal || msg.event === 'final_transcript') {
+              setPartialTranscript('');
+              const turnId = currentUserTurnIdRef.current || `user-${Date.now()}`;
+              currentUserTurnIdRef.current = null;
+              setTurns((prev) => {
+                const last = prev[prev.length - 1];
+                if (last && last.role === 'user' && last.transcript === text) {
+                  return prev;
+                }
+                const next = [
+                  ...prev,
+                  {
+                    turnId,
+                    role: 'user',
+                    transcript: text,
+                    timestamp: new Date(),
+                  },
+                ];
+                turnsRef.current = next;
+                return next;
+              });
+            } else {
+              setPartialTranscript(text);
+            }
+            break;
+          }
+
+          case 'output_transcription': {
+            const text = (msg.text || '').trim();
+            if (!text) break;
+            const aiId = streamingAiTurnIdRef.current || `ai-${Date.now()}`;
+            streamingAiTurnIdRef.current = aiId;
+            setTurns((prev) => {
+              const idx = prev.findIndex((t) => t.turnId === aiId);
+              const draft = {
+                turnId: aiId,
+                role: 'assistant',
+                transcript: text,
+                sources: pendingSourcesRef.current,
+                timestamp: new Date(),
+              };
+              const next = idx >= 0 ? prev.map((t, i) => (i === idx ? draft : t)) : [...prev, draft];
+              turnsRef.current = next;
+              return next;
+            });
+            break;
+          }
+
+          case 'audio_chunk':
+            if (msg.audio) {
+              await playPcmChunk(msg.audio, msg.sampleRate || 24000);
+            }
+            break;
+
+          case 'visual_sources': {
+            const sources = Array.isArray(msg.sources) ? msg.sources : [];
+            pendingSourcesRef.current = sources;
+            if (streamingAiTurnIdRef.current) {
+              const aiId = streamingAiTurnIdRef.current;
+              setTurns((prev) => {
+                const next = prev.map((t) => (t.turnId === aiId ? { ...t, sources } : t));
+                turnsRef.current = next;
+                return next;
+              });
+            }
+            break;
+          }
+
+          case 'interrupted':
+            stopAudioPlayback();
+            streamingAiTurnIdRef.current = null;
+            pendingSourcesRef.current = [];
+            setSessionState('interrupted');
+            break;
+
+          case 'turn_complete': {
+            if (msg.latencyMetrics) {
+              latencyMetricsRef.current = msg.latencyMetrics;
+            }
+            const userText = (msg.userTranscript || '').trim();
+            const aiText = (msg.transcript || '').trim();
+            const sources = Array.isArray(msg.sources) ? msg.sources : pendingSourcesRef.current;
+            const aiId = streamingAiTurnIdRef.current || `ai-${Date.now()}`;
+            streamingAiTurnIdRef.current = null;
+            pendingSourcesRef.current = [];
+
+            setTurns((prev) => {
+              let next = [...prev];
+              if (userText) {
+                const hasUser = next.some((t) => t.role === 'user' && t.transcript === userText);
+                if (!hasUser) {
+                  next.push({
+                    turnId: `user-${Date.now()}`,
+                    role: 'user',
+                    transcript: userText,
+                    timestamp: new Date(),
+                  });
+                }
+              }
+              if (aiText) {
+                const idx = next.findIndex((t) => t.turnId === aiId);
+                const finalTurn = {
+                  turnId: aiId,
+                  role: 'assistant',
+                  transcript: aiText,
+                  sources,
+                  timestamp: new Date(),
+                };
+                next = idx >= 0 ? next.map((t, i) => (i === idx ? finalTurn : t)) : [...next, finalTurn];
+              }
+              turnsRef.current = next;
+              return next;
+            });
+
+            if (sourceNodesRef.current.size === 0 && sessionActiveRef.current && !isMutedRef.current) {
+              setSessionState('listening');
+            }
+            break;
+          }
+
+          case 'stt_error':
+            setPartialTranscript('');
+            if (!isSpeakingRef.current) {
+              setSessionState('listening');
+            }
+            break;
+
+          case 'error':
+            setErrorMsg(msg.message || 'Voice AI encountered an error.');
+            setSessionState('error');
+            break;
+
+          default:
+            break;
+        }
+      };
+
+      ws.onerror = () => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Could not establish real-time voice WebSocket connection.'));
+        }
+      };
+
+      ws.onclose = () => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Voice WebSocket closed before handshake completed.'));
+          return;
+        }
+        if (sessionActiveRef.current && wsRef.current === ws) {
+          if (reconnectAttemptsRef.current < 1 && currentSessionIdRef.current && sessionTokenRef.current) {
+            reconnectAttemptsRef.current += 1;
+            setSessionState('connecting');
+            window.setTimeout(() => {
+              if (!sessionActiveRef.current) return;
+              connectWebSocket(currentSessionIdRef.current, sessionTokenRef.current).catch(() => {
+                setErrorMsg('Voice connection interrupted. Please restart the session.');
+                setSessionState('error');
+              });
+            }, 800);
+          } else {
+            setErrorMsg('Real-time voice connection closed.');
+            setSessionState('error');
+          }
+        }
+      };
+    });
+  }, [playPcmChunk, stopAudioPlayback]);
+
+  // ─── Session Lifecycle (Campus Media Persistent Capture Pattern) ───────────────
 
   const startSession = async () => {
     setErrorMsg(null);
-    setSessionState('connecting');
-    setDiagnostics((previous) => ({
-      ...previous,
-      gatewayStatus: 'connecting',
-      lastError: null,
-    }));
+    setSessionState('processing');
+    await cleanupAudioAndSocket({ sendEndSignal: false });
 
     let sessionCreated = false;
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('This browser does not support microphone capture.');
-      }
-      if (!window.MediaRecorder) {
-        throw new Error('This browser does not support MediaRecorder. Try Chrome or Firefox.');
+        throw new Error('Your browser does not support microphone capture.');
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
-          noiseSuppression,
+          noiseSuppression: true,
           autoGainControl: true,
           channelCount: 1,
-          sampleRate: 16000,
         },
       });
       mediaStreamRef.current = stream;
-      setDiagnostics((previous) => ({ ...previous, micPermission: 'granted' }));
 
-      // Audio visualizer context (silent monitor — no audio played back)
       const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
-      if (AudioContextConstructor) {
-        const audioContext = new AudioContextConstructor();
-        audioContextRef.current = audioContext;
-        if (audioContext.state === 'suspended') await audioContext.resume();
-        const source = audioContext.createMediaStreamSource(stream);
-        const analyser = audioContext.createAnalyser();
-        analyser.fftSize = 128;
-        const silentMonitor = audioContext.createGain();
-        silentMonitor.gain.value = 0;
-        source.connect(analyser);
-        analyser.connect(silentMonitor);
-        silentMonitor.connect(audioContext.destination);
-        analyserNodeRef.current = analyser;
-        monitorGainRef.current = silentMonitor;
-        setDiagnostics((previous) => ({
-          ...previous,
-          audioContextState: audioContext.state,
-          actualSampleRate: `${audioContext.sampleRate} Hz`,
-        }));
+      if (!AudioContextConstructor) {
+        throw new Error('Web Audio API is not supported in this browser.');
       }
 
+      // 1. Input AudioContext (requests 16 kHz; resamples cleanly if hardware differs)
+      let inCtx;
+      try {
+        inCtx = new AudioContextConstructor({ sampleRate: 16000 });
+      } catch {
+        inCtx = new AudioContextConstructor();
+      }
+      inputAudioContextRef.current = inCtx;
+      if (inCtx.state === 'suspended') await inCtx.resume();
+
+      // 2. Output AudioContext at 24 kHz for Campus Media–style direct PCM playback
+      let outCtx;
+      try {
+        outCtx = new AudioContextConstructor({ sampleRate: 24000 });
+      } catch {
+        outCtx = new AudioContextConstructor();
+      }
+      outputAudioContextRef.current = outCtx;
+      if (outCtx.state === 'suspended') await outCtx.resume();
+
+      // 3. Authenticate & create Voice Session via Node.js Gateway
       const session = await voiceService.createVoiceSession({
         language: selectedLanguage,
-        caseId: selectedCaseId || null,
         browserAudioConstraints: {
-          noiseSuppression,
+          noiseSuppression: true,
           echoCancellation: true,
           autoGainControl: true,
         },
       });
       currentSessionIdRef.current = session.sessionId;
+      sessionTokenRef.current = session.sessionToken;
       sessionCreated = true;
 
       sessionActiveRef.current = true;
-      recordingPausedRef.current = false;
+      isMutedRef.current = false;
+      setIsMuted(false);
       setSessionActive(true);
       setSessionState('listening');
 
-      const supportedMime = getSupportedMimeType();
-      setDiagnostics((previous) => ({
-        ...previous,
-        gatewayStatus: 'Node session created; ready',
-        sttProvider: `MediaRecorder → Local Whisper tiny (${supportedMime || 'default'})`,
-        ttsProvider: 'Browser SpeechSynthesis (ready)',
-        recordingMimeType: supportedMime || 'browser default',
-      }));
+      // 4. Establish full-duplex WebSocket through Node.js Gateway
+      await connectWebSocket(session.sessionId, session.sessionToken);
 
-      // Start recording
-      _startRecording();
+      // 5. Wire continuous PCM capture pipeline (AudioWorklet primary, ScriptProcessor fallback)
+      const source = inCtx.createMediaStreamSource(stream);
+      inputSourceRef.current = source;
+
+      const silentGain = inCtx.createGain();
+      silentGain.gain.value = 0;
+      silentGainRef.current = silentGain;
+
+      const handleRawFloatFrame = (float32Samples) => {
+        if (!sessionActiveRef.current || isMutedRef.current) return;
+        const ws = wsRef.current;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+        // Resample genuinely if browser AudioContext sampleRate != 16000 Hz
+        const resampled = resampleFloat32(float32Samples, inCtx.sampleRate, 16000);
+        const rms = computeFloat32Rms(resampled);
+        if (rms > 0.025 && !isSpeakingRef.current) {
+          setSessionState((curr) => (curr === 'listening' ? 'recording' : curr));
+        }
+
+        const pcm16 = float32ToInt16(resampled);
+        try {
+          ws.send(pcm16.buffer);
+        } catch {
+          // ignore transient send error if socket closing
+        }
+      };
+
+      let workletAttached = false;
+      if (inCtx.audioWorklet && typeof AudioWorkletNode === 'function') {
+        try {
+          const workletUrl = createPcmWorkletUrl();
+          workletUrlRef.current = workletUrl;
+          await inCtx.audioWorklet.addModule(workletUrl);
+          const workletNode = new AudioWorkletNode(inCtx, 'nyaya-pcm-capture');
+          workletNode.port.onmessage = (e) => {
+            if (e.data) handleRawFloatFrame(e.data);
+          };
+          source.connect(workletNode);
+          workletNode.connect(silentGain);
+          silentGain.connect(inCtx.destination);
+          workletNodeRef.current = workletNode;
+          workletAttached = true;
+        } catch (workletErr) {
+          console.debug('AudioWorklet unavailable, falling back to ScriptProcessor:', workletErr);
+        }
+      }
+
+      if (!workletAttached) {
+        const processor = inCtx.createScriptProcessor(4096, 1, 1);
+        processor.onaudioprocess = (e) => {
+          handleRawFloatFrame(e.inputBuffer.getChannelData(0));
+        };
+        source.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(inCtx.destination);
+        processorRef.current = processor;
+      }
     } catch (error) {
-      sessionActiveRef.current = false;
+      await cleanupAudioAndSocket({ sendEndSignal: false });
       setSessionActive(false);
-      releaseCapture();
       if (sessionCreated && currentSessionIdRef.current) {
-        await voiceService
-          .endVoiceSession(currentSessionIdRef.current)
-          .catch(() => {});
+        await voiceService.endVoiceSession(currentSessionIdRef.current).catch(() => {});
         currentSessionIdRef.current = null;
       }
       const message =
         error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError'
-          ? 'Microphone permission denied. Allow microphone access in your browser and try again.'
+          ? 'Microphone permission was denied. Allow microphone access in your browser and tap again.'
           : errorMessage(error);
       setSessionState('error');
       setErrorMsg(message);
-      setDiagnostics((previous) => ({
-        ...previous,
-        micPermission:
-          error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError'
-            ? 'denied'
-            : previous.micPermission,
-        gatewayStatus: 'connection failed',
-        lastError: message,
-      }));
     }
   };
 
   const stopSession = async () => {
     const sessionId = currentSessionIdRef.current;
-    sessionActiveRef.current = false;
-    recordingPausedRef.current = true;
-    _clearVadInterval();
-    activeTurnAbortRef.current?.abort();
-    sttAbortRef.current?.abort();
-    window.speechSynthesis?.cancel();
-    _stopMediaRecorder();
-    releaseCapture();
-    setIsSpeaking(false);
-    isSpeakingRef.current = false;
+    await cleanupAudioAndSocket({ sendEndSignal: true });
 
     if (sessionId) {
       try {
         await voiceService.endVoiceSession(sessionId, {
           turns: turnsRef.current,
-          latencyMetrics,
+          latencyMetrics: latencyMetricsRef.current,
         });
-      } catch (error) {
-        setErrorMsg(`Voice session could not be saved: ${errorMessage(error)}`);
+      } catch {
+        setErrorMsg('Could not save the conversation history.');
       }
     }
     currentSessionIdRef.current = null;
+    sessionTokenRef.current = null;
     setSessionActive(false);
+    setIsMuted(false);
+    isMutedRef.current = false;
     setSessionState('idle');
     setPartialTranscript('');
-    setDiagnostics((previous) => ({
-      ...previous,
-      audioContextState: 'closed',
-      gatewayStatus: 'disconnected',
-    }));
   };
 
-  const handleInterrupt = async () => {
-    interruptedRef.current = true;
-    activeTurnAbortRef.current?.abort();
-    sttAbortRef.current?.abort();
-    window.speechSynthesis?.cancel();
-    isSpeakingRef.current = false;
-    setIsSpeaking(false);
-    recordingPausedRef.current = false;
+  const handleInterrupt = useCallback(() => {
+    stopAudioPlayback();
+    streamingAiTurnIdRef.current = null;
+    pendingSourcesRef.current = [];
     setSessionState('interrupted');
-    setErrorMsg('Voice response interrupted.');
+    setErrorMsg(null);
 
-    if (currentSessionIdRef.current) {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
       try {
-        const result = await voiceService.interruptVoiceSession(currentSessionIdRef.current);
-        if (result.aiInterruptForwarded === false) {
-          setErrorMsg('Playback stopped, but the AI service did not confirm interruption.');
-        }
-      } catch (error) {
-        setErrorMsg(`Playback stopped; interruption could not be relayed: ${errorMessage(error)}`);
+        ws.send(JSON.stringify({ event: 'interrupt', timestamp: Date.now() }));
+      } catch {
+        // ignore
       }
     }
-
-    if (sessionActiveRef.current) {
+    if (sessionActiveRef.current && !isMutedRef.current) {
       window.setTimeout(() => {
-        setSessionState('listening');
-        _startRecording();
-      }, 300);
+        if (sessionActiveRef.current && !isMutedRef.current && !isSpeakingRef.current) {
+          setSessionState((curr) => (curr === 'interrupted' ? 'listening' : curr));
+        }
+      }, 250);
     }
-  };
-
-  const stopSpeaking = () => {
-    interruptedRef.current = true;
-    window.speechSynthesis?.cancel();
-    isSpeakingRef.current = false;
-    setIsSpeaking(false);
-    recordingPausedRef.current = false;
-    if (sessionActiveRef.current) {
-      setSessionState('listening');
-      _startRecording();
-    }
-  };
+  }, [stopAudioPlayback]);
 
   const toggleMute = () => {
     const nextMuted = !isMutedRef.current;
@@ -784,210 +630,85 @@ export default function VoiceAssistantPage() {
     mediaStreamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = !nextMuted;
     });
-    if (nextMuted) {
-      recordingPausedRef.current = true;
-      _stopMediaRecorder();
-      setSessionState('muted');
-    } else {
-      recordingPausedRef.current = false;
-      setSessionState('listening');
-      _startRecording();
-    }
+    setSessionState(nextMuted ? 'muted' : 'listening');
   };
 
-  // Manual recording control: tap to start/stop recording
-  const handleManualRecord = useCallback(() => {
-    if (!sessionActiveRef.current || turnInFlightRef.current || isSpeakingRef.current) return;
-    const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state === 'recording') {
-      // Stop → triggers transcription
-      recorder.stop();
-    } else if (!recorder || recorder.state === 'inactive') {
-      _startRecording();
-    }
-  }, [_startRecording]);
-
   return (
-    <div className="space-y-6 max-w-5xl mx-auto animate-in fade-in duration-200">
-      <PageHeader
-        title="Voice Assistant"
-        subtitle="Tap the microphone to record your legal question. Local Whisper transcribes your speech privately and Nemotron generates a spoken response."
-        breadcrumbs={[{ label: 'Voice Assistant' }]}
-        badge={
-          <Badge variant="primary" size="sm">
-            Voice
-          </Badge>
-        }
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowDiagnostics((visible) => !visible)}
-              className="flex items-center gap-1.5"
-            >
-              <Activity className="w-3.5 h-3.5 text-[#C49A52]" />
-              <span>{showDiagnostics ? 'Hide Diagnostics' : 'Diagnostics'}</span>
-              {showDiagnostics ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setHistoryOpen(true)}
-              className="flex items-center gap-1.5"
-            >
-              <History className="w-3.5 h-3.5" />
-              <span>Session History</span>
-            </Button>
+    <div className="max-w-3xl mx-auto flex flex-col h-[calc(100vh-8.5rem)] min-h-[520px] bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+      {/* Minimal Header */}
+      <header className="px-5 sm:px-7 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-[#14243A] text-white flex items-center justify-center shrink-0">
+            <Scale className="w-5 h-5 text-[#C49A52]" />
           </div>
-        }
-      />
-
-      <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200/90 flex items-start gap-3 text-xs text-amber-950">
-        <ShieldAlert className="w-4 h-4 text-[#C49A52] shrink-0 mt-0.5" />
-        <p className="leading-relaxed text-amber-900">
-          <strong>Notice: </strong>
-          NyayaAI provides automated legal information and research assistance. It does not constitute formal legal advice or a substitute for a qualified advocate. Verify all legal authorities and applicable provisions independently.
-        </p>
-      </div>
-
-      {/* How to use — only shown when session is idle */}
-      {!sessionActive && (
-        <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-800 flex items-start gap-2">
-          <span className="font-semibold shrink-0">How it works:</span>
-          <span>
-            1. Start a session → 2. Tap the microphone to begin recording → 3. Speak your legal question → 4. Tap the microphone again to stop recording → 5. Whisper transcribes locally → 6. Nemotron answers → 7. Browser speaks the response.
-          </span>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-bold text-[#14243A] truncate">
+              Talk to Nyaya AI
+            </h1>
+            <p className="text-xs text-slate-500 truncate">
+              Your AI legal assistant is ready to listen.
+            </p>
+          </div>
         </div>
-      )}
 
-      {showDiagnostics && (
-        <div className="p-4 rounded-2xl bg-slate-950 text-slate-200 border border-slate-800 shadow-md font-mono text-xs space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-            <span className="font-semibold text-slate-100 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#C49A52]" />
-              Voice Pipeline Diagnostics
-            </span>
-            <span className="text-[10px] text-slate-400">Local Whisper STT · Browser SpeechSynthesis TTS</span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Microphone Permission</div>
-              <div className="text-emerald-400 font-semibold">{diagnostics.micPermission}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Audio Monitor</div>
-              <div className="text-sky-400 font-semibold">{diagnostics.audioContextState}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Sample Rate</div>
-              <div className="text-amber-300 font-semibold truncate">{diagnostics.actualSampleRate}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Gateway</div>
-              <div className="text-white font-semibold truncate">{diagnostics.gatewayStatus}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Recognized Turns</div>
-              <div className="text-white font-semibold">{diagnostics.transcriptsSent}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">STT Engine</div>
-              <div className="text-emerald-400 font-semibold truncate">{diagnostics.sttProvider}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">TTS Engine</div>
-              <div className="text-sky-300 font-semibold truncate">{diagnostics.ttsProvider}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Last Error</div>
-              <div className="text-rose-400 font-semibold truncate" title={diagnostics.lastError || 'None'}>
-                {diagnostics.lastError || 'None'}
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Recording Format</div>
-              <div className="text-purple-300 font-semibold truncate">{diagnostics.recordingMimeType}</div>
-            </div>
-            <div className="p-2 rounded bg-slate-900 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Transcript Status</div>
-              <div className="text-white font-semibold truncate">{diagnostics.transcriptStatus}</div>
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-400">
-            Audio is recorded locally by MediaRecorder, transcribed by Whisper tiny (CPU) on the server, and immediately discarded. No raw audio leaves the server.
-          </p>
+        <div className="flex items-center gap-2 shrink-0">
+          <select
+            aria-label="Conversation language"
+            value={selectedLanguage}
+            onChange={(e) => setSelectedLanguage(e.target.value)}
+            disabled={sessionActive}
+            className="text-xs rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-700 focus:outline-none focus:border-[#315E91] disabled:opacity-60"
+          >
+            {SUPPORTED_LANGUAGES.map((lang) => (
+              <option key={lang} value={lang}>
+                {lang}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5 text-slate-500" />
+            <span className="hidden sm:inline">History</span>
+          </button>
         </div>
-      )}
+      </header>
 
+      {/* Simple Error Notice when present */}
       {errorMsg && (
-        <div role="alert" className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+        <div
+          role="alert"
+          className="mx-5 mt-4 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-1">
-          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-            <FolderGit2 className="w-3.5 h-3.5 text-[#315E91]" />
-            <span>Case Workspace Context</span>
-          </label>
-          <select
-            value={selectedCaseId}
-            onChange={(event) => setSelectedCaseId(event.target.value)}
-            disabled={sessionActive}
-            className="w-full text-xs rounded-lg border border-slate-300 bg-white p-2 text-slate-800 focus:outline-none focus:border-[#315E91] disabled:bg-slate-100"
-          >
-            <option value="">General Indian Law (No Case Context)</option>
-            {userCases.map((caseItem) => (
-              <option key={caseItem._id || caseItem.id} value={caseItem._id || caseItem.id}>
-                {caseItem.caseRefNumber ? `[${caseItem.caseRefNumber}] ` : ''}
-                {caseItem.title}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="sm:col-span-2">
-          <VoiceSettings
-            selectedLanguage={selectedLanguage}
-            onLanguageChange={setSelectedLanguage}
-            speechSpeed={speechSpeed}
-            onSpeedChange={setSpeechSpeed}
-            noiseSuppression={noiseSuppression}
-            onToggleNoiseSuppression={setNoiseSuppression}
-          />
-        </div>
-      </div>
+      {/* Center Conversation Area */}
+      <LiveTranscript
+        turns={turns}
+        partialTranscript={partialTranscript}
+        state={sessionState}
+        sessionActive={sessionActive}
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <VoiceSessionPanel
-          sessionActive={sessionActive}
-          state={sessionState}
-          latencyMetrics={latencyMetrics}
-          analyserNode={analyserNodeRef.current}
+      {/* Bottom Microphone Dock */}
+      <footer className="px-5 py-5 border-t border-slate-100 bg-slate-50/50 shrink-0">
+        <MicrophoneControl
+          isSessionActive={sessionActive}
           isMuted={isMuted}
           isSpeaking={isSpeaking}
-          canReplay={canReplay}
+          state={sessionState}
+          errorMsg={errorMsg}
           onToggleSession={sessionActive ? stopSession : startSession}
           onToggleMute={toggleMute}
           onInterrupt={handleInterrupt}
-          onReplay={() => speakResponse(lastResponseRef.current)}
-          onStopSpeaking={stopSpeaking}
-          onManualRecord={handleManualRecord}
-          isRecording={
-            mediaRecorderRef.current?.state === 'recording'
-          }
         />
-        <LiveTranscript
-          turns={turns}
-          partialTranscript={partialTranscript}
-          state={sessionState}
-          visualSources={visualSources}
-        />
-      </div>
+      </footer>
 
       {historyOpen && (
         <VoiceSessionHistory

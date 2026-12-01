@@ -9,13 +9,24 @@ from app.schemas.health import RootResponse
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle events for FastAPI application."""
+    import asyncio
+    from app.services.voice.local_stt import default_local_stt
+
     print("===============================================")
     print(f"NyayaAI Python FastAPI AI Service")
     print(f"Environment: {settings.APP_ENV}")
     print(f"Listening on: http://{settings.HOST}:{settings.PORT}")
     print(f"Health check: http://localhost:{settings.PORT}/api/v1/health")
     print("===============================================")
+
+    warmup_task = None
+    if default_local_stt.is_available:
+        warmup_task = asyncio.create_task(asyncio.to_thread(default_local_stt._ensure_model))
+
     yield
+
+    if warmup_task and not warmup_task.done():
+        warmup_task.cancel()
     print("NyayaAI AI Service shutting down.")
 
 

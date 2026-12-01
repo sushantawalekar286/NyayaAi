@@ -4,8 +4,9 @@ import hmac
 import hashlib
 import time
 import asyncio
-from typing import Dict, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, UploadFile, File, Form, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.services.voice.session_manager import default_voice_session_manager
@@ -45,6 +46,7 @@ class VoiceTurnRequest(BaseModel):
     case_id: Optional[str] = Field(default=None, max_length=128)
     language: str = Field(default="English", min_length=1, max_length=32)
     transcript: str = Field(min_length=1, max_length=4000)
+    history: Optional[List[Dict[str, Any]]] = Field(default=None)
 
 
 @router.post("/internal/voice/sessions/{session_id}/token")
@@ -98,6 +100,7 @@ async def process_voice_turn(
             case_id=payload.case_id,
             language=payload.language,
             transcript=payload.transcript.strip(),
+            history=payload.history,
         )
     )
     try:
@@ -123,6 +126,52 @@ async def process_voice_turn(
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         raise
+
+
+@router.post("/internal/voice/sessions/{session_id}/turns/stream")
+async def stream_voice_turn(
+    session_id: str,
+    payload: VoiceTurnRequest,
+    request: Request,
+    _: str = Depends(_verify_internal_secret),
+):
+    """Stream spoken clauses, visual sources, and completion events as SSE."""
+    if not session_id.startswith("vs_") or ":" in session_id:
+        raise HTTPException(status_code=400, detail="Invalid voice session identity.")
+    if payload.language not in VOICE_LANGUAGES:
+        raise HTTPException(status_code=400, detail="Unsupported voice language.")
+    if not payload.transcript.strip():
+        raise HTTPException(status_code=400, detail="Transcript cannot be empty.")
+
+    async def sse_generator():
+        try:
+            async for evt in default_voice_session_manager.stream_text_turn_events(
+                session_id=session_id,
+                user_id=payload.user_id,
+                case_id=payload.case_id,
+                language=payload.language,
+                transcript=payload.transcript.strip(),
+                history=payload.history,
+                is_disconnected_func=request.is_disconnected,
+            ):
+                event_name = evt.get("event", "message")
+                yield f"event: {event_name}\ndata: {json.dumps(evt)}\n\n"
+        except PermissionError as exc:
+            yield f"event: error\ndata: {json.dumps({'code': 'FORBIDDEN', 'message': str(exc)})}\n\n"
+        except ValueError as exc:
+            yield f"event: error\ndata: {json.dumps({'code': 'CONFLICT', 'message': str(exc)})}\n\n"
+        except Exception:
+            yield f"event: error\ndata: {json.dumps({'code': 'VOICE_STREAM_FAILED', 'message': 'Voice streaming failed.'})}\n\n"
+
+    return StreamingResponse(
+        sse_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/internal/voice/sessions/{session_id}/interrupt")
@@ -256,6 +305,7 @@ async def voice_websocket_endpoint(
     session_id: str,
     token: Optional[str] = Query(None),
     userId: Optional[str] = Query(None),
+    language: Optional[str] = Query("English"),
     x_ai_service_secret: Optional[str] = Header(None, alias="X-AI-Service-Secret"),
 ):
     """
@@ -288,23 +338,49 @@ async def voice_websocket_endpoint(
         session_id=session_id,
         user_id=session_claims["user_id"],
         case_id=session_claims["case_id"],
+        language=language if language in VOICE_LANGUAGES else "English",
     )
+    if language in VOICE_LANGUAGES:
+        ctx.language = language
 
     async def send_event(data: dict):
         try:
+            ev_name = data.get("event", "unknown")
+            if ev_name not in ("audio_chunk", "vad_metrics"):
+                logger.info("[%s] FastAPI->WS sending event=%s", session_id, ev_name)
             await websocket.send_text(json.dumps(data))
         except Exception as e:
-            logger.debug(f"Failed to send event on WebSocket ({session_id}): {e}")
+            logger.warning("[%s] Failed to send event on WebSocket: %s", session_id, e)
 
-    # Acknowledge connection
-    await send_event({
-        "event": "connected",
-        "sessionId": session_id,
-        "state": "listening",
-        "targetLatencyMs": 300,
-        "sttConfigured": ctx.stt.is_configured,
-        "ttsConfigured": ctx.tts.is_configured,
-    })
+    from app.services.voice.gemini_live_bridge import GeminiLiveBridge
+
+    engine_pref = (settings.VOICE_ENGINE_MODE or "auto").lower().strip()
+    use_gemini_live = (engine_pref != "local_pcm") and GeminiLiveBridge.is_configured()
+    gemini_bridge: Optional[GeminiLiveBridge] = None
+    logger.info("[%s] WS engine selected: %s (pref=%s)", session_id, "gemini_live" if use_gemini_live else "local_pcm_rag", engine_pref)
+
+    if use_gemini_live:
+        gemini_bridge = GeminiLiveBridge(
+            session_id=session_id,
+            user_id=session_claims["user_id"],
+            case_id=session_claims["case_id"],
+            language=ctx.language,
+            history=ctx.history,
+            send_event=send_event,
+        )
+        await gemini_bridge.start()
+    else:
+        await send_event({
+            "event": "connected",
+            "sessionId": session_id,
+            "engineMode": "local_pcm_rag",
+            "inputSampleRate": 16000,
+            "outputSampleRate": 24000,
+            "state": "listening",
+            "targetLatencyMs": 300,
+            "sttConfigured": default_local_stt.is_available,
+            "ttsConfigured": ctx.tts.is_configured or ctx.local_pcm_tts.is_available,
+        })
 
     try:
         while True:
@@ -312,11 +388,14 @@ async def voice_websocket_endpoint(
 
             if "bytes" in message and message["bytes"]:
                 raw_pcm = message["bytes"]
-                await default_voice_session_manager.handle_incoming_audio_frame(
-                    session_id=session_id,
-                    raw_pcm=raw_pcm,
-                    websocket_send_func=send_event,
-                )
+                if gemini_bridge is not None:
+                    await gemini_bridge.send_pcm16(raw_pcm)
+                else:
+                    await default_voice_session_manager.handle_incoming_audio_frame(
+                        session_id=session_id,
+                        raw_pcm=raw_pcm,
+                        websocket_send_func=send_event,
+                    )
 
             elif "text" in message and message["text"]:
                 try:
@@ -325,6 +404,15 @@ async def voice_websocket_endpoint(
 
                     if event_type == "init":
                         ctx.language = payload.get("language", ctx.language)
+                        if isinstance(payload.get("history"), list):
+                            from app.services.voice.conversation_orchestrator import default_voice_orchestrator
+                            ctx.history = default_voice_orchestrator.hydrate_history(
+                                ctx.history, payload["history"]
+                            )
+                        if gemini_bridge is not None:
+                            gemini_bridge.language = ctx.language
+                            if ctx.history:
+                                gemini_bridge.history = list(ctx.history)
                         await send_event({"event": "ready", "sessionId": session_id})
 
                     elif event_type == "client_transcript":
@@ -373,4 +461,6 @@ async def voice_websocket_endpoint(
     except Exception as e:
         logger.error(f"Voice WebSocket error for session {session_id}: {e}")
     finally:
+        if gemini_bridge is not None:
+            await gemini_bridge.close()
         default_voice_session_manager.remove_session(session_id)

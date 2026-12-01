@@ -241,6 +241,34 @@ class LocalSTTService:
                 except OSError:
                     pass
 
+    def transcribe_pcm16(
+        self,
+        pcm_bytes: bytes,
+        sample_rate: int = 16000,
+        language: str = "en",
+        max_seconds: float = 120.0,
+    ) -> str:
+        """
+        Transcribe raw 16-bit signed mono PCM bytes directly in memory
+        (used by the real-time WebSocket PCM pipeline without MediaRecorder uploads).
+        """
+        if not pcm_bytes or len(pcm_bytes) < 3200:
+            return ""
+        import wave
+
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm_bytes)
+        return self.transcribe(
+            buf.getvalue(),
+            mime_type="audio/wav",
+            language=language,
+            max_seconds=max_seconds,
+        )
+
 
 # Module-level singleton
 default_local_stt = LocalSTTService(model_name="tiny")

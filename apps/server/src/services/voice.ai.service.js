@@ -5,11 +5,6 @@ const getInternalConfig = () => {
   const baseUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
   const secret = process.env.AI_SERVICE_SECRET?.trim();
   if (!secret) {
-    console.error(
-      '[voice.ai.service] Error detail:',
-      cause.response?.status,
-      cause.response?.data || cause.message
-    );
     const error = new Error('Voice AI service authentication is not configured.');
     error.statusCode = 503;
     error.code = 'VOICE_AI_AUTH_NOT_CONFIGURED';
@@ -70,6 +65,7 @@ export const processVoiceTurn = ({
   caseId,
   language,
   transcript,
+  history = [],
   signal,
 }) =>
   postVoiceRequest(
@@ -79,9 +75,66 @@ export const processVoiceTurn = ({
       case_id: caseId || null,
       language,
       transcript,
+      history,
     },
     { signal, timeout: 155000 }
   );
+
+/**
+ * Open a streaming SSE connection to FastAPI for incremental voice clause generation.
+ */
+export const streamVoiceTurn = async ({
+  sessionId,
+  userId,
+  caseId,
+  language,
+  transcript,
+  history = [],
+  signal,
+}) => {
+  const { baseUrl, headers } = getInternalConfig();
+  try {
+    const response = await axios.post(
+      `${baseUrl}/api/v1/internal/voice/sessions/${encodeURIComponent(sessionId)}/turns/stream`,
+      {
+        user_id: userId,
+        case_id: caseId || null,
+        language,
+        transcript,
+        history,
+      },
+      {
+        headers: {
+          ...headers,
+          Accept: 'text/event-stream',
+        },
+        responseType: 'stream',
+        signal,
+        timeout: 155000,
+      }
+    );
+    return response.data;
+  } catch (cause) {
+    if (axios.isCancel(cause) || cause.code === 'ERR_CANCELED') {
+      throw cause;
+    }
+    console.error(
+      '[voice.ai.service] Stream error detail:',
+      cause.response?.status,
+      cause.message
+    );
+    const error = new Error(
+      cause.code === 'ECONNABORTED'
+        ? 'Voice AI stream timed out.'
+        : cause.response?.status === 403
+          ? 'Voice AI service rejected the internal request.'
+          : 'Voice AI streaming service is unavailable.'
+    );
+    error.statusCode = cause.code === 'ECONNABORTED' ? 504 : 502;
+    error.code = cause.code === 'ECONNABORTED' ? 'VOICE_AI_TIMEOUT' : 'VOICE_AI_UNAVAILABLE';
+    throw error;
+  }
+};
 
 export const interruptVoiceGeneration = (sessionId) =>
   postVoiceRequest(

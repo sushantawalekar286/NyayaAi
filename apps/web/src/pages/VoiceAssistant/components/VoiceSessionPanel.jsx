@@ -9,17 +9,17 @@ import MicrophoneControl from './MicrophoneControl';
 const STATE_CONFIG = {
   idle: { label: 'Ready to Converse', badge: 'secondary', ring: 'border-slate-200' },
   connecting: { label: 'Connecting to Node Gateway...', badge: 'warning', ring: 'border-amber-300 animate-pulse' },
-  listening: { label: 'Ready — Tap Mic to Record', badge: 'primary', ring: 'border-blue-400' },
-  recording: { label: 'Recording Your Question...', badge: 'success', ring: 'border-emerald-500 ring-2 ring-emerald-200 animate-pulse' },
-  user_speaking: { label: 'Recording Your Question...', badge: 'success', ring: 'border-emerald-500 ring-2 ring-emerald-200' },
-  transcribing: { label: 'Transcribing via Local Whisper...', badge: 'warning', ring: 'border-purple-400 animate-pulse' },
-  processing: { label: 'Sending Speech to AI Gateway...', badge: 'warning', ring: 'border-amber-400 animate-pulse' },
-  generating: { label: 'Nemotron Generating Response...', badge: 'info', ring: 'border-sky-400 animate-pulse' },
-  ai_generating: { label: 'Nemotron Generating Response...', badge: 'info', ring: 'border-sky-400 animate-pulse' },
-  speaking: { label: 'Speaking Response via Browser...', badge: 'gold', ring: 'border-[#C49A52] ring-2 ring-amber-200' },
-  ai_speaking: { label: 'Speaking Response via Browser...', badge: 'gold', ring: 'border-[#C49A52] ring-2 ring-amber-200' },
-  interrupted: { label: 'Interrupted by User', badge: 'danger', ring: 'border-rose-400 ring-2 ring-rose-200' },
-  completed: { label: 'Response Completed', badge: 'success', ring: 'border-emerald-300' },
+  listening: { label: 'Listening — Speak Naturally', badge: 'primary', ring: 'border-blue-400' },
+  recording: { label: 'You Are Speaking...', badge: 'success', ring: 'border-emerald-500 ring-2 ring-emerald-200 animate-pulse' },
+  user_speaking: { label: 'You Are Speaking...', badge: 'success', ring: 'border-emerald-500 ring-2 ring-emerald-200' },
+  transcribing: { label: 'Processing Speech...', badge: 'warning', ring: 'border-purple-400 animate-pulse' },
+  processing: { label: 'Processing Question...', badge: 'warning', ring: 'border-amber-400 animate-pulse' },
+  generating: { label: 'NyayaAI Thinking...', badge: 'info', ring: 'border-sky-400 animate-pulse' },
+  ai_generating: { label: 'NyayaAI Thinking...', badge: 'info', ring: 'border-sky-400 animate-pulse' },
+  speaking: { label: 'NyayaAI Speaking...', badge: 'gold', ring: 'border-[#C49A52] ring-2 ring-amber-200' },
+  ai_speaking: { label: 'NyayaAI Speaking...', badge: 'gold', ring: 'border-[#C49A52] ring-2 ring-amber-200' },
+  interrupted: { label: 'Interrupted — Listening Next Turn', badge: 'danger', ring: 'border-rose-400 ring-2 ring-rose-200' },
+  completed: { label: 'Resuming Listening...', badge: 'success', ring: 'border-emerald-300' },
   muted: { label: 'Microphone Muted', badge: 'secondary', ring: 'border-slate-300' },
   error: { label: 'Voice Assistant Error', badge: 'danger', ring: 'border-rose-500' },
 };
@@ -130,31 +130,31 @@ export default function VoiceSessionPanel({
       {/* Conversational Prompt Hint */}
       <div className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed pt-2">
         {!sessionActive ? (
-          <p>Start a voice session to ask a legal question and hear the response.</p>
+          <p>Start a continuous voice session to converse naturally with NyayaAI.</p>
         ) : state === 'speaking' || state === 'ai_speaking' ? (
           <p className="text-[#C49A52] font-medium">
-            AI response is being spoken. Tap the button or Stop Speaking to interrupt.
+            NyayaAI is speaking. Start speaking or tap Stop Speaking to interrupt anytime.
           </p>
         ) : state === 'recording' || state === 'user_speaking' ? (
           <p className="text-emerald-700 font-medium">
-            Recording your voice... Tap the square button when finished speaking.
+            Listening to your speech... Pause briefly when finished (or tap Send Now).
           </p>
         ) : state === 'transcribing' ? (
           <p className="text-purple-700 font-medium">
-            Local Whisper (CPU) is transcribing your speech privately...
+            Processing your spoken audio via local Whisper...
           </p>
         ) : state === 'processing' ? (
-          <p>Submitting the recognized question to the legal reasoning engine...</p>
+          <p>Understanding context and preparing legal search...</p>
         ) : state === 'generating' || state === 'ai_generating' ? (
-          <p>Nemotron is generating a grounded legal response. You can interrupt this request.</p>
+          <p>NyayaAI is reasoning across Indian law. You can interrupt this turn anytime.</p>
         ) : state === 'completed' ? (
-          <p>Response complete. Tap the microphone to ask another question or replay the audio.</p>
+          <p>Turn complete. Resuming listening automatically...</p>
         ) : state === 'muted' ? (
-          <p>The microphone is muted. Unmute it when you are ready to record.</p>
+          <p>The microphone is muted. Unmute it when you are ready to continue speaking.</p>
         ) : state === 'error' ? (
-          <p>Resolve the error displayed above, then tap the mic to try again.</p>
+          <p>Resolve the error displayed above, then tap the mic to resume.</p>
         ) : (
-          <p>Tap the microphone to begin speaking your question.</p>
+          <p>Microphone active — speak your legal question or follow-up naturally.</p>
         )}
       </div>
     </div>

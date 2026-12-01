@@ -1,6 +1,7 @@
 import app from './app.js';
 import { connectDB } from './config/database.js';
 import { seedInitialUsers } from './config/seed.js';
+import { attachVoiceWebSocketGateway } from './services/voice.ws.gateway.js';
 
 const PORT = parseInt(process.env.PORT, 10) || 5000;
 
@@ -20,9 +21,16 @@ const server = app.listen(PORT, () => {
   console.log(`===============================================`);
 });
 
+const voiceWss = attachVoiceWebSocketGateway(server);
+
 // Graceful shutdown handling
 const handleShutdown = (signal) => {
   console.log(`\nReceived ${signal}. Gracefully closing HTTP server...`);
+  try {
+    voiceWss?.close();
+  } catch {
+    // ignore
+  }
   server.close(() => {
     console.log('HTTP server closed.');
     process.exit(0);

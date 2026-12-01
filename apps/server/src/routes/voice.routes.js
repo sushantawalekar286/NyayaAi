@@ -6,6 +6,7 @@ import {
   getVoiceSessionById,
   interruptVoiceSession,
   processVoiceTurn,
+  streamVoiceTurn,
   endVoiceSession,
   getVoiceSessionTranscript,
   transcribeVoiceAudio,
@@ -34,6 +35,7 @@ router.post('/sessions', createVoiceSession);
 router.get('/sessions', getVoiceSessions);
 router.get('/sessions/:sessionId', getVoiceSessionById);
 router.post('/sessions/:sessionId/turns', processVoiceTurn);
+router.post('/sessions/:sessionId/turns/stream', streamVoiceTurn);
 router.post('/sessions/:sessionId/transcribe', audioUpload.single('audio'), transcribeVoiceAudio);
 router.post('/sessions/:sessionId/interrupt', interruptVoiceSession);
 router.post('/sessions/:sessionId/end', endVoiceSession);
