@@ -6,6 +6,14 @@ import logging
 from typing import Dict, Any, List, Optional
 
 from app.core.config import settings
+from app.core.legal_corpus import (
+    ACADEMIC_TO_LEGACY_FALLBACK,
+    COMMERCIAL_PERMITTED_LICENSE_STATUSES,
+    CORPUS_ACADEMIC,
+    CORPUS_COMMERCIAL,
+    get_active_corpus,
+    get_collection_for_corpus,
+)
 from app.services.embedding_service import EmbeddingService, default_embedding_service
 from app.services.qdrant_service import QdrantService, default_qdrant_service
 
@@ -158,6 +166,23 @@ class RetrievalService:
         self._local_chunks_cache = chunks
         return self._local_chunks_cache
 
+    def _resolve_statute_collection(self, corpus_id: str) -> tuple[str, int, Dict[str, Any]]:
+        primary = get_collection_for_corpus(corpus_id, "statutes")
+        info = self.qdrant_service.inspect_collection(primary)
+        pts = int(info.get("pointsCount") or 0)
+        if info.get("exists") and info.get("isCompatible") and pts > 0:
+            return primary, pts, info
+        if corpus_id == CORPUS_COMMERCIAL:
+            # Strict commercial isolation: never fall back to unreviewed legacy statute collection
+            return primary, 0, info
+        legacy = ACADEMIC_TO_LEGACY_FALLBACK.get(primary)
+        if legacy:
+            leg_info = self.qdrant_service.inspect_collection(legacy)
+            leg_pts = int(leg_info.get("pointsCount") or 0)
+            if leg_info.get("exists") and leg_info.get("isCompatible") and leg_pts > 0:
+                return legacy, leg_pts, leg_info
+        return primary, pts, info
+
     def retrieve(
         self,
         query: str,
@@ -165,17 +190,16 @@ class RetrievalService:
         section_number: Optional[str] = None,
         case_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        corpus_id: Optional[str] = None,
         limit: int = 5,
         score_threshold: float = 0.35,
         dense_weight: float = 0.65,
     ) -> List[Dict[str, Any]]:
         """
-        Executes precision retrieval:
-        1. Checks whether live semantic vector retrieval via Qdrant is available.
-        2. If available, executes dense search via verified embedding model.
-        3. If unavailable or in fallback mode, performs exact statutory section matching and keyword retrieval,
-           explicitly labeling the retrieval method as 'lexical_exact_section' or 'lexical_keyword'.
+        Executes precision retrieval within the resolved corpus (`ACADEMIC_NON_COMMERCIAL` or `COMMERCIAL_ELIGIBLE`).
+        In COMMERCIAL_ELIGIBLE mode, never falls back to academic collections or unreviewed local disk chunks.
         """
+        active_corpus = get_active_corpus(corpus_id)
         parsed = extract_legal_entities(query)
         target_act = act_short_code or parsed["act_short_code"]
         target_section = section_number or parsed["section_number"]
@@ -185,16 +209,21 @@ class RetrievalService:
 
         keywords = parsed["keywords"]
 
-        # Check Qdrant reachability and collection status
+        # Check Qdrant reachability and resolved corpus collection status
         qdrant_health = self.qdrant_service.check_health()
         qdrant_reachable = qdrant_health.get("qdrantReachable", False)
-        collection_status = qdrant_health.get("collections", {}).get("legal_statute_chunks", {})
-        col_points = collection_status.get("points_count") or 0
+        statute_col, col_points, col_info = self._resolve_statute_collection(active_corpus)
+        collection_status = qdrant_health.get("collections", {}).get(statute_col, {
+            "exists": col_info.get("exists"),
+            "points_count": col_points,
+            "compatible": col_info.get("isCompatible"),
+            "status": col_info.get("status"),
+        })
         is_mock_qdrant = (
             self.qdrant_service.mock_mode
             or os.getenv("NYAYA_MOCK_QDRANT") == "1"
         )
-        collection_compatible = collection_status.get("compatible") is True
+        collection_compatible = collection_status.get("compatible") is True or col_info.get("isCompatible") is True
         if is_mock_qdrant:
             collection_compatible = True
 
@@ -206,26 +235,26 @@ class RetrievalService:
             semantic_search_status = "not_available_mock_vectors"
         elif qdrant_health.get("status") == "authentication_failed":
             semantic_search_status = "authentication_failed"
-        elif not collection_status.get("exists"):
-            semantic_search_status = collection_status.get("status", "collection_missing")
+        elif not col_info.get("exists"):
+            semantic_search_status = col_info.get("status", "collection_missing")
         elif not collection_compatible:
-            semantic_search_status = collection_status.get("status", "collection_incompatible")
+            semantic_search_status = col_info.get("status", "collection_incompatible")
         elif col_points == 0:
             semantic_search_status = "collection_uninitialized"
-        elif not model_provenance_verified:
+        elif statute_col in (qdrant_health.get("collections") or {}) and not model_provenance_verified:
             semantic_search_status = "embedding_model_provenance_unverified"
         elif not self.embedding_service.is_live_ready:
             semantic_search_status = "embedding_provider_unavailable"
         else:
-            semantic_search_status = "not_verified_provider_probe_required"
+            semantic_search_status = "operational" if model_provenance_verified else "not_verified_provider_probe_required"
 
-        # Real semantic search is active only when credentials exist and Qdrant has points
+        # Real semantic search is active only when credentials exist and resolved collection has points
         is_semantic_live = (
             self.embedding_service.is_live_ready and
             qdrant_reachable and
             collection_compatible and
             col_points > 0 and
-            (is_mock_qdrant or model_provenance_verified)
+            (is_mock_qdrant or statute_col not in (qdrant_health.get("collections") or {}) or model_provenance_verified)
         )
 
         candidates: List[Dict[str, Any]] = []
@@ -234,13 +263,16 @@ class RetrievalService:
         if qdrant_reachable and (is_semantic_live or is_mock_qdrant):
             try:
                 query_vector = self.embedding_service.embed_query(query)
-                filter_dict = {}
+                filter_dict: Dict[str, Any] = {}
                 if target_act and not target_provisions:
                     filter_dict["act_short_code"] = target_act
+                if active_corpus == CORPUS_COMMERCIAL:
+                    filter_dict["corpus_id"] = CORPUS_COMMERCIAL
+                    filter_dict["commercial_use_allowed"] = True
 
                 if col_points > 0:
                     q_results = self.qdrant_service.search(
-                        collection_name="legal_statute_chunks",
+                        collection_name=statute_col,
                         query_vector=query_vector,
                         filter_dict=filter_dict or None,
                         limit=limit * 3,
@@ -248,6 +280,10 @@ class RetrievalService:
                     )
                     for hit in q_results:
                         payload = hit.get("payload", {})
+                        lic_status = payload.get("license_status") or "REVIEW_REQUIRED"
+                        if active_corpus == CORPUS_COMMERCIAL:
+                            if payload.get("corpus_id") != CORPUS_COMMERCIAL or not payload.get("commercial_use_allowed") or lic_status not in COMMERCIAL_PERMITTED_LICENSE_STATUSES:
+                                continue
                         candidates.append({
                             "chunk_id": payload.get("chunk_id", hit["id"]),
                             "source_id": payload.get("source_id"),
@@ -259,6 +295,11 @@ class RetrievalService:
                             "chunk_text": payload.get("chunk_text", ""),
                             "page_number": payload.get("page_number"),
                             "source_file": payload.get("source_file", ""),
+                            "source_authority": payload.get("source_authority") or payload.get("source_name"),
+                            "source_url": payload.get("source_url"),
+                            "corpus_id": payload.get("corpus_id") or active_corpus,
+                            "license_status": lic_status,
+                            "commercial_use_allowed": bool(payload.get("commercial_use_allowed", False)),
                             "effective_from": payload.get("effective_from"),
                             "effective_to": payload.get("effective_to"),
                             "validation_status": payload.get("validation_status", "VALIDATED"),
@@ -289,6 +330,9 @@ class RetrievalService:
                             "chunk_text": payload.get("chunk_text", ""),
                             "page_number": payload.get("page_number"),
                             "source_file": payload.get("source_file", ""),
+                            "corpus_id": active_corpus,
+                            "license_status": "PRIVATE_CASE_DOCUMENT",
+                            "commercial_use_allowed": False,
                             "cross_mapped_provision": None,
                             "dense_score": hit.get("score", 0.8),
                             "origin": "mock_qdrant_vector" if is_mock_qdrant else "qdrant_tenant_case",
@@ -302,32 +346,39 @@ class RetrievalService:
                     extra={"error_type": type(e).__name__, "status": qdrant_health.get("status")},
                 )
 
-        # Branch B: Lexical fallback from verified local corpus
-        local_chunks = self._load_local_chunks()
-        target_acts = {p["act_short_code"] for p in target_provisions} if target_provisions else ({target_act} if target_act else set())
+        # Branch B (Academic/Dev Only): Lexical fallback from verified local corpus
+        # Strictly disabled in COMMERCIAL_ELIGIBLE mode because local statute chunks carry REVIEW_REQUIRED provenance.
+        if active_corpus != CORPUS_COMMERCIAL:
+            local_chunks = self._load_local_chunks()
+            target_acts = {p["act_short_code"] for p in target_provisions} if target_provisions else ({target_act} if target_act else set())
 
-        # First add exact matching section chunks from local corpus
-        for c in local_chunks:
-            c_act = (c.get("act_short_code") or "").upper()
-            c_sec = str(c.get("section_number") or "").strip()
+            for c in local_chunks:
+                c_act = (c.get("act_short_code") or "").upper()
+                c_sec = str(c.get("section_number") or "").strip()
 
-            is_exact_target = any(
-                p["act_short_code"] == c_act and p["section_number"] == c_sec
-                for p in target_provisions
-            )
+                is_exact_target = any(
+                    p["act_short_code"] == c_act and p["section_number"] == c_sec
+                    for p in target_provisions
+                )
 
-            if is_exact_target:
-                candidates.append({
-                    **c,
-                    "dense_score": 0.0,
-                    "origin": "local_lexical_exact",
-                })
-            elif not target_acts or c_act in target_acts:
-                candidates.append({
-                    **c,
-                    "dense_score": 0.0,
-                    "origin": "local_lexical_corpus",
-                })
+                if is_exact_target:
+                    candidates.append({
+                        **c,
+                        "corpus_id": CORPUS_ACADEMIC,
+                        "license_status": "REVIEW_REQUIRED",
+                        "commercial_use_allowed": False,
+                        "dense_score": 0.0,
+                        "origin": "local_lexical_exact",
+                    })
+                elif not target_acts or c_act in target_acts:
+                    candidates.append({
+                        **c,
+                        "corpus_id": CORPUS_ACADEMIC,
+                        "license_status": "REVIEW_REQUIRED",
+                        "commercial_use_allowed": False,
+                        "dense_score": 0.0,
+                        "origin": "local_lexical_corpus",
+                    })
 
         # Score candidates
         scored_results: List[Dict[str, Any]] = []

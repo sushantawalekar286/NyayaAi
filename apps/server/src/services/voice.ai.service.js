@@ -1,5 +1,6 @@
 import axios from 'axios';
 import FormData from 'form-data';
+import { getServerDeploymentCorpus } from '../constants/legalCorpus.js';
 
 const getInternalConfig = () => {
   const baseUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
@@ -16,6 +17,7 @@ const getInternalConfig = () => {
     headers: {
       'Content-Type': 'application/json',
       'X-AI-Service-Secret': secret,
+      'X-Legal-Corpus': getServerDeploymentCorpus(),
     },
   };
 };

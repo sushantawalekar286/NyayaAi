@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getServerDeploymentCorpus } from '../constants/legalCorpus.js';
 
 const AI_SERVICE_TIMEOUT_MS = 120000;
 
@@ -21,6 +22,7 @@ export const analyzeSituationWithAI = async (payload, requestId) => {
           Accept: 'application/json',
           'X-AI-Service-Secret': secret,
           'X-Research-Request-Id': requestId,
+          'X-Legal-Corpus': getServerDeploymentCorpus(),
         },
         timeout: AI_SERVICE_TIMEOUT_MS,
         proxy: false,

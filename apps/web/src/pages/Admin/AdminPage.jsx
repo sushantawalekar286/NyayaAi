@@ -23,6 +23,7 @@ import Badge from '../../components/common/Badge';
 import { fetchSystemHealth } from '../../services/api';
 import authService from '../../features/auth/authService';
 import { useAuth } from '../../features/auth/useAuth';
+import KnowledgeBasePanel from './KnowledgeBasePanel';
 
 export default function AdminPage() {
   const { user: currentAdmin } = useAuth();
@@ -359,6 +360,9 @@ export default function AdminPage() {
           )}
         </CardBody>
       </Card>
+
+      {/* Admin Legal Knowledge Base Management */}
+      <KnowledgeBasePanel />
     </div>
   );
 }

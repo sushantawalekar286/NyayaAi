@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getServerDeploymentCorpus } from '../constants/legalCorpus.js';
 
 /**
  * Checks the health status of the Python FastAPI AI service.
@@ -63,6 +64,7 @@ export const generateLegalChatAnswer = async ({ userId, caseId = null, userMessa
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -126,6 +128,7 @@ export const searchLegalCorpus = async ({
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -211,6 +214,7 @@ export const searchJudgmentsSemantic = async ({ query, court, classification, li
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -254,6 +258,7 @@ export const findPrecedentsSemantic = async ({
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -301,6 +306,7 @@ export const synthesizeLegalResearch = async ({
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'X-AI-Service-Secret': secret,
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   const payload = {
@@ -350,6 +356,7 @@ export const getJudgmentSummaryFromAi = async ({ judgmentId = null, judgmentData
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'X-AI-Service-Secret': secret,
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   try {
@@ -385,6 +392,7 @@ export const ingestJudgmentsToAi = async ({ dryRun = false, testMode = false, ba
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'X-AI-Service-Secret': secret,
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   try {
@@ -916,6 +924,7 @@ export const indexDocumentContent = async ({
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -981,6 +990,7 @@ export const deleteDocumentVectorIndex = async ({ documentId, ownerUserId }) => 
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -1033,6 +1043,7 @@ export const generateDocumentChatAnswer = async ({
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -1114,6 +1125,7 @@ export const compareDocumentsContent = async ({
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {
@@ -1199,6 +1211,7 @@ export const generateCaseIntelligence = async ({
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'X-AI-Service-Secret': secret,
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   const payload = {
@@ -1290,6 +1303,7 @@ export const streamLegalChatAnswer = async ({
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'text/event-stream, application/json',
+    'X-Legal-Corpus': getServerDeploymentCorpus(),
   };
 
   if (secret) {

@@ -57,35 +57,70 @@ def extract_stream_delta(line: str) -> Optional[str]:
 def parse_json_object(raw_text: str) -> Dict[str, Any]:
     """
     Strictly parses a JSON object from model output.
-    Strips markdown code fences if present and recovers the outermost JSON object.
+    Strips optional reasoning tags or markdown code fences and extracts a valid JSON object.
     Raises NvidiaMalformedResponseError if no valid JSON object is found.
     """
     if not isinstance(raw_text, str) or not raw_text.strip():
         raise NvidiaMalformedResponseError("Empty response cannot be parsed as JSON.")
 
     cleaned = raw_text.strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
-        cleaned = cleaned.strip()
+    without_think = re.sub(r"<think>[\s\S]*?</think>", "", cleaned, flags=re.IGNORECASE).strip()
+    candidates: List[str] = []
+    if without_think:
+        candidates.append(without_think)
+    if cleaned != without_think:
+        candidates.append(cleaned)
 
-    try:
-        parsed = json.loads(cleaned)
-        if isinstance(parsed, dict):
-            return parsed
-    except json.JSONDecodeError:
-        pass
+    for text in candidates:
+        if text.startswith("```"):
+            stripped_fence = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+            stripped_fence = re.sub(r"\s*```$", "", stripped_fence).strip()
+            try:
+                parsed = json.loads(stripped_fence)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
 
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start != -1 and end > start:
-        candidate = cleaned[start : end + 1]
+        for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", text, flags=re.IGNORECASE):
+            fenced_body = match.group(1).strip()
+            if not fenced_body:
+                continue
+            try:
+                parsed = json.loads(fenced_body)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
+
         try:
-            parsed = json.loads(candidate)
+            parsed = json.loads(text)
             if isinstance(parsed, dict):
                 return parsed
         except json.JSONDecodeError:
             pass
+
+        decoder = json.JSONDecoder()
+        for idx, ch in enumerate(text):
+            if ch != "{":
+                continue
+            try:
+                parsed, _ = decoder.raw_decode(text[idx:])
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                continue
+
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            candidate = text[start : end + 1]
+            try:
+                parsed = json.loads(candidate)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
 
     raise NvidiaMalformedResponseError("Model response did not contain a valid JSON object.")
 

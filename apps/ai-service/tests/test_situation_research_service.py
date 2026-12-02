@@ -3,8 +3,18 @@ import unittest
 from uuid import uuid4
 
 from fastapi import HTTPException
-from app.schemas.situation_research import FactExtractionOutput, SituationResearchRequest
-from app.services.situation_research_service import SituationResearchService
+from app.schemas.situation_research import (
+    DefenceAnalysisOutput,
+    FactExtractionOutput,
+    SituationResearchRequest,
+)
+from app.services.nvidia.nvidia_error_handler import NvidiaMalformedResponseError
+from app.services.nvidia.nvidia_response_parser import parse_json_object
+from app.services.situation_research_service import (
+    DEFENCE_PROMPT,
+    DEFENCE_SYSTEM_PROMPT,
+    SituationResearchService,
+)
 
 
 def provision(act_code, section, source_id=None):
@@ -520,6 +530,162 @@ class SituationResearchServiceTests(unittest.TestCase):
         self.assertTrue(
             result["sourcesAndVerification"]["citationVerification"]["missingSourceDisclosed"]
         )
+
+    def test_parse_json_object_extracts_fenced_and_prose_wrapped_json(self):
+        wrapped = (
+            "<think>Checking schema {not json}</think>\n"
+            "Here is the corrected output:\n"
+            "```json\n"
+            '{"summary": "Valid summary", "defences": [], "judgments": [], "uncertainties": []}\n'
+            "```\n"
+            "End of response."
+        )
+        parsed = parse_json_object(wrapped)
+        self.assertEqual(parsed["summary"], "Valid summary")
+        self.assertEqual(parsed["defences"], [])
+
+        with self.assertRaises(NvidiaMalformedResponseError):
+            parse_json_object("No JSON object exists in this text.")
+
+    def test_defence_schema_example_matches_pydantic_fields(self):
+        example = json.loads(SituationResearchService._schema_json_example(DefenceAnalysisOutput))
+        self.assertEqual(
+            set(example.keys()),
+            set(DefenceAnalysisOutput.model_fields.keys()),
+        )
+        self.assertIsInstance(example["defences"], list)
+        self.assertIsInstance(example["judgments"], list)
+        self.assertIsInstance(example["uncertainties"], list)
+        self.assertIsInstance(example["defences"][0]["legalBasis"], list)
+
+    def test_defence_repair_recovers_fenced_json_after_type_mismatch(self):
+        invalid_first = {
+            "summary": "Initial summary",
+            "defences": [{
+                "legalBasis": "N/A",
+                "argument": "Breach of notice clause.",
+                "applicabilityConditions": "Contract applies",
+                "supportingFactIds": ["F1"],
+                "weakeningFacts": [],
+                "additionalFactsNeeded": [],
+                "relatedJudgmentChunkIds": [],
+            }],
+            "judgments": [],
+            "uncertainties": "Missing copy of contract",
+        }
+        repaired_valid = {
+            "summary": "Repaired defence summary",
+            "defences": [{
+                "legalBasis": [],
+                "argument": "Breach of notice clause.",
+                "applicabilityConditions": ["Contract applies"],
+                "supportingFactIds": ["F1"],
+                "weakeningFacts": [],
+                "additionalFactsNeeded": ["Signed employment agreement"],
+                "relatedJudgmentChunkIds": [],
+            }],
+            "judgments": [],
+            "uncertainties": ["Missing copy of contract"],
+        }
+
+        class DefenceRepairGeneration:
+            is_live_ready = True
+            model_name = "nvidia/nemotron-test"
+
+            def __init__(self):
+                self.calls = []
+
+            def generate_json(self, prompt, system_prompt, **kwargs):
+                self.calls.append(("json", prompt))
+                return {"data": invalid_first, "rawText": json.dumps(invalid_first)}
+
+            def generate_text(self, prompt, system_prompt, **kwargs):
+                self.calls.append(("text", prompt))
+                return {
+                    "text": f"```json\n{json.dumps(repaired_valid)}\n```",
+                    "usage": {"totalTokens": 12},
+                }
+
+        generation = DefenceRepairGeneration()
+        service = SituationResearchService(generation_service=generation)
+        defence = service._generate(
+            DEFENCE_PROMPT.format(
+                facts="{}",
+                applicability="{}",
+                statutes="[]",
+                judgments="[]",
+                schemaExample=SituationResearchService._schema_json_example(DefenceAnalysisOutput),
+            ),
+            DEFENCE_SYSTEM_PROMPT,
+            DefenceAnalysisOutput,
+        )
+
+        self.assertEqual(len(generation.calls), 2)
+        self.assertEqual(defence.summary, "Repaired defence summary")
+        self.assertEqual(defence.uncertainties, ["Missing copy of contract"])
+        self.assertEqual(defence.defences[0].legalBasis, [])
+
+    def test_malformed_json_and_missing_required_fields_fail_controlled_after_repair(self):
+        class MalformedGeneration:
+            is_live_ready = True
+            model_name = "nvidia/nemotron-test"
+
+            def __init__(self):
+                self.calls = 0
+
+            def generate_json(self, prompt, system_prompt, **kwargs):
+                self.calls += 1
+                raise NvidiaMalformedResponseError("Model response did not contain a valid JSON object.")
+
+            def generate_text(self, prompt, system_prompt, **kwargs):
+                self.calls += 1
+                return {"text": "Still not valid JSON", "usage": {"totalTokens": 5}}
+
+        malformed_service = SituationResearchService(generation_service=MalformedGeneration())
+        with self.assertRaises(HTTPException) as malformed_exc:
+            malformed_service._generate("prompt", DEFENCE_SYSTEM_PROMPT, DefenceAnalysisOutput)
+        self.assertEqual(malformed_exc.exception.status_code, 502)
+        self.assertIn("unparseable DefenceAnalysisOutput after one schema repair", malformed_exc.exception.detail)
+        self.assertEqual(malformed_service.generation_service.calls, 2)
+
+        class MissingRequiredFieldGeneration:
+            is_live_ready = True
+            model_name = "nvidia/nemotron-test"
+
+            def __init__(self):
+                self.calls = 0
+
+            def generate_json(self, prompt, system_prompt, **kwargs):
+                self.calls += 1
+                return {"data": {}, "rawText": "{}"}
+
+            def generate_text(self, prompt, system_prompt, **kwargs):
+                self.calls += 1
+                return {
+                    "text": json.dumps({
+                        "defences": [{
+                            "legalBasis": "N/A",
+                            "argument": "Test",
+                            "applicabilityConditions": [],
+                            "supportingFactIds": [],
+                            "weakeningFacts": [],
+                            "additionalFactsNeeded": [],
+                            "relatedJudgmentChunkIds": [],
+                        }],
+                        "judgments": [],
+                        "uncertainties": [],
+                    }),
+                    "usage": {"totalTokens": 10},
+                }
+
+        missing_service = SituationResearchService(generation_service=MissingRequiredFieldGeneration())
+        with self.assertRaises(HTTPException) as invalid_exc:
+            missing_service._generate("prompt", DEFENCE_SYSTEM_PROMPT, DefenceAnalysisOutput)
+        self.assertEqual(invalid_exc.exception.status_code, 502)
+        self.assertIn("invalid DefenceAnalysisOutput after one schema repair", invalid_exc.exception.detail)
+        self.assertIn("summary", invalid_exc.exception.detail)
+        self.assertIn("defences.0.legalBasis", invalid_exc.exception.detail)
+        self.assertEqual(missing_service.generation_service.calls, 2)
 
 
 if __name__ == "__main__":

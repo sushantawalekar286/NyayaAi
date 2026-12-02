@@ -34,7 +34,16 @@ COLLECTION_CONFIGS = {
         "model": APPROVED_EMBEDDING_MODEL,
         "version": APPROVED_EMBEDDING_VERSION,
         "description": "Public Supreme Court & High Court reported judgment chunks",
-        "payload_indexes": ["source_id", "court", "citation", "judgment_date"],
+        "payload_indexes": [
+            "source_id",
+            "court",
+            "citation",
+            "judgment_date",
+            "source_dataset",
+            "language",
+            "internal_document_id",
+            "pdf_sha256",
+        ],
     },
     "case_document_chunks": {
         "dimensions": APPROVED_VECTOR_DIMENSION,
@@ -44,6 +53,136 @@ COLLECTION_CONFIGS = {
         "description": "Confidential multi-tenant case filings (Strict isolation by owner_user_id, case_id)",
         "payload_indexes": ["owner_user_id", "case_id", "document_id"],
     },
+}
+
+DUAL_CORPUS_PAYLOAD_INDEXES = [
+    "corpus_id",
+    "license_status",
+    "source_dataset",
+    "commercial_use_allowed",
+    "redistribution_allowed",
+    "internal_document_id",
+    "pdf_sha256",
+    "verification_status",
+]
+
+OPTIONAL_KB_COLLECTION_CONFIGS = {
+    "indic_legal_qa_chunks": {
+        "dimensions": APPROVED_VECTOR_DIMENSION,
+        "distance": APPROVED_DISTANCE_METRIC,
+        "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
+        "description": "IndicLegalQA secondary question-answer reference chunks (non-authoritative)",
+        "payload_indexes": [
+            "source_dataset",
+            "dataset_variant",
+            "case_name",
+            "judgment_date",
+            "source_license",
+            "verification_status",
+        ],
+    },
+    "academic_legal_statute_chunks": {
+        "dimensions": APPROVED_VECTOR_DIMENSION,
+        "distance": APPROVED_DISTANCE_METRIC,
+        "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
+        "corpus_id": "ACADEMIC_NON_COMMERCIAL",
+        "description": "Academic/non-commercial & review-pending statutory provisions",
+        "payload_indexes": [
+            *DUAL_CORPUS_PAYLOAD_INDEXES,
+            "source_id",
+            "act_name",
+            "section_number",
+            "act_short_code",
+            "is_current",
+        ],
+    },
+    "commercial_legal_statute_chunks": {
+        "dimensions": APPROVED_VECTOR_DIMENSION,
+        "distance": APPROVED_DISTANCE_METRIC,
+        "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
+        "corpus_id": "COMMERCIAL_ELIGIBLE",
+        "description": "Verified commercially eligible statutory provisions",
+        "payload_indexes": [
+            *DUAL_CORPUS_PAYLOAD_INDEXES,
+            "source_id",
+            "act_name",
+            "section_number",
+            "act_short_code",
+            "is_current",
+        ],
+    },
+    "academic_legal_judgment_chunks": {
+        "dimensions": APPROVED_VECTOR_DIMENSION,
+        "distance": APPROVED_DISTANCE_METRIC,
+        "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
+        "corpus_id": "ACADEMIC_NON_COMMERCIAL",
+        "description": "Academic/non-commercial Supreme Court & judicial precedent chunks",
+        "payload_indexes": [
+            *DUAL_CORPUS_PAYLOAD_INDEXES,
+            "court",
+            "citation",
+            "judgment_date",
+            "language",
+            "ocr_status",
+            "extraction_method",
+        ],
+    },
+    "commercial_legal_judgment_chunks": {
+        "dimensions": APPROVED_VECTOR_DIMENSION,
+        "distance": APPROVED_DISTANCE_METRIC,
+        "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
+        "corpus_id": "COMMERCIAL_ELIGIBLE",
+        "description": "Strictly verified commercially eligible judgment chunks (empty until cleared)",
+        "payload_indexes": [
+            *DUAL_CORPUS_PAYLOAD_INDEXES,
+            "court",
+            "citation",
+            "judgment_date",
+            "language",
+            "ocr_status",
+            "extraction_method",
+        ],
+    },
+    "academic_legal_qa_chunks": {
+        "dimensions": APPROVED_VECTOR_DIMENSION,
+        "distance": APPROVED_DISTANCE_METRIC,
+        "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
+        "corpus_id": "ACADEMIC_NON_COMMERCIAL",
+        "description": "Academic secondary QA reference chunks (IndicLegalQA CC BY 4.0, non-primary)",
+        "payload_indexes": [
+            *DUAL_CORPUS_PAYLOAD_INDEXES,
+            "dataset_variant",
+            "case_name",
+            "judgment_date",
+            "source_license",
+        ],
+    },
+    "commercial_legal_qa_chunks": {
+        "dimensions": APPROVED_VECTOR_DIMENSION,
+        "distance": APPROVED_DISTANCE_METRIC,
+        "model": APPROVED_EMBEDDING_MODEL,
+        "version": APPROVED_EMBEDDING_VERSION,
+        "corpus_id": "COMMERCIAL_ELIGIBLE",
+        "description": "Strictly verified commercially eligible secondary QA chunks (empty until cleared)",
+        "payload_indexes": [
+            *DUAL_CORPUS_PAYLOAD_INDEXES,
+            "dataset_variant",
+            "case_name",
+            "judgment_date",
+            "source_license",
+        ],
+    },
+}
+
+ALL_COLLECTION_CONFIGS = {
+    **COLLECTION_CONFIGS,
+    **OPTIONAL_KB_COLLECTION_CONFIGS,
 }
 
 
@@ -75,7 +214,7 @@ class QdrantService:
         self.mock_mode = mock_mode
         self._client: Optional[QdrantClient] = None
         self._mock_storage: Dict[str, List[Dict[str, Any]]] = {
-            col: [] for col in COLLECTION_CONFIGS
+            col: [] for col in ALL_COLLECTION_CONFIGS
         }
 
     def get_client(self) -> QdrantClient:
@@ -98,10 +237,10 @@ class QdrantService:
         Retrieves detailed vector and payload configuration of a Qdrant collection.
         Verifies dimension, distance metric, and model version compatibility.
         """
-        if collection_name not in COLLECTION_CONFIGS:
+        if collection_name not in ALL_COLLECTION_CONFIGS:
             raise ValueError(f"Unauthorized collection: {collection_name}")
 
-        expected = COLLECTION_CONFIGS[collection_name]
+        expected = ALL_COLLECTION_CONFIGS[collection_name]
 
         if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
             points = self._mock_storage.get(collection_name, [])
@@ -436,6 +575,48 @@ class QdrantService:
 
         return {"status": "success", "created": created}
 
+    def ensure_collection(self, collection_name: str) -> Dict[str, Any]:
+        """Non-destructively creates a single authorized collection and payload indexes if missing."""
+        if collection_name not in ALL_COLLECTION_CONFIGS:
+            raise ValueError(f"Unauthorized collection: {collection_name}")
+        cfg = ALL_COLLECTION_CONFIGS[collection_name]
+        if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
+            self._mock_storage.setdefault(collection_name, [])
+            return {"status": "success", "collection": collection_name, "created": False, "mock_mode": True}
+
+        client = self.get_client()
+        existing_cols = {c.name for c in client.get_collections().collections}
+        created = False
+        if collection_name not in existing_cols:
+            client.create_collection(
+                collection_name=collection_name,
+                vectors_config=qmodels.VectorParams(
+                    size=cfg["dimensions"],
+                    distance=qmodels.Distance.COSINE,
+                ),
+            )
+            created = True
+        else:
+            details = client.get_collection(collection_name)
+            vector_config = details.config.params.vectors
+            vector_size = getattr(vector_config, "size", None)
+            vector_distance = str(getattr(vector_config, "distance", ""))
+            if vector_size != cfg["dimensions"] or "COSINE" not in vector_distance.upper():
+                raise ModelMismatchError(
+                    f"Existing collection {collection_name} is incompatible ({vector_size}, {vector_distance}); not modified."
+                )
+
+        for field_name in cfg["payload_indexes"]:
+            try:
+                client.create_payload_index(
+                    collection_name=collection_name,
+                    field_name=field_name,
+                    field_schema=qmodels.PayloadSchemaType.KEYWORD,
+                )
+            except Exception:
+                pass
+        return {"status": "success", "collection": collection_name, "created": created}
+
     def upsert_points(
         self,
         collection_name: str,
@@ -446,7 +627,7 @@ class QdrantService:
         Enforces dimension (768), model metadata, and model consistency.
         Strictly rejects mock vectors in production mode.
         """
-        if collection_name not in COLLECTION_CONFIGS:
+        if collection_name not in ALL_COLLECTION_CONFIGS:
             raise ValueError(f"Unauthorized collection: {collection_name}")
 
         if not points:
@@ -516,7 +697,7 @@ class QdrantService:
         """
         Executes semantic vector search against the specified collection with payload filtering.
         """
-        if collection_name not in COLLECTION_CONFIGS:
+        if collection_name not in ALL_COLLECTION_CONFIGS:
             raise ValueError(f"Unauthorized collection: {collection_name}")
 
         if len(query_vector) != APPROVED_VECTOR_DIMENSION:
@@ -612,7 +793,7 @@ class QdrantService:
 
     def get_collection_point_count(self, collection_name: str) -> int:
         """Returns the actual number of points in a collection."""
-        if collection_name not in COLLECTION_CONFIGS:
+        if collection_name not in ALL_COLLECTION_CONFIGS:
             raise ValueError(f"Unauthorized collection: {collection_name}")
         if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
             return len(self._mock_storage.get(collection_name, []))
@@ -633,6 +814,83 @@ class QdrantService:
             return client.get_collection(collection_name).points_count
         except Exception:
             return 0
+
+    def scroll_points(
+        self,
+        collection_name: str,
+        *,
+        limit: int = 250,
+        offset: Any = None,
+        with_vectors: bool = False,
+        with_payload: bool = True,
+    ) -> tuple[List[Dict[str, Any]], Any]:
+        """Non-destructively scrolls points from a collection in both live and mock modes."""
+        if collection_name not in ALL_COLLECTION_CONFIGS:
+            raise ValueError(f"Unauthorized collection: {collection_name}")
+        if self.mock_mode or os.getenv("NYAYA_MOCK_QDRANT") == "1":
+            items = self._mock_storage.get(collection_name, [])
+            start = int(offset or 0)
+            batch = items[start : start + limit]
+            next_off = start + limit if (start + limit) < len(items) else None
+            out = [
+                {
+                    "id": p.get("id"),
+                    "payload": dict(p.get("payload") or {}) if with_payload else {},
+                    "vector": list(p.get("vector") or []) if with_vectors else None,
+                }
+                for p in batch
+            ]
+            return out, next_off
+
+        client = self.get_client()
+        pts, next_off = client.scroll(
+            collection_name=collection_name,
+            limit=limit,
+            offset=offset,
+            with_payload=with_payload,
+            with_vectors=with_vectors,
+        )
+        out = [
+            {
+                "id": pt.id,
+                "payload": dict(pt.payload or {}) if with_payload else {},
+                "vector": list(pt.vector) if (with_vectors and pt.vector is not None) else None,
+            }
+            for pt in pts
+        ]
+        return out, next_off
+
+    def get_all_point_ids(self, collection_name: str) -> set[str]:
+        """Collects existing point IDs cleanly (used for idempotent resume/backfill)."""
+        info = self.inspect_collection(collection_name)
+        if not info.get("exists"):
+            return set()
+        seen: set[str] = set()
+        offset: Any = None
+        while True:
+            batch, offset = self.scroll_points(
+                collection_name,
+                limit=1000,
+                offset=offset,
+                with_vectors=False,
+                with_payload=False,
+            )
+            for item in batch:
+                seen.add(str(item["id"]))
+            if offset is None:
+                break
+        return seen
+
+    def inspect_dual_corpus_collections(self) -> Dict[str, Any]:
+        """Returns health/count inspection for all academic and commercial isolated collections."""
+        from app.core.legal_corpus import CORPUS_COLLECTIONS
+        report: Dict[str, Any] = {}
+        for corpus_id, domains in CORPUS_COLLECTIONS.items():
+            report[corpus_id] = {
+                domain: self.inspect_collection(col_name)
+                for domain, col_name in domains.items()
+            }
+        return report
 
 
 # Backward compatibility helpers

@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import health, ingestion, chat, judgments, situation_research, document_processing, document_intelligence, document_summary, fir_analysis, legal_notice_analysis, contract_analysis, document_rag, document_comparison, case_intelligence, voice
 from app.core.config import settings
+from app.core.legal_corpus import reset_active_corpus, set_active_corpus
 from app.schemas.health import RootResponse
 
 
@@ -50,6 +52,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def bind_legal_corpus_context(request: Request, call_next):
+    raw_corpus = request.headers.get("X-Legal-Corpus")
+    try:
+        token = set_active_corpus(raw_corpus)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"success": False, "detail": str(exc)})
+    try:
+        return await call_next(request)
+    finally:
+        reset_active_corpus(token)
 
 # Root endpoint
 @app.get("/", response_model=RootResponse, tags=["Root"])

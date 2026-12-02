@@ -47,4 +47,16 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
-c
+
+# Large Downloaded Legal Datasets (Never commit multi-GB corpora)
+archive.zip
+IndicLegalQA Dataset.zip
+IndicLegalQA Dataset_10K.json
+IndicLegalQA Dataset_10K_Revised.json
+data/legal-corpus/raw/supreme-court-judgments-archive/
+data/legal-corpus/processed/supreme-court-kb/
+data/legal-corpus/backups/
+data/legal-corpus/metadata/sc-kb-*.json
+data/legal-corpus/metadata/qa-ingestion-failures.json
+data/legal-corpus/metadata/dataset-discovery-report.json
+data/legal-corpus/metadata/phase20-migration-*.json

@@ -57,6 +57,15 @@ class Settings(BaseSettings):
     QDRANT_URL: str = "http://localhost:6333"
     QDRANT_API_KEY: str | None = None
 
+    # Dual Legal Knowledge Base Deployment Corpus Context
+    NYAYA_DEPLOYMENT_CORPUS: str = "ACADEMIC_NON_COMMERCIAL"
+
+    @field_validator("NYAYA_DEPLOYMENT_CORPUS")
+    @classmethod
+    def validate_deployment_corpus(cls, v: str) -> str:
+        from app.core.legal_corpus import normalize_corpus_id
+        return normalize_corpus_id(v, strict=True)
+
     @field_validator("NVIDIA_CHAT_MODEL")
     @classmethod
     def validate_chat_model(cls, v: str) -> str:

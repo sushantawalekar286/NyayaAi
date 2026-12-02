@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { CORPUS_IDS, LICENSE_STATUSES, VALID_CORPUS_IDS } from '../constants/legalCorpus.js';
 
 /**
  * LegalSource Mongoose Schema
@@ -73,6 +74,33 @@ const legalSourceSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0,
+    },
+    corpusId: {
+      type: String,
+      enum: VALID_CORPUS_IDS,
+      default: CORPUS_IDS.ACADEMIC,
+      index: true,
+    },
+    licenseId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    licenseStatus: {
+      type: String,
+      enum: LICENSE_STATUSES,
+      default: 'REVIEW_REQUIRED',
+      index: true,
+    },
+    commercialUseAllowed: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    permissionEvidenceRef: {
+      type: String,
+      trim: true,
+      default: null,
     },
   },
   {
